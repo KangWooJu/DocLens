@@ -1,11 +1,13 @@
 """내부 HTTP 접수와 조회: commit 뒤 202, 재생, 인증 순서, 오류 형식, readyRun, 상주 worker, 토큰 설정"""
 
 import hashlib
+import http.client
 import json
 import logging
 import secrets
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -17,6 +19,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+import trustme
 from fastapi.testclient import TestClient
 
 from collector.__main__ import main
@@ -489,15 +492,29 @@ def collector_process(
     )
 
 
-def wait_healthy(port: int) -> None:
+def wait_healthy(
+    port: int,
+    context: ssl.SSLContext | None = None,
+) -> None:
+    """context가 있으면 https"""
+
+    scheme = "https" if context else "http"
     deadline = time.monotonic() + 30
 
     while True:
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=1) as response:
+            with urllib.request.urlopen(
+                f"{scheme}://127.0.0.1:{port}/healthz",
+                timeout=1,
+                context=context,
+            ) as response:
                 assert response.status == 200
                 return
-        except OSError:
+        except OSError as error:
+            # 인증서 문제는 기다려도 풀리지 않음
+            if isinstance(getattr(error, "reason", None), ssl.SSLCertVerificationError):
+                raise
+
             if time.monotonic() > deadline:
                 raise
 
@@ -536,6 +553,59 @@ def test_api_command_serves_and_stops_on_sigterm(settings: Settings) -> None:
     assert process.returncode == -signal.SIGTERM, err
     assert "Application shutdown complete" in err
     assert SCHEDULER_TOKEN not in out + err
+
+
+def test_api_command_serves_tls_with_the_given_certificate(
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    ca = trustme.CA()
+    server = ca.issue_cert("127.0.0.1")
+    certfile = tmp_path / "collector.crt"
+    keyfile = tmp_path / "collector.key"
+    server.cert_chain_pems[0].write_to_path(certfile)
+    server.private_key_pem.write_to_path(keyfile)
+    trusted = ssl.create_default_context()
+    ca.configure_trust(trusted)
+    port = free_port()
+    process = collector_process(
+        settings,
+        CALLER_TOKENS,
+        "api",
+        "--port",
+        str(port),
+        "--ssl-certfile",
+        str(certfile),
+        "--ssl-keyfile",
+        str(keyfile),
+    )
+
+    try:
+        wait_healthy(port, trusted)
+
+        # 내부 CA를 모르는 client는 handshake에서 실패
+        with pytest.raises(urllib.error.URLError) as untrusted:
+            urllib.request.urlopen(
+                f"https://127.0.0.1:{port}/healthz",
+                timeout=5,
+                context=ssl.create_default_context(),
+            )
+
+        assert isinstance(untrusted.value.reason, ssl.SSLCertVerificationError)
+
+        # 같은 포트의 평문 요청은 응답을 받지 못함
+        with pytest.raises((ConnectionError, http.client.HTTPException)):
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=5)
+
+        process.send_signal(signal.SIGTERM)
+        out, err = process.communicate(timeout=60)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+    assert process.returncode == -signal.SIGTERM, err
+    assert "Application shutdown complete" in err
 
 
 def test_other_commands_ignore_bad_tokens(
