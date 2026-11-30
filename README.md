@@ -180,6 +180,10 @@ shasum -a 256 -c SHA256SUMS
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs` (`exactVersion` is required). Packs are read once at startup; restart the server after installing a new one.
 
+## Deploy to AWS
+
+[`deploy/aws/README.md`](deploy/aws/README.md) is a manual runbook for three Lightsail VMs in Seoul with systemd units, internal TLS and one private S3 bucket. Whoever deploys provisions the AWS resources (account, S3 bucket, Lightsail VMs, static IPs, IAM users and keys) and keeps their own values in local git-ignored files (`deploy/aws/local.env`, `~/doclens-ops/`). Nothing deployment-specific is committed: the files hold `${NAME}` placeholders only.
+
 ## Phase 1 measurement
 
 One real run on 2026-11-27 (KST): Spring Boot `v4.1.2` reference docs at commit `634e6fd`, fetched from GitHub by the collector and built by the pipeline jar. The values come from that single run.
