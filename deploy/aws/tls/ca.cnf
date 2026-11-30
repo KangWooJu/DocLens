@@ -1,0 +1,14 @@
+# Internal CA profile (EC P-256, 5 years), used as-is on the operator PC, never rendered:
+#   openssl req -x509 -new -config ca.cnf -key ca.key -days 1826 -sha256 -out ca.crt
+[req]
+distinguished_name = dn
+prompt = no
+x509_extensions = v3_ca
+
+[dn]
+CN = DocLens Internal CA
+
+[v3_ca]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash

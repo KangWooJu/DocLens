@@ -30,3 +30,5 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# AWS deployment values and filled service env files (templates *.env.example stay tracked)
+deploy/aws/**/*.env

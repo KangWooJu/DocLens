@@ -1,0 +1,7 @@
+# /etc/postgresql/17/main/pg_hba.conf on VM3, replaces the whole file (owner postgres, 0640).
+# TLS only (no host lines), IP /32 per account, no loopback TCP lines. Anything else is rejected.
+local   all      postgres                                  peer
+hostssl doclens  doclens_migrator  ${VM3_PRIVATE_IP}/32  scram-sha-256
+hostssl doclens  pipeline_app      ${VM3_PRIVATE_IP}/32  scram-sha-256
+hostssl doclens  collector_app     ${VM1_PRIVATE_IP}/32  scram-sha-256
+hostssl doclens  scheduler_app     ${VM2_PRIVATE_IP}/32  scram-sha-256

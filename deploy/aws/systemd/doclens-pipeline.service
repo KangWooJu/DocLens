@@ -1,0 +1,29 @@
+[Unit]
+Description=DocLens pipeline (VM3)
+After=network-online.target postgresql@17-main.service
+Wants=network-online.target postgresql@17-main.service
+StartLimitIntervalSec=0
+
+[Service]
+User=doclens-pipeline
+WorkingDirectory=/opt/doclens/current
+EnvironmentFile=/etc/doclens/pipeline.env
+# TLS key reaches the service as a read-only credential (%d)
+LoadCredential=pipeline.key:/etc/doclens/tls/pipeline.key
+Environment=SPRING_SSL_BUNDLE_PEM_SERVER_KEYSTORE_PRIVATE_KEY=file:%d/pipeline.key
+ExecStart=/usr/bin/java -XX:+UseSerialGC -Xmx512m -XX:+ExitOnOutOfMemoryError -jar /opt/doclens/current/pipeline.jar
+Restart=always
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=10min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/doclens/pipeline
+MemoryMax=900M
+# Hitting the limit shows up as an OOM kill, not as a slow swapping Build
+MemorySwapMax=0
+
+[Install]
+WantedBy=multi-user.target

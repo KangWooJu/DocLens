@@ -1,0 +1,17 @@
+# Server leaf profile (EC P-256, 1 year), used as-is on the operator PC, never rendered.
+# LEAF is the DNS name: collector.doclens.internal, pipeline.doclens.internal or pg.doclens.internal
+#   LEAF=<name> openssl req -new -config leaf.cnf -key <n>.key -out <n>.csr
+#   LEAF=<name> openssl x509 -req -in <n>.csr -CA ca.crt -CAkey ca.key -set_serial 0x<random> -days 365 -sha256 \
+#     -extfile leaf.cnf -extensions v3_leaf -out <n>.crt
+[req]
+distinguished_name = dn
+prompt = no
+
+[dn]
+CN = $ENV::LEAF
+
+[v3_leaf]
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:$ENV::LEAF
+authorityKeyIdentifier = keyid
