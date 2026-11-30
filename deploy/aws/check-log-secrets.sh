@@ -28,14 +28,18 @@ secrets() {
 }
 
 logs() {
-    local pg_logs=(/var/log/postgresql/*.log)
+    local pg_logs=(/var/log/postgresql/*.log /var/log/postgresql/*.log.[0-9]*)
 
     journalctl -o cat --no-pager
 
+    # rotated files may be gzipped, zcat -f also passes plain text through
     if [ "${#pg_logs[@]}" -gt 0 ]; then
-        cat "${pg_logs[@]}"
+        zcat -f "${pg_logs[@]}"
     fi
 }
+
+# A failing journalctl inside <(logs) is not caught by pipefail and would count 0
+journalctl -o cat --no-pager -n 1 >/dev/null
 
 # No secret values would match nothing and pass silently
 if [ "$(secrets | wc -l)" -eq 0 ]; then

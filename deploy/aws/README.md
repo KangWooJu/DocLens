@@ -21,6 +21,7 @@ Private names used by every VM, certificate and URL: `collector.doclens.internal
 | `postgres/doclens.conf`, `postgres/bootstrap.sql` | PostgreSQL settings, databases, roles and schemas |
 | `systemd/*.service` | Units for `/etc/systemd/system/` |
 | `ssh/00-doclens.conf` | sshd drop-in for all three VMs |
+| `ssh/99-doclens-tunnel.conf` | sshd `Match` block for the tunnel user, VM3 only |
 | `tls/ca.cnf`, `tls/leaf.cnf` | OpenSSL profiles for the internal CA and the three server leaves |
 | `check-log-secrets.sh` | Counts secret values found in the whole journal and the PostgreSQL logs (expect 0) |
 | `drill-compare.sql` | Row counts, Flyway versions and publication number for the restore drill |
@@ -95,7 +96,7 @@ REPO=$PWD
    cd "$REPO"
    ```
 
-   Check: `openssl x509 -in ~/doclens-ops/tls/ca.crt -noout -ext basicConstraints,keyUsage,nameConstraints` shows `CA:TRUE, pathlen:0`, `Certificate Sign, CRL Sign` and `Permitted: DNS:.doclens.internal`.
+   Check: `openssl x509 -in ~/doclens-ops/tls/ca.crt -noout -ext basicConstraints,keyUsage,nameConstraints` shows `CA:TRUE, pathlen:0`, `Certificate Sign, CRL Sign` and `Permitted: DNS:doclens.internal`. OpenSSL clients (libpq, curl, `openssl s_client`) enforce this constraint; Java's PKIX validation does not apply a trust anchor's own name constraints, so for the JVM services it adds no protection (checked with JDK 21.0.2 on 2026-12-01).
 
 2. Tokens (`scheduler`, `operator`) and four PG passwords, never printed:
 
@@ -364,9 +365,11 @@ Check: `openssl x509 -in /etc/doclens/tls/$n.crt -noout -pubkey | cmp - <(sudo o
    sudo useradd --system --create-home --shell /usr/sbin/nologin doclens-tunnel
    sudo install -d -o doclens-tunnel -g doclens-tunnel -m 0700 /home/doclens-tunnel/.ssh
    sudo install -o doclens-tunnel -g doclens-tunnel -m 0600 doclens-tunnel.pub /home/doclens-tunnel/.ssh/authorized_keys
+   sudo install -o root -g root -m 0644 "$R/deploy/aws/ssh/99-doclens-tunnel.conf" /etc/ssh/sshd_config.d/99-doclens-tunnel.conf
+   sudo sshd -t && sudo systemctl reload ssh
    ```
 
-   Check: `sudo sshd -T -C user=doclens-tunnel,host=pc,addr=203.0.113.1 | grep -E '^(allowtcpforwarding|permitopen|forcecommand|permittty) '` shows `local`, `pipeline.doclens.internal:8080`, `/bin/false`, `no`.
+   Check: `sudo sshd -T -C user=doclens-tunnel,host=pc,addr=203.0.113.1 | grep -E '^(allowtcpforwarding|permitopen|forcecommand|permittty|passwordauthentication|x11forwarding) '` shows `local`, `pipeline.doclens.internal:8080`, `/bin/false`, `no`, `no`, `no`; the R3-8 `user=ubuntu` check still shows `no` for all eight.
 5. `migrate.env`, then migrations into the new release with pipeline and scheduler stopped (first deploy: nothing runs yet). Define `migrate` from [Migrate](#migrate) in this shell first.
 
    ```bash
