@@ -13,10 +13,25 @@ Restart=always
 RestartSec=30
 RestartSteps=5
 RestartMaxDelaySec=10min
+# JVM exit on SIGTERM
+SuccessExitStatus=143
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=yes
+# tmpfs, not yes: libpq stats ~/.postgresql/postgresql.crt and fails on EACCES
+ProtectHome=tmpfs
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
 ReadWritePaths=/var/lib/doclens/scheduler
 # Swap stays allowed here: emergency buffer on the tightest VM
 MemoryMax=450M

@@ -18,8 +18,21 @@ RestartSteps=5
 RestartMaxDelaySec=10min
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=yes
+# tmpfs, not yes: libpq stats ~/.postgresql/postgresql.crt and fails on EACCES
+ProtectHome=tmpfs
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
 ReadWritePaths=/var/lib/doclens/collector
 MemoryMax=250M
 

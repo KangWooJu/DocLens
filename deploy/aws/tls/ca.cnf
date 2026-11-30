@@ -12,3 +12,5 @@ CN = DocLens Internal CA
 basicConstraints = critical, CA:TRUE, pathlen:0
 keyUsage = critical, keyCertSign, cRLSign
 subjectKeyIdentifier = hash
+# Leaves may only name hosts under doclens.internal
+nameConstraints = critical, permitted;DNS:.doclens.internal
