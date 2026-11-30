@@ -97,6 +97,7 @@ def run(argv: list[str]) -> int:
                 settings.s3_endpoint,
                 settings.s3_access_key,
                 settings.s3_secret_key,
+                settings.s3_region,
             ),
             settings.s3_bucket,
             options.pause_key,

@@ -15,6 +15,8 @@ class Settings:
     s3_bucket: str
     s3_access_key: str
     s3_secret_key: str
+    # 버킷 지역, S3 서명에 씀
+    s3_region: str = "us-east-1"
     # 호출자 토큰 hash 목록 원문, 형식 검사는 api 명령에서만
     caller_tokens: str = ""
 
@@ -32,6 +34,8 @@ class Settings:
             s3_bucket=env.get("DOCLENS_S3_BUCKET", ""),
             s3_access_key=env.get("DOCLENS_S3_ACCESS_KEY", ""),
             s3_secret_key=env.get("DOCLENS_S3_SECRET_KEY", ""),
+            # 빈 값도 기본값, .env에 키만 남아 있어도 서명 region이 비지 않음
+            s3_region=env.get("DOCLENS_S3_REGION") or "us-east-1",
             caller_tokens=env.get("DOCLENS_CALLER_TOKENS", ""),
         )
 

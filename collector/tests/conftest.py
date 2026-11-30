@@ -178,6 +178,7 @@ def subprocess_env(settings: Settings) -> dict[str, str]:
         "DOCLENS_S3_BUCKET": settings.s3_bucket,
         "DOCLENS_S3_ACCESS_KEY": settings.s3_access_key,
         "DOCLENS_S3_SECRET_KEY": settings.s3_secret_key,
+        "DOCLENS_S3_REGION": settings.s3_region,
     }
 
 
