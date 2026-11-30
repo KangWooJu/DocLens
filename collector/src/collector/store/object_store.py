@@ -49,15 +49,16 @@ def s3_client(
     endpoint: str,
     access_key: str,
     secret_key: str,
+    region: str = "us-east-1",
 ) -> Any:
-    """path-style, checksum은 직접 보내므로 SDK 자동 계산은 필요할 때만"""
+    """path-style, checksum은 직접 보내므로 SDK 자동 계산은 필요할 때만, region은 버킷 지역"""
 
     return boto3.client(
         "s3",
         endpoint_url=endpoint,
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
-        region_name="us-east-1",
+        region_name=region,
         config=Config(
             s3={"addressing_style": "path"},
             request_checksum_calculation="when_required",

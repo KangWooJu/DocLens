@@ -57,3 +57,15 @@ def test_settings_need_database_url() -> None:
     tokens = Settings.from_env({"COLLECTOR_DB_URL": "postgresql://localhost/doclens", "DOCLENS_CALLER_TOKENS": "bad"})
 
     assert tokens.caller_tokens == "bad"
+
+
+def test_settings_read_the_s3_region() -> None:
+    url = {"COLLECTOR_DB_URL": "postgresql://localhost/doclens"}
+    unset = Settings.from_env(url)
+    empty = Settings.from_env({**url, "DOCLENS_S3_REGION": ""})
+    seoul = Settings.from_env({**url, "DOCLENS_S3_REGION": "ap-northeast-2"})
+
+    # 미설정은 pipeline과 같은 기본값, 빈 값은 collector만 기본값으로 읽음
+    assert unset.s3_region == "us-east-1"
+    assert empty.s3_region == "us-east-1"
+    assert seoul.s3_region == "ap-northeast-2"

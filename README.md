@@ -152,6 +152,8 @@ Requires Docker with Compose. Copy `.env.example` to `.env` and fill in the coll
 
 The pipeline and scheduler containers run the jars in `pipeline/build/libs` and `scheduler-server/build/libs`. Do not rebuild them while the stack runs; stop it first with `docker compose --profile app --profile worker down`.
 
+The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when given a certificate and key (`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), and the collector signs S3 requests for `DOCLENS_S3_REGION` (unset means `us-east-1`).
+
 ## Use the MCP server
 
 Packs are not published. Build one with the local stack above, then install it and register the server with your agent. Requires JDK 21. Download the server jar from the [`v0.1.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`):

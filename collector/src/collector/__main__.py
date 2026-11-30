@@ -77,6 +77,9 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=8000,
     )
+    # TLS 서버 인증서와 개인 키 경로, 둘 다 없으면 평문
+    api.add_argument("--ssl-certfile")
+    api.add_argument("--ssl-keyfile")
 
     return root
 
@@ -219,6 +222,8 @@ def serve_api(
         workers=1,
         timeout_graceful_shutdown=20,
         server_header=False,
+        ssl_certfile=args.ssl_certfile,
+        ssl_keyfile=args.ssl_keyfile,
     )
     return 0
 
