@@ -62,6 +62,9 @@ doclens:
     lease: 180s
     # Collector job status polling interval
     status-interval: 30s
+    # SSL bundle name holding the internal CA (spring.ssl.bundle.pem.<name>); empty keeps plain clients, set requires https receiver URLs.
+    # Only the bundle's trust material is used (no bundle options, no reload); a CA change needs a restart.
+    ssl-bundle: ${DOCLENS_SCHEDULER_SSL_BUNDLE:}
     initial-delay: 0s
     schedule-delay: 30s
     dispatch-delay: 5s
