@@ -2,23 +2,27 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 
 
 @dataclass(frozen=True)
 class Settings:
     """환경 변수에서 읽은 연결 정보"""
 
-    db_url: str
+    # 비밀 값이 든 필드는 repr 제외, 로그와 traceback 유출 방지
+    db_url: str = field(repr=False)
     contact: str
     s3_endpoint: str
     s3_bucket: str
-    s3_access_key: str
-    s3_secret_key: str
+    s3_access_key: str = field(repr=False)
+    s3_secret_key: str = field(repr=False)
     # 버킷 지역, S3 서명에 씀
     s3_region: str = "us-east-1"
     # 호출자 토큰 hash 목록 원문, 형식 검사는 api 명령에서만
-    caller_tokens: str = ""
+    caller_tokens: str = field(
+        default="",
+        repr=False,
+    )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -118,16 +122,16 @@ class CrawlPolicy:
 
         values = {}
 
-        for field in fields(self):
-            value = getattr(self, field.name)
+        for policy_field in fields(self):
+            value = getattr(self, policy_field.name)
 
-            if field.name in _UNSCALED:
+            if policy_field.name in _UNSCALED:
                 continue
 
             if isinstance(value, tuple):
-                values[field.name] = tuple(item * factor for item in value)
+                values[policy_field.name] = tuple(item * factor for item in value)
             else:
-                values[field.name] = value * factor
+                values[policy_field.name] = value * factor
 
         lease = max(self.lease * factor, 8.0)
         result_margin = max(self.result_margin * factor, 5.0)
