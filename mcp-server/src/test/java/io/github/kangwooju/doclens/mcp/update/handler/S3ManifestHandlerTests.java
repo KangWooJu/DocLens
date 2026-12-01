@@ -177,6 +177,41 @@ class S3ManifestHandlerTests {
                 .isEmpty());
     }
 
+    @Test
+    @DisplayName("본문이 maxBytes보다 길면 maxBytes + 1에서 끊고 TOO_LARGE, sink에는 maxBytes까지만(읽기 버퍼보다 큰 상한)")
+    void cutsALongBodyAfterMaxBytes() {
+
+        s3
+                .object(
+                        "packs/x/long.pack",
+                        new byte[300_000]
+                );
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+
+        try (S3ManifestHandler handler = handler()) {
+            assertEquals(
+                    UpdateFailure.TOO_LARGE,
+                    assertThrows(
+                            PackUpdateException.class,
+                            () -> handler
+                                    .get(
+                                            "packs/x/long.pack",
+                                            sink,
+                                            100_000,
+                                            deadline()
+                                    )
+                    )
+                            .reason()
+            );
+        }
+
+        assertEquals(
+                100_000,
+                sink
+                        .size()
+        );
+    }
+
     // 10초 뒤 상한
     private static long deadline() {
 

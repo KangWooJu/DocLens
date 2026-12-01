@@ -126,7 +126,7 @@ public class S3ManifestHandler implements AutoCloseable {
         }
     }
 
-    // 본문 복사, maxBytes + 1에 닿거나 상한, 취소면 abort
+    // 본문 복사, maxBytes까지만 쓰고 maxBytes + 1에 닿거나 상한, 취소면 abort
     private static void copy(
             ResponseInputStream<GetObjectResponse> body,
             OutputStream sink,
@@ -164,22 +164,16 @@ public class S3ManifestHandler implements AutoCloseable {
                 );
             }
 
-            if (total > maxBytes) {
-                body
-                        .abort();
-
-                throw new PackUpdateException(
-                        UpdateFailure.TOO_LARGE,
-                        key + " is longer than " + maxBytes + " bytes"
-                );
-            }
-
             try {
                 sink
                         .write(
                                 buffer,
                                 0,
-                                read
+                                (int) (read - Math
+                                        .max(
+                                                0,
+                                                total - maxBytes
+                                        ))
                         );
             } catch (IOException exception) {
                 body
@@ -189,6 +183,16 @@ public class S3ManifestHandler implements AutoCloseable {
                         UpdateFailure.WRITE_FAILED,
                         "cannot write " + key + " locally",
                         exception
+                );
+            }
+
+            if (total > maxBytes) {
+                body
+                        .abort();
+
+                throw new PackUpdateException(
+                        UpdateFailure.TOO_LARGE,
+                        key + " is longer than " + maxBytes + " bytes"
                 );
             }
         }
