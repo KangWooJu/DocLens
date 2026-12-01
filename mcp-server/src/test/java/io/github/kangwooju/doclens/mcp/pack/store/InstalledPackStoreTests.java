@@ -18,7 +18,11 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.core.pack.support.PackFiles;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
@@ -385,17 +389,21 @@ class InstalledPackStoreTests {
     }
 
     @Test
-    @DisplayName("publication.json Build 넷과 없는 Build 하나 중 번호가 큰 둘만 열기")
+    @DisplayName("publication.json Build 넷과 없는 Build 하나 중 번호가 큰 둘만 열고 나머지는 읽지 않기")
     void opensTwoBuildsPerPack() throws IOException {
+
+        Path first = build(BUILD_1);
+        Path second = build(BUILD_2);
+        Path withoutPublication = build(BUILD_5);
 
         PackInstalls
                 .publish(
-                        build(BUILD_1),
+                        first,
                         1
                 );
         PackInstalls
                 .publish(
-                        build(BUILD_2),
+                        second,
                         2
                 );
         PackInstalls
@@ -409,9 +417,20 @@ class InstalledPackStoreTests {
                         4
                 );
         setModified(
-                build(BUILD_5),
+                withoutPublication,
                 "2030-01-01T00:00:00Z"
         );
+        makeUnreadable(first);
+        makeUnreadable(second);
+        makeUnreadable(withoutPublication);
+
+        Logger logger = (Logger) LoggerFactory
+                .getLogger(InstalledPackStore.class);
+        ListAppender<ILoggingEvent> skipped = new ListAppender<>();
+        skipped
+                .start();
+        logger
+                .addAppender(skipped);
 
         try (PackSnapshot snapshot = scan()) {
             assertEquals(
@@ -422,7 +441,16 @@ class InstalledPackStoreTests {
                             ),
                     buildIds(snapshot)
             );
+        } finally {
+            logger
+                    .detachAppender(skipped);
         }
+
+        assertTrue(skipped.list
+                .stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .noneMatch(message -> message
+                        .contains("pack skipped")));
     }
 
     @Test
