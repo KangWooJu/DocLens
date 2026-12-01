@@ -178,7 +178,8 @@ shasum -a 256 -c SHA256SUMS
    claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
    ```
 
-3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs` (`exactVersion` is required). Packs are read once at startup; restart the server after installing a new one.
+3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server after installing a new one.
+   `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
 
 ## Deploy to AWS
 
