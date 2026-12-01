@@ -544,6 +544,9 @@ class McpStdioProcessTests {
         assertTrue(search
                 .at("/results/0/attributes/parentSectionId")
                 .isNull());
+        assertTrue(search
+                .path("nextFromOrdinal")
+                .isMissingNode());
         assertEquals(
                 stdoutLines
                         .getLast()

@@ -345,9 +345,10 @@ class SearchFacadeSectionTests {
     }
 
     @Test
-    @DisplayName("코드 탭의 기본 변형만 포함")
+    @DisplayName("청크 본문 그대로, 기본 변형만 담긴 본문")
     void servesDefaultVariantOnly() {
 
+        // pipeline ChunkService 계약, 청크 본문은 탭 그룹의 기본 변형만 렌더링하고 다른 변형은 code_variants에만 저장
         try (SearchFixtures search = SearchFixtures
                 .over(cacheRoot)) {
             String text = sections(
