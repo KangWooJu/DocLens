@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
@@ -18,6 +19,7 @@ import io.github.kangwooju.doclens.mcp.global.mcp.dto.ProtocolStreams;
  * stdout은 JSON-RPC 전용, stdin이 닫히면 프로세스 종료
  */
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class McpServerApplication {
 
     /** 로그 디렉터리 시스템 속성 이름(logback-spring.xml에서 사용) */
