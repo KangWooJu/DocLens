@@ -188,16 +188,18 @@ Order matters: static IPs exist before the IAM policies that name them.
    ```
 
    Check: `aws lightsail get-instance-port-states --instance-name <name> ...` lists only `22` with `$OPERATOR_IP/32`.
+
+   When your public IP changes (home lines often get a new one), SSH times out at this firewall. Put the new IP into `OPERATOR_IP` in `local.env` (`curl -s https://checkip.amazonaws.com`) and run the same `put-instance-public-ports` command for each instance; it replaces the old rule.
 4. **IAM**: first fill the remaining values into `local.env`, re-run the `set -a` and `VARS` lines from [Conventions](#conventions) and render everything (R1-5). Users `doclens-collector`, `doclens-pipeline`, `doclens-backup`, `doclens-mcp`, no console access, one inline policy each from `~/doclens-ops/render/<collector|pipeline|backup|mcp>.json`. Create each access key in the console; VM keys go straight into the env file on the VM (R4, R5), PC keys into `aws configure --profile doclens-backup` and `--profile doclens-mcp`.
 
    ```bash
    # PC (admin), for each of collector pipeline backup mcp
    aws iam create-user --profile "$AWS_ADMIN_PROFILE" --user-name doclens-collector
-   aws iam put-user-policy --profile "$AWS_ADMIN_PROFILE" --user-name doclens-collector --policy-name doclens-s3 \
+   aws iam put-user-policy --profile "$AWS_ADMIN_PROFILE" --user-name doclens-collector --policy-name doclens-collector-s3 \
      --policy-document file://$HOME/doclens-ops/render/collector.json
    ```
 
-   Check: `aws iam get-user-policy --user-name doclens-collector --policy-name doclens-s3 ...` shows the bucket and the VM1 static IP; no user has `s3:DeleteObject` or `iam:*`.
+   Check: `aws iam get-user-policy --user-name doclens-collector --policy-name doclens-collector-s3 ...` shows the bucket and the VM1 static IP; no user has `s3:DeleteObject` or `iam:*`.
 
 ## R3. Every VM (VMn ubuntu)
 
@@ -558,7 +560,7 @@ Any mismatch: stop here, do not go to R8.
   jq '.Statement[0].Condition.StringLike = {"s3:prefix": ["raw/*", "discovery/*", "manifests/*"]}' $X/collector.json > $X/collector-prefix.json
   jq '.Statement[0].Condition.StringLike = {"s3:prefix": ["raw/*", "discovery/*", "manifests/*", "packs/*"]}' $X/pipeline.json > $X/pipeline-prefix.json
   for u in collector pipeline; do
-    aws iam put-user-policy --profile "$AWS_ADMIN_PROFILE" --user-name doclens-$u --policy-name doclens-s3 \
+    aws iam put-user-policy --profile "$AWS_ADMIN_PROFILE" --user-name doclens-$u --policy-name doclens-$u-s3 \
       --policy-document file://$X/$u-prefix.json
   done
   ```
@@ -597,7 +599,7 @@ Expected: run `DONE`, one job, one `SUCCEEDED` Build with publication 1, no `tra
 
 ## R9. Restart convergence (T-A8)
 
-After each step, VM3 `sudo -u postgres psql -XAt -d doclens -c "SELECT (SELECT count(*) FROM collector.jobs) || ' ' || (SELECT count(*) || ' ' || max(publication_sequence) FROM pipeline.builds)"` prints `1 1 1` once the run is `DONE` again.
+After each step, VM3 `sudo -u postgres psql -XAt -d doclens -c "SELECT (SELECT count(*) FROM collector.jobs) || ' ' || (SELECT count(*) || ' ' || max(publication_sequence) FROM pipeline.builds)"` prints `<jobs> <builds> <max publication>` once the run is `DONE` again. Write the values down before step 1. Step 1 starts a new label, so it adds one collection job (a full fetch, about 36 minutes) and one Build with the next publication: after step 1 each value is one higher. Steps 2 to 4 change nothing.
 
 1. VM2, right after a collect-now while `delivery_state = 'SENT'`: `sudo systemctl kill -s KILL doclens-scheduler`; it restarts by itself.
 2. Same label again: `DUPLICATE_SLOT`.
