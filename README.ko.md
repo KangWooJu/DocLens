@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.1.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.2.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 Spring 공식 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, Spring 프로젝트의 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> DocLens는 개발 초기 단계입니다. `v0.1.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬에서 실행하고, 만들어진 Pack을 로컬 MCP 서버로 검색합니다. Agent Skill과 AWS 배포는 다음 단계입니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
+> DocLens는 개발 초기 단계입니다. `v0.2.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행하고, 만들어진 Pack을 로컬 MCP 서버로 검색합니다. Agent Skill은 다음 단계입니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
 
 ## 왜 필요한가
 
@@ -89,8 +89,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | D | `pipeline`: 저장과 Pack 내보내기 | 완료 |
 | E | `collector`: 공식 문서 수집(출처: Spring Boot GitHub 저장소) | 완료 |
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
-| G | AWS 배포 | 다음 |
-| | Agent Skill | 예정 |
+| G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
+| | Agent Skill | 다음 |
 
 ## 저장소 구성
 
@@ -156,11 +156,11 @@ pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/b
 
 ## MCP 서버 사용
 
-Pack은 공개 배포하지 않습니다. 위의 로컬 스택으로 Pack을 만든 뒤 캐시에 설치하고, 에이전트에 서버를 등록합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.1.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
+Pack은 공개 배포하지 않습니다. 위의 로컬 스택으로 Pack을 만든 뒤 캐시에 설치하고, 에이전트에 서버를 등록합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.2.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.1.0/mcp-server-0.1.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.1.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 
@@ -175,7 +175,7 @@ shasum -a 256 -c SHA256SUMS
 2. 서버를 등록합니다. Claude Code 예:
 
    ```bash
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.1.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
    ```
 
 3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 Pack을 설치하면 서버를 다시 시작합니다.
@@ -183,6 +183,8 @@ shasum -a 256 -c SHA256SUMS
 ## AWS 배포
 
 [`deploy/aws/README.md`](deploy/aws/README.md)는 서울 Lightsail VM 3대에 systemd unit, 내부 TLS, 비공개 S3 버킷 하나로 배포하는 수동 runbook입니다. AWS 자원(계정, S3 버킷, Lightsail VM, 고정 IP, IAM 사용자와 키)은 배포하는 사람이 직접 만들고, 자기 값은 git이 무시하는 로컬 파일(`deploy/aws/local.env`, `~/doclens-ops/`)에 둡니다. 배포마다 다른 값은 저장소에 올리지 않으며, 파일에는 `${NAME}` 자리표시자만 있습니다.
+
+AWS 첫 실행(2026-12-01, Lightsail 1GB / 1GB / 2GB): 같은 Spring Boot `v4.1.2` 입력에서 아래 Phase 1 실행과 같은 Pack이 나왔습니다(문서 89, 청크 710, 8,216,576 B, 실행 ID만 다름). 수집은 요청 956회에 36분 21초, Build는 51초였습니다. runbook의 보안 시험, 재시작 시험, 복원 훈련, MCP 경로 확인을 통과했습니다.
 
 ## Phase 1 측정
 
