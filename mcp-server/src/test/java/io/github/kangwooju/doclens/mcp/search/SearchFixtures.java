@@ -11,6 +11,7 @@ import io.github.kangwooju.doclens.mcp.search.converter.SearchTermsConverter;
 import io.github.kangwooju.doclens.mcp.search.converter.SourceMapConverter;
 import io.github.kangwooju.doclens.mcp.search.facade.SearchFacade;
 import io.github.kangwooju.doclens.mcp.search.repository.ChunkSearchRepository;
+import io.github.kangwooju.doclens.mcp.search.repository.SectionTreeRepository;
 import io.github.kangwooju.doclens.mcp.search.service.SearchService;
 
 /**
@@ -43,11 +44,17 @@ public record SearchFixtures(
                 new InstalledPackStore(new CacheDirectory(cacheRoot)),
                 new VersionOrderPolicy()
         );
-        SearchService searchService = new SearchService(new ChunkSearchRepository(
-                new HeadingPathConverter(),
-                new SearchTermsConverter(),
-                new SourceMapConverter()
-        ));
+        SearchService searchService = new SearchService(
+                new ChunkSearchRepository(
+                        new HeadingPathConverter(),
+                        new SearchTermsConverter(),
+                        new SourceMapConverter()
+                ),
+                new SectionTreeRepository(
+                        new HeadingPathConverter(),
+                        new SourceMapConverter()
+                )
+        );
 
         return new SearchFixtures(
                 installedPackService,
