@@ -87,6 +87,24 @@ def test_get_missing_key_is_none(store: ObjectStore) -> None:
     assert store.get("manifests/missing/ready-run.json") is None
 
 
+def test_client_signs_for_the_given_region() -> None:
+    client: Any = s3_client(
+        "https://s3.ap-northeast-2.amazonaws.com",
+        "local",
+        "local",
+        region="ap-northeast-2",
+    )
+
+    default: Any = s3_client(
+        "http://localhost:9090",
+        "local",
+        "local",
+    )
+
+    assert client.meta.region_name == "ap-northeast-2"
+    assert default.meta.region_name == "us-east-1"
+
+
 def test_missing_bucket_is_an_error(s3_endpoint: str) -> None:
     with pytest.raises(ClientError):
         ObjectStore(s3_client(

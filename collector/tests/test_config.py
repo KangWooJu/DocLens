@@ -57,3 +57,31 @@ def test_settings_need_database_url() -> None:
     tokens = Settings.from_env({"COLLECTOR_DB_URL": "postgresql://localhost/doclens", "DOCLENS_CALLER_TOKENS": "bad"})
 
     assert tokens.caller_tokens == "bad"
+
+
+def test_settings_read_the_s3_region() -> None:
+    url = {"COLLECTOR_DB_URL": "postgresql://localhost/doclens"}
+    unset = Settings.from_env(url)
+    empty = Settings.from_env({**url, "DOCLENS_S3_REGION": ""})
+    seoul = Settings.from_env({**url, "DOCLENS_S3_REGION": "ap-northeast-2"})
+
+    # 미설정은 pipeline과 같은 기본값, 빈 값은 collector만 기본값으로 읽음
+    assert unset.s3_region == "us-east-1"
+    assert empty.s3_region == "us-east-1"
+    assert seoul.s3_region == "ap-northeast-2"
+
+
+def test_settings_repr_hides_secrets() -> None:
+    secrets = {
+        "COLLECTOR_DB_URL": "postgresql://collector_app:db-pw-secret@db:5432/doclens",
+        "DOCLENS_S3_ACCESS_KEY": "access-key-secret",
+        "DOCLENS_S3_SECRET_KEY": "secret-key-secret",
+        "DOCLENS_CALLER_TOKENS": "caller-token-secret",
+    }
+    text = repr(Settings.from_env({**secrets, "DOCLENS_S3_BUCKET": "doclens-packs"}))
+
+    # 비밀 아닌 필드는 그대로 보임
+    assert "doclens-packs" in text
+
+    for value in secrets.values():
+        assert value not in text
