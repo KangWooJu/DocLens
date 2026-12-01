@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,9 @@ class PackUpdateFacadeTests {
             .ofSeconds(10);
 
     private static final String PACK_ID = Publications.PACK_ID;
+
+    // 긴 본문 시험에서 sizeBytes가 읽기 버퍼(64 KiB)보다 커지도록 더하는 bytes
+    private static final int LONG_BODY_EXTRA = 70_000;
 
     @TempDir
     Path root;
@@ -453,9 +457,20 @@ class PackUpdateFacadeTests {
                     .with(
                             "sizeBytes",
                             second
-                                    .pack().length - 10
+                                    .pack().length + LONG_BODY_EXTRA
                     );
         };
+        byte[] body = mismatch
+                .equals("long body")
+                        ? Arrays
+                                .copyOf(
+                                        second
+                                                .pack(),
+                                        second
+                                                .pack().length + 2 * LONG_BODY_EXTRA
+                                )
+                        : second
+                                .pack();
         Publications
                 .install(
                         cacheRoot,
@@ -480,8 +495,7 @@ class PackUpdateFacadeTests {
                                         .manifestBytes())
                                 .at("/objectKey")
                                 .asString(),
-                        second
-                                .pack()
+                        body
                 );
 
         assertFailedWithFirstKept(errorCode);
@@ -1223,8 +1237,18 @@ class PackUpdateFacadeTests {
             true,
             false
     })
-    @DisplayName("12 같은 JVM이 상한 넘게 잠금을 쥠(OverlappingFileLockException): Pack 있으면 READY_STALE, STALE_SOURCE, 없으면 NOT_READY, FIRST_INSTALL_PENDING")
+    @DisplayName("12, 19 같은 JVM이 상한 넘게 잠금을 쥠(OverlappingFileLockException): Pack 있으면 READY_STALE, STALE_SOURCE, 없으면 NOT_READY, FIRST_INSTALL_PENDING, tmp는 그대로")
     void givesUpWhenTheLockStaysHeld(boolean installed) throws IOException {
+
+        Path leftover = Files
+                .createDirectories(cacheRoot
+                        .resolve("tmp"))
+                .resolve("download-other.part");
+        Files
+                .writeString(
+                        leftover,
+                        "another process"
+                );
 
         if (installed) {
             Publications
@@ -1279,6 +1303,8 @@ class PackUpdateFacadeTests {
         assertFalse(Files
                 .exists(cacheRoot
                         .resolve("update-state.json")));
+        assertTrue(Files
+                .exists(leftover));
     }
 
     @Test
