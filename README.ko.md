@@ -186,6 +186,8 @@ shasum -a 256 -c SHA256SUMS
    | `DOCLENS_UPDATE_TIMEOUT` | 설치 잠금 대기를 포함한 갱신 전체 상한(`60s`, `2m`, 단위 없는 숫자는 초). 잘못된 값이면 `60s`로 시작하고 `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | 캐시 루트, 절대 경로 | macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens` |
 
+   `DOCLENS_S3_ENDPOINT`가 없으면 표준 AWS 파티션 endpoint `s3.<region>.amazonaws.com`만 씁니다. 그 밖의 endpoint는 `DOCLENS_S3_ENDPOINT`로 지정합니다.
+
    이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다.
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
