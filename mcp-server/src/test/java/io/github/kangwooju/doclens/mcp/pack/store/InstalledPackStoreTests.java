@@ -3,6 +3,7 @@ package io.github.kangwooju.doclens.mcp.pack.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -350,6 +351,40 @@ class InstalledPackStoreTests {
     }
 
     @Test
+    @DisplayName("최신 Build 파일을 읽을 수 없으면 건너뛰고 그다음 번호 Build 선택")
+    void skipsUnreadableLatestBuild() throws IOException {
+
+        PackInstalls
+                .publish(
+                        build(BUILD_1),
+                        1
+                );
+        PackInstalls
+                .publish(
+                        build(BUILD_2),
+                        2
+                );
+        Path latest = build(BUILD_3);
+        PackInstalls
+                .publish(
+                        latest,
+                        3
+                );
+        makeUnreadable(latest);
+
+        try (PackSnapshot snapshot = scan()) {
+            assertEquals(
+                    Set
+                            .of(
+                                    BUILD_1,
+                                    BUILD_2
+                            ),
+                    buildIds(snapshot)
+            );
+        }
+    }
+
+    @Test
     @DisplayName("publication.json Build 넷과 없는 Build 하나 중 번호가 큰 둘만 열기")
     void opensTwoBuildsPerPack() throws IOException {
 
@@ -566,6 +601,22 @@ class InstalledPackStoreTests {
                                 .from(Instant
                                         .parse(instant))
                 );
+    }
+
+    // 읽기 권한 제거, 그래도 읽히는 환경(root 등)이면 시험 건너뜀
+    private static void makeUnreadable(Path file) throws IOException {
+
+        Files
+                .setPosixFilePermissions(
+                        file,
+                        Set
+                                .of()
+                );
+        assumeFalse(
+                Files
+                        .isReadable(file),
+                "this process can still read files without permission"
+        );
     }
 
     // 설치 Pack 없음 확인

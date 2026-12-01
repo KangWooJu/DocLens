@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.mcp.pack.store;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -351,7 +352,7 @@ public class InstalledPackStore {
         );
     }
 
-    // Pack 파일 하나 검사 후 found에 추가, 거절 시 이유 기록과 false
+    // Pack 파일 하나 검사 후 found에 추가, 거절이나 읽기 실패 시 이유 기록과 false
     private static boolean open(
             Path realRoot,
             Candidate candidate,
@@ -374,9 +375,7 @@ public class InstalledPackStore {
                 .isRegularFile(
                         file,
                         LinkOption.NOFOLLOW_LINKS
-                )
-                || !realPath(file)
-                        .startsWith(realRoot)) {
+                )) {
             skip(
                     file,
                     "NOT_A_REGULAR_FILE_IN_CACHE"
@@ -384,8 +383,27 @@ public class InstalledPackStore {
             return false;
         }
 
-        String checksum = PackFiles
-                .sha256(file);
+        String checksum;
+
+        try {
+            if (!realPath(file)
+                    .startsWith(realRoot)) {
+                skip(
+                        file,
+                        "NOT_A_REGULAR_FILE_IN_CACHE"
+                );
+                return false;
+            }
+
+            checksum = PackFiles
+                    .sha256(file);
+        } catch (UncheckedIOException | IllegalStateException exception) {
+            skip(
+                    file,
+                    "UNREADABLE"
+            );
+            return false;
+        }
 
         if (!checksum
                 .equals("sha256:" + name
