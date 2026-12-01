@@ -2,6 +2,7 @@ package io.github.kangwooju.doclens.mcp.catalog.facade;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,7 +34,7 @@ class CatalogFacadeTests {
     @TempDir
     Path cacheRoot;
 
-    private InstalledPackStore store;
+    private InstalledPackService service;
 
     private CatalogFacade facade;
 
@@ -61,18 +62,18 @@ class CatalogFacadeTests {
                 "7.0.0",
                 "44444444-4444-4444-8444-444444444444"
         );
-        store = new InstalledPackStore(new CacheDirectory(cacheRoot));
-        facade = new CatalogFacade(new InstalledPackService(
-                store,
-                new VersionOrderPolicy()
-        ));
+        service = service();
+        service
+                .publish(service
+                        .scan());
+        facade = new CatalogFacade(service);
     }
 
-    // Store Reader 닫기
+    // 공개한 스냅숏 Reader 닫기
     @AfterEach
-    void closeStore() {
+    void closeService() {
 
-        store
+        service
                 .close();
     }
 
@@ -176,14 +177,100 @@ class CatalogFacadeTests {
         );
     }
 
+    @Test
+    @DisplayName("스냅숏 공개 전 목록 Tool의 NOT_READY")
+    void rejectsBeforePublish() {
+
+        try (InstalledPackService unpublished = service()) {
+            CatalogFacade early = new CatalogFacade(unpublished);
+
+            assertEquals(
+                    ToolErrorCode.NOT_READY,
+                    assertThrows(
+                            ToolFailureException.class,
+                            () -> early
+                                    .projects(20)
+                    )
+                            .code()
+            );
+            assertEquals(
+                    ToolErrorCode.NOT_READY,
+                    assertThrows(
+                            ToolFailureException.class,
+                            () -> early
+                                    .versions(
+                                            "spring-boot",
+                                            20
+                                    )
+                    )
+                            .code()
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("publication.json이 있는 Build의 버전 결과 publicationSequence")
+    void listsPublicationSequence() {
+
+        PackInstalls
+                .publish(
+                        install(
+                                "spring-data",
+                                "4.0.0",
+                                "55555555-5555-4555-8555-555555555555"
+                        ),
+                        7
+                );
+
+        try (InstalledPackService published = service()) {
+            published
+                    .publish(published
+                            .scan());
+
+            VersionResult version = (VersionResult) new CatalogFacade(published)
+                    .versions(
+                            "spring-data",
+                            20
+                    )
+                    .results()
+                    .getFirst();
+
+            assertEquals(
+                    7L,
+                    version
+                            .attributes()
+                            .publicationSequence()
+            );
+        }
+
+        assertNull(((VersionResult) facade
+                .versions(
+                        "spring-framework",
+                        20
+                )
+                .results()
+                .getFirst())
+                .attributes()
+                .publicationSequence());
+    }
+
+    // 시험 캐시 루트 기준 공개 전 서비스
+    private InstalledPackService service() {
+
+        return new InstalledPackService(
+                new InstalledPackStore(new CacheDirectory(cacheRoot)),
+                new VersionOrderPolicy()
+        );
+    }
+
     // 프로젝트, 버전, buildId를 지정한 Pack 설치
-    private void install(
+    private Path install(
             String project,
             String version,
             String buildId
     ) {
 
-        PackInstalls
+        return PackInstalls
                 .install(
                         cacheRoot,
                         TestPacks

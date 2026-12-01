@@ -22,6 +22,7 @@ import io.github.kangwooju.doclens.mcp.global.response.exception.ToolFailureExce
 import io.github.kangwooju.doclens.mcp.global.response.type.Readiness;
 import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
+import io.github.kangwooju.doclens.mcp.pack.dto.ResolvedPack;
 import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
 import io.github.kangwooju.doclens.mcp.search.dto.Citation;
@@ -128,6 +129,97 @@ class SearchFacadeTests {
                             ))
                             .resolved()
                             .buildId()
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("buildId 없을 때 설치 시각이 아니라 발행 번호가 큰 build와 resolved의 publicationSequence")
+    void resolvesBuildByPublication() throws IOException {
+
+        Path older = install(
+                OLD_BUILD,
+                "old"
+        );
+        Path newer = install(
+                NEW_BUILD,
+                "new"
+        );
+
+        setModified(
+                older,
+                "2026-11-02T00:00:00Z"
+        );
+        setModified(
+                newer,
+                "2026-11-01T00:00:00Z"
+        );
+        PackInstalls
+                .publish(
+                        older,
+                        1
+                );
+        PackInstalls
+                .publish(
+                        newer,
+                        2
+                );
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            ResolvedPack resolved = search
+                    .searchFacade()
+                    .search(request(
+                            TestPacks.VERSION,
+                            null,
+                            5
+                    ))
+                    .resolved();
+
+            assertEquals(
+                    NEW_BUILD,
+                    resolved
+                            .buildId()
+            );
+            assertEquals(
+                    2L,
+                    resolved
+                            .publicationSequence()
+            );
+            assertEquals(
+                    1L,
+                    search
+                            .searchFacade()
+                            .search(request(
+                                    TestPacks.VERSION,
+                                    OLD_BUILD,
+                                    5
+                            ))
+                            .resolved()
+                            .publicationSequence()
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("스냅숏 공개 전 검색의 NOT_READY")
+    void rejectsBeforePublish() {
+
+        install(
+                OLD_BUILD,
+                "old"
+        );
+
+        try (SearchFixtures search = SearchFixtures
+                .unpublished(cacheRoot)) {
+            assertFailure(
+                    ToolErrorCode.NOT_READY,
+                    search,
+                    request(
+                            TestPacks.VERSION,
+                            null,
+                            5
+                    )
             );
         }
     }

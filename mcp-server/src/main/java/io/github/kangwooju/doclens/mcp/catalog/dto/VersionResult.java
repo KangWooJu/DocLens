@@ -32,7 +32,8 @@ public record VersionResult(
                                 .buildId(),
                         pack
                                 .checksum(),
-                        null,
+                        pack
+                                .publicationSequence(),
                         pack
                                 .installedAt()
                                 .toString(),

@@ -39,6 +39,14 @@ class McpStdioProcessTests {
 
     private static final long RESPONSE_TIMEOUT_SECONDS = 30;
 
+    private static final Set<String> PROGRESS = Set
+            .of(
+                    "STARTING",
+                    "CHECKING",
+                    "DOWNLOADING",
+                    "VERIFYING"
+            );
+
     @TempDir
     Path cacheRoot;
 
@@ -123,6 +131,11 @@ class McpStdioProcessTests {
                 .allMatch(tool -> tool
                         .at("/annotations/readOnlyHint")
                         .asBoolean()));
+
+        awaitPublished(
+                stdin,
+                stdout
+        );
 
         JsonNode status = request(
                 stdin,
@@ -358,6 +371,10 @@ class McpStdioProcessTests {
                 .getOutputStream();
 
         initialize(
+                stdin,
+                stdout
+        );
+        awaitPublished(
                 stdin,
                 stdout
         );
@@ -605,6 +622,35 @@ class McpStdioProcessTests {
                 stdin,
                 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
         );
+    }
+
+    // 스냅숏 공개로 진행 상태를 벗어날 때까지 get_status 반복 호출
+    private void awaitPublished(
+            OutputStream stdin,
+            BufferedReader stdout
+    ) throws Exception {
+
+        long deadline = System
+                .nanoTime() + TimeUnit.SECONDS
+                        .toNanos(RESPONSE_TIMEOUT_SECONDS);
+
+        while (PROGRESS
+                .contains(request(
+                        stdin,
+                        stdout,
+                        "{\"jsonrpc\":\"2.0\",\"id\":\"ready\",\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"get_status\",\"arguments\":{}}}"
+                )
+                        .at("/result/structuredContent/readiness")
+                        .asString())) {
+            assertTrue(
+                    System
+                            .nanoTime() < deadline,
+                    "snapshot must be published before the deadline"
+            );
+            Thread
+                    .sleep(100);
+        }
     }
 
     // 캐시 루트를 임시 디렉터리로 지정한 서버 자식 프로세스
