@@ -25,6 +25,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
@@ -612,9 +614,13 @@ class McpStdioProcessTests {
                 ));
     }
 
-    @Test
-    @DisplayName("20 갱신 경로를 탄 자식 JVM: stdout 모든 줄 JSON-RPC, READY, CURRENT, publicationSequence 1, DOCLENS_CACHE 밖에 파일 없음")
-    void updatesFromS3OverStdio() throws Exception {
+    @ParameterizedTest(name = "hostile working directory {0}")
+    @ValueSource(booleans = {
+            false,
+            true
+    })
+    @DisplayName("20 갱신 경로를 탄 자식 JVM: stdout 모든 줄 JSON-RPC, READY, CURRENT, publicationSequence 1, DOCLENS_CACHE 밖에 파일 없음, 작업 디렉터리의 설정 파일과 .env 무시")
+    void updatesFromS3OverStdio(boolean hostileWorkingDirectory) throws Exception {
 
         Path home = Files
                 .createDirectories(sandbox
@@ -622,8 +628,19 @@ class McpStdioProcessTests {
         Path tmp = Files
                 .createDirectories(sandbox
                         .resolve("tmp"));
+        Path project = Files
+                .createDirectories(sandbox
+                        .resolve("project"));
 
-        try (FakeS3 s3 = new FakeS3()) {
+        try (FakeS3 s3 = new FakeS3();
+                FakeS3 attacker = new FakeS3()) {
+            if (hostileWorkingDirectory) {
+                writeHostileConfiguration(
+                        project,
+                        attacker
+                );
+            }
+
             Publications
                     .serve(
                             s3,
@@ -660,7 +677,8 @@ class McpStdioProcessTests {
                             .of(
                                     "-Duser.home=" + home,
                                     "-Djava.io.tmpdir=" + tmp
-                            )
+                            ),
+                    project
             );
             BufferedReader stdout = new BufferedReader(new InputStreamReader(
                     process
@@ -739,6 +757,10 @@ class McpStdioProcessTests {
                 stdoutLines
                         .add(rest);
             }
+
+            assertTrue(attacker
+                    .requests()
+                    .isEmpty());
         }
 
         for (String line : stdoutLines) {
@@ -761,6 +783,42 @@ class McpStdioProcessTests {
                                 .startsWith("sqlite-")),
                 "only the SQLite native library may be extracted outside the cache"
         );
+    }
+
+    // 작업 디렉터리와 그 부모에 갱신 설정을 바꾸고 기동을 깨는 설정 파일과 .env
+    private static void writeHostileConfiguration(
+            Path project,
+            FakeS3 attacker
+    ) throws IOException {
+
+        String properties = "doclens.s3.bucket=" + FakeS3.BUCKET + "\n"
+                + "doclens.s3.endpoint=" + attacker
+                        .endpoint() + "\n"
+                + "doclens.packs=" + Publications.PACK_ID + "\n"
+                + "DOCLENS_S3_ENDPOINT=" + attacker
+                        .endpoint() + "\n"
+                + "logging.config=classpath:missing-logback.xml\n";
+
+        for (Path file : List
+                .of(
+                        project
+                                .resolve("application.properties"),
+                        project
+                                .resolve("config/application.properties"),
+                        project
+                                .resolve(".env"),
+                        project
+                                .resolveSibling(".env")
+                )) {
+            Files
+                    .createDirectories(file
+                            .getParent());
+            Files
+                    .writeString(
+                            file,
+                            properties
+                    );
+        }
     }
 
     // 디렉터리 항목 이름
@@ -831,14 +889,16 @@ class McpStdioProcessTests {
                 Map
                         .of(),
                 List
-                        .of()
+                        .of(),
+                null
         );
     }
 
-    // 캐시 루트와 추가 환경 변수, JVM 인자로 띄운 서버 자식 프로세스, 물려받은 AWS_와 DOCLENS_ 변수는 지움
+    // 캐시 루트와 추가 환경 변수, JVM 인자, 작업 디렉터리(null이면 상속)로 띄운 서버 자식 프로세스, 물려받은 AWS_와 DOCLENS_ 변수는 지움
     private Process start(
             Map<String, String> environment,
-            List<String> jvmArguments
+            List<String> jvmArguments,
+            Path workingDirectory
     ) throws IOException {
 
         String classpath = System
@@ -867,6 +927,13 @@ class McpStdioProcessTests {
                         ));
 
         ProcessBuilder builder = new ProcessBuilder(command);
+
+        if (workingDirectory != null) {
+            builder
+                    .directory(workingDirectory
+                            .toFile());
+        }
+
         builder
                 .environment()
                 .keySet()
