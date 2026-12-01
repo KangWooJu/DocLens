@@ -1138,6 +1138,78 @@ class PackUpdateFacadeTests {
         }
     }
 
+    @Test
+    @DisplayName("12 잠금을 기다리는 사이 다른 프로세스가 쓴 update-state.json 기록은 잠금 안에서 다시 읽어 유지")
+    void keepsStateWrittenWhileWaitingForTheLock() throws Exception {
+
+        Published first = Publications
+                .build(1);
+        Publications
+                .install(
+                        cacheRoot,
+                        first
+                );
+        Publications
+                .serve(
+                        s3,
+                        first
+                );
+
+        try (FileChannel channel = FileChannel
+                .open(
+                        cacheRoot
+                                .resolve("install.lock"),
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.WRITE
+                );
+                UpdateRig rig = rig()) {
+            FileLock lock = channel
+                    .lock();
+            Thread update = Thread
+                    .ofPlatform()
+                    .start(rig::update);
+
+            Thread
+                    .sleep(500);
+            Files
+                    .writeString(
+                            cacheRoot
+                                    .resolve("update-state.json"),
+                            "{\"packs\":{\"spring-framework-7.0.0\":{\"updateStatus\":\"CURRENT\","
+                                    + "\"lastAttemptedAt\":\"2026-12-01T00:00:00Z\","
+                                    + "\"lastConfirmedAt\":\"2026-12-01T00:00:00Z\",\"errorCode\":null}}}"
+                    );
+            lock
+                    .release();
+            update
+                    .join(TimeUnit.SECONDS
+                            .toMillis(20));
+
+            assertState(
+                    rig,
+                    Readiness.READY,
+                    UpdateStatus.CURRENT
+            );
+        }
+
+        assertEquals(
+                "CURRENT",
+                JSON
+                        .readTree(read(cacheRoot
+                                .resolve("update-state.json")))
+                        .at("/packs/spring-framework-7.0.0/updateStatus")
+                        .asString()
+        );
+        assertEquals(
+                "CURRENT",
+                JSON
+                        .readTree(read(cacheRoot
+                                .resolve("update-state.json")))
+                        .at("/packs/" + PACK_ID + "/updateStatus")
+                        .asString()
+        );
+    }
+
     @ParameterizedTest(name = "installed pack {0}")
     @ValueSource(booleans = {
             true,

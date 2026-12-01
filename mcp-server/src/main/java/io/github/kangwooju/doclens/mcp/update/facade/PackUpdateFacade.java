@@ -113,7 +113,6 @@ public class PackUpdateFacade {
 
         try (FileChannel held = lock) {
             updateLocked(
-                    previous,
                     attemptedAt,
                     deadlineNanos
             );
@@ -128,15 +127,19 @@ public class PackUpdateFacade {
         }
     }
 
-    // 잠금 안에서 정리, 훑기, 탐색, 설치, 다시 훑기, 공개, 상태 기록
+    // 잠금 안에서 정리, 기록 다시 읽기, 훑기, 탐색, 설치, 다시 훑기, 공개, 상태 기록
     private void updateLocked(
-            Map<String, PackUpdateState> previous,
             Instant attemptedAt,
             long deadlineNanos
     ) {
 
         packInstallService
                 .clearTemp();
+
+        // 잠금을 기다리는 사이 다른 프로세스가 쓴 기록을 합치기의 바탕으로
+        Map<String, PackUpdateState> stored = packInstallService
+                .readState()
+                .packs();
 
         PackSnapshot snapshot = scan();
         List<InstalledPack> installed = snapshot
@@ -272,7 +275,7 @@ public class PackUpdateFacade {
                                             UpdateStatus.UPDATE_FAILED,
                                             attemptedAt,
                                             lastConfirmedAt(
-                                                    previous,
+                                                    stored,
                                                     packId
                                             ),
                                             failure
@@ -287,7 +290,7 @@ public class PackUpdateFacade {
                         results
                 );
         writeState(
-                previous,
+                stored,
                 results
         );
     }
