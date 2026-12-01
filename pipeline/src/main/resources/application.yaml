@@ -35,6 +35,8 @@ doclens:
     object-root: ${DOCLENS_OBJECT_ROOT:./data}
     # Object store for raw/ reads and packs/ uploads: local (object-root) or s3
     object-store: ${DOCLENS_OBJECT_STORE:local}
+    # Concurrent object reads for the inputs read before parsing a Build, at least 1
+    read-concurrency: ${DOCLENS_READ_CONCURRENCY:16}
     # S3 compatible store, used only when object-store is s3 (defaults match the local S3Mock)
     s3:
       endpoint: ${DOCLENS_S3_ENDPOINT:http://localhost:9090}
