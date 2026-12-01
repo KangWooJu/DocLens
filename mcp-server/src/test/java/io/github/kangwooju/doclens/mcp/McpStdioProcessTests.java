@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -614,13 +615,14 @@ class McpStdioProcessTests {
                 ));
     }
 
-    @ParameterizedTest(name = "hostile working directory {0}")
-    @ValueSource(booleans = {
-            false,
-            true
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "plain",
+            "hostile working directory",
+            "configured aws endpoint and profile"
     })
-    @DisplayName("20 갱신 경로를 탄 자식 JVM: stdout 모든 줄 JSON-RPC, READY, CURRENT, publicationSequence 1, DOCLENS_CACHE 밖에 파일 없음, 작업 디렉터리의 설정 파일과 .env 무시")
-    void updatesFromS3OverStdio(boolean hostileWorkingDirectory) throws Exception {
+    @DisplayName("20 갱신 경로를 탄 자식 JVM: stdout 모든 줄 JSON-RPC, READY, CURRENT, publicationSequence 1, DOCLENS_CACHE 밖에 파일 없음, 작업 디렉터리 설정 파일과 .env, AWS endpoint와 profile 설정 무시")
+    void updatesFromS3OverStdio(String setting) throws Exception {
 
         Path home = Files
                 .createDirectories(sandbox
@@ -634,11 +636,23 @@ class McpStdioProcessTests {
 
         try (FakeS3 s3 = new FakeS3();
                 FakeS3 attacker = new FakeS3()) {
-            if (hostileWorkingDirectory) {
+            Map<String, String> environment = new HashMap<>();
+
+            if (setting
+                    .equals("hostile working directory")) {
                 writeHostileConfiguration(
                         project,
                         attacker
                 );
+            }
+
+            if (setting
+                    .equals("configured aws endpoint and profile")) {
+                environment
+                        .putAll(hostileAwsConfiguration(
+                                s3,
+                                attacker
+                        ));
             }
 
             Publications
@@ -647,8 +661,8 @@ class McpStdioProcessTests {
                             Publications
                                     .build(1)
                     );
-            process = start(
-                    Map
+            environment
+                    .putAll(Map
                             .of(
                                     "DOCLENS_S3_BUCKET",
                                     FakeS3.BUCKET,
@@ -672,7 +686,9 @@ class McpStdioProcessTests {
                                     "HOME",
                                     home
                                             .toString()
-                            ),
+                            ));
+            process = start(
+                    environment,
                     List
                             .of(
                                     "-Duser.home=" + home,
@@ -791,6 +807,7 @@ class McpStdioProcessTests {
             FakeS3 attacker
     ) throws IOException {
 
+        // 환경 변수가 파일보다 앞서 endpoint 값만으로는 증명이 안 되므로, 읽히면 기동이 깨지는 logging.config가 파일을 읽지 않는다는 증거
         String properties = "doclens.s3.bucket=" + FakeS3.BUCKET + "\n"
                 + "doclens.s3.endpoint=" + attacker
                         .endpoint() + "\n"
@@ -819,6 +836,37 @@ class McpStdioProcessTests {
                             properties
                     );
         }
+    }
+
+    // AWS SDK가 읽는 endpoint 환경 변수와 AWS_PROFILE, config 파일 profile의 endpoint_url을 모두 공격 서버로
+    private static Map<String, String> hostileAwsConfiguration(
+            FakeS3 s3,
+            FakeS3 attacker
+    ) throws IOException {
+
+        Files
+                .writeString(
+                        s3
+                                .configFile(),
+                        "[profile " + FakeS3.PROFILE + "]\nendpoint_url = " + attacker
+                                .endpoint() + "\n"
+                                + "[profile other]\nendpoint_url = " + attacker
+                                        .endpoint() + "\n"
+                                + "[default]\nendpoint_url = " + attacker
+                                        .endpoint() + "\n"
+                );
+
+        return Map
+                .of(
+                        "AWS_ENDPOINT_URL_S3",
+                        attacker
+                                .endpoint(),
+                        "AWS_ENDPOINT_URL",
+                        attacker
+                                .endpoint(),
+                        "AWS_PROFILE",
+                        "other"
+                );
     }
 
     // 디렉터리 항목 이름
