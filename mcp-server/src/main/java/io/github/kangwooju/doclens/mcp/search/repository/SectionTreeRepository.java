@@ -17,17 +17,18 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Pack 하나의 절 트리 SQL
- * 요청 절과 parent_section_id로 이어진 하위 절 전체를 절 ordinal 순으로, 절마다 청크를 청크 ordinal 순으로 읽기
+ * 요청 절과 parent_section_id로 이어진 같은 문서의 하위 절 전체를 절 ordinal 순으로, 절마다 청크를 청크 ordinal 순으로 읽기
  * 청크 본문은 코드 탭의 기본 변형만 담고 있어 code_variants는 읽지 않음
  */
 @Repository
 @RequiredArgsConstructor
 public class SectionTreeRepository {
 
-    private static final String TREE_SQL = "WITH RECURSIVE tree(section_id) AS ("
-            + " SELECT section_id FROM sections WHERE section_id = ?"
+    private static final String TREE_SQL = "WITH RECURSIVE tree(section_id, document_id) AS ("
+            + " SELECT section_id, document_id FROM sections WHERE section_id = ?"
             + " UNION"
-            + " SELECT s.section_id FROM sections s JOIN tree t ON s.parent_section_id = t.section_id)"
+            + " SELECT s.section_id, s.document_id FROM sections s"
+            + " JOIN tree t ON s.parent_section_id = t.section_id AND s.document_id = t.document_id)"
             + " SELECT s.section_id, s.parent_section_id, s.document_id, s.ordinal, s.anchor, s.heading_path,"
             + " d.url, d.applicability, d.exact_version, d.source_map_json AS document_source_map"
             + " FROM tree t"
