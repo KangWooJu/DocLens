@@ -1477,6 +1477,60 @@ class PackUpdateFacadeTests {
     }
 
     @Test
+    @DisplayName("14 잘못된 DOCLENS_UPDATE_TIMEOUT: 기본 상한으로 시작하고 UPDATE_FAILED, CONFIG_INVALID, S3 요청 없음")
+    void refusesAnInvalidTimeout() {
+
+        Published first = Publications
+                .build(1);
+        Publications
+                .install(
+                        cacheRoot,
+                        first
+                );
+        Publications
+                .serve(
+                        s3,
+                        first
+                );
+        UpdateProperties valid = UpdateRig
+                .properties(
+                        s3,
+                        TIMEOUT
+                );
+
+        try (UpdateRig rig = new UpdateRig(
+                cacheRoot,
+                new UpdateProperties(
+                        valid
+                                .s3(),
+                        new UpdateProperties.Update(
+                                UpdateProperties.DEFAULT_TIMEOUT,
+                                "soon"
+                        ),
+                        valid
+                                .packs()
+                )
+        )) {
+            rig
+                    .update();
+
+            assertState(
+                    rig,
+                    Readiness.READY_STALE,
+                    UpdateStatus.UPDATE_FAILED
+            );
+        }
+
+        assertTrue(s3
+                .requests()
+                .isEmpty());
+        assertEquals(
+                "CONFIG_INVALID",
+                errorCode(PACK_ID)
+        );
+    }
+
+    @Test
     @DisplayName("15 대상 없음(DOCLENS_PACKS 없음, 설치 Pack 없음): NOT_READY, FIRST_INSTALL_PENDING, S3 요청 없음")
     void reportsNoTarget() {
 

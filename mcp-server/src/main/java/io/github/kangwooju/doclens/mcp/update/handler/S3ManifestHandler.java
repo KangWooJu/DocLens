@@ -235,8 +235,7 @@ public class S3ManifestHandler implements AutoCloseable {
             return existing;
         }
 
-        S3Client created = build(updateProperties
-                .s3());
+        S3Client created = build(updateProperties);
 
         if (!client
                 .compareAndSet(
@@ -254,7 +253,21 @@ public class S3ManifestHandler implements AutoCloseable {
     }
 
     // profile 자격과 SDK 기본 profile 고정(자격 없으면 CONFIG_INVALID), endpoint 코드 고정으로 설정된 endpoint URL 무시, 최대 2회 시도
-    private static S3Client build(UpdateProperties.S3 s3) {
+    private static S3Client build(UpdateProperties properties) {
+
+        UpdateProperties.S3 s3 = properties
+                .s3();
+
+        if (properties
+                .update()
+                .invalidValue() != null) {
+            throw new PackUpdateException(
+                    UpdateFailure.CONFIG_INVALID,
+                    "DOCLENS_UPDATE_TIMEOUT is not a positive duration: " + properties
+                            .update()
+                            .invalidValue()
+            );
+        }
 
         if (blank(s3
                 .region())) {

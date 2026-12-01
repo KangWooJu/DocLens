@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.mcp.update.dto;
 
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -67,10 +68,8 @@ public record UpdateProperties(
                                 "DOCLENS_S3_ENDPOINT"
                         )
                 ),
-                new Update(timeout == null
-                        ? DEFAULT_TIMEOUT
-                        : DurationStyle
-                                .detectAndParse(timeout)),
+                Update
+                        .parse(timeout),
                 packs == null
                         ? List
                                 .of()
@@ -96,10 +95,48 @@ public record UpdateProperties(
         }
     }
 
-    /** 갱신 전체 상한, 잠금 대기 포함 */
+    /** 갱신 전체 상한(잠금 대기 포함), invalidValue는 읽지 못한 DOCLENS_UPDATE_TIMEOUT 값(정상이면 null) */
     public record Update(
-            Duration timeout
+            Duration timeout,
+            String invalidValue
     ) {
+
+        /** 정상 상한 */
+        public Update(Duration timeout) {
+
+            this(
+                    timeout,
+                    null
+            );
+        }
+
+        /** 환경 변수 값, 없으면 기본값, 단위가 없으면 초, 읽지 못하거나 0 이하면 기본값과 잘못된 값 기록 */
+        public static Update parse(String value) {
+
+            if (value == null) {
+                return new Update(DEFAULT_TIMEOUT);
+            }
+
+            try {
+                Duration timeout = DurationStyle
+                        .detectAndParse(
+                                value,
+                                ChronoUnit.SECONDS
+                        );
+
+                if (timeout
+                        .isPositive()) {
+                    return new Update(timeout);
+                }
+            } catch (IllegalArgumentException exception) {
+                // 아래에서 잘못된 값으로 기록
+            }
+
+            return new Update(
+                    DEFAULT_TIMEOUT,
+                    value
+            );
+        }
     }
 
     // 공백을 뺀 환경 변수 값, 없거나 비면 null
