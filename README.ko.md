@@ -201,7 +201,8 @@ shasum -a 256 -c SHA256SUMS
    claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
    ```
 
-3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
+3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
+   `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
 
 ## AWS 배포
 

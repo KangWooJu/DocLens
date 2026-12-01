@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 import org.springframework.stereotype.Component;
@@ -47,55 +48,35 @@ public class ToolResponses {
             boolean truncated
     ) {
 
-        int total = results
-                .size();
+        return success(
+                readiness,
+                resolved,
+                results,
+                requestedBudget,
+                truncated,
+                count -> null
+        );
+    }
 
-        // 뒤에서 하나씩 빼며 확인, 결과가 최대 50개라 선형 탐색으로 충분
-        for (int count = total; count > 0; count--) {
-            ToolSuccess settled = settle(
-                    ToolSuccess
-                            .of(
-                                    readiness,
-                                    resolved,
-                                    results
-                                            .subList(
-                                                    0,
-                                                    count
-                                            ),
-                                    requestedBudget,
-                                    truncated || count < total
-                            ),
-                    RESERVED_ID
-            );
+    /**
+     * 예산 안에 들어가는 앞쪽 결과와 이어 읽을 위치를 담은 성공 응답, 첫 결과도 넘치면 BUDGET_TOO_SMALL
+     * nextFromOrdinal은 남긴 결과 수를 받아 빠진 첫 결과의 위치를, 모두 남으면 null을 돌려줌
+     */
+    public CallToolResult continuable(
+            Readiness readiness,
+            Object resolved,
+            List<?> results,
+            int requestedBudget,
+            IntFunction<Integer> nextFromOrdinal
+    ) {
 
-            if (settled
-                    .budget()
-                    .fitsRequested()) {
-                return toolResult(
-                        settled,
-                        false
-                );
-            }
-        }
-
-        return fitOrReject(
-                ToolSuccess
-                        .of(
-                                readiness,
-                                resolved,
-                                results
-                                        .subList(
-                                                0,
-                                                Math
-                                                        .min(
-                                                                1,
-                                                                total
-                                                        )
-                                        ),
-                                requestedBudget,
-                                truncated
-                        ),
-                RESERVED_ID
+        return success(
+                readiness,
+                resolved,
+                results,
+                requestedBudget,
+                false,
+                nextFromOrdinal
         );
     }
 
@@ -172,6 +153,61 @@ public class ToolResponses {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    // 뒤에서 하나씩 빼며 확인, 검색 결과 최대 50개와 실제 Pack 절 트리 최대 58개라 선형 탐색으로 충분
+    private CallToolResult success(
+            Readiness readiness,
+            Object resolved,
+            List<?> results,
+            int requestedBudget,
+            boolean truncated,
+            IntFunction<Integer> nextFromOrdinal
+    ) {
+
+        int total = results
+                .size();
+        IntFunction<ToolSuccess> draft = count -> ToolSuccess
+                .of(
+                        readiness,
+                        resolved,
+                        results
+                                .subList(
+                                        0,
+                                        count
+                                ),
+                        requestedBudget,
+                        truncated || count < total,
+                        nextFromOrdinal
+                                .apply(count)
+                );
+
+        for (int count = total; count > 0; count--) {
+            ToolSuccess settled = settle(
+                    draft
+                            .apply(count),
+                    RESERVED_ID
+            );
+
+            if (settled
+                    .budget()
+                    .fitsRequested()) {
+                return toolResult(
+                        settled,
+                        false
+                );
+            }
+        }
+
+        return fitOrReject(
+                draft
+                        .apply(Math
+                                .min(
+                                        1,
+                                        total
+                                )),
+                RESERVED_ID
+        );
     }
 
     // 예산 안이면 확정 응답, 넘치면 최소 예산을 담은 BUDGET_TOO_SMALL

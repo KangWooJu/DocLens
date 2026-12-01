@@ -121,6 +121,7 @@ class McpStdioProcessTests {
         assertEquals(
                 Set
                         .of(
+                                "get_document_section",
                                 "get_status",
                                 "list_projects",
                                 "list_versions",
@@ -346,7 +347,7 @@ class McpStdioProcessTests {
     }
 
     @Test
-    @DisplayName("설치 Pack 기준 4개 Tool 응답, source map 인용 필드, 정확한 wireBytes")
+    @DisplayName("설치 Pack 기준 5개 Tool 응답, source map 인용 필드, 정확한 wireBytes, JSON-RPC만 쓰는 stdout")
     void servesInstalledPacks() throws Exception {
 
         PackInstalls
@@ -550,11 +551,65 @@ class McpStdioProcessTests {
         assertTrue(search
                 .at("/results/1/citation/sourceUrl")
                 .isNull());
+        assertTrue(search
+                .at("/results/0/attributes/parentSectionId")
+                .isNull());
+        assertTrue(search
+                .path("nextFromOrdinal")
+                .isMissingNode());
         assertEquals(
                 stdoutLines
                         .getLast()
                         .getBytes(StandardCharsets.UTF_8).length + 1L,
                 search
+                        .at("/budget/wireBytes")
+                        .asLong()
+        );
+
+        String sectionId = search
+                .at("/results/0/attributes/sectionId")
+                .asString();
+        JsonNode section = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"get_document_section\",\"arguments\":{\"sectionId\":\"" + sectionId + "\","
+                        + "\"project\":\"spring-boot\",\"exactVersion\":\"4.0.0\"}}}"
+        )
+                .at("/result/structuredContent");
+
+        assertEquals(
+                "SECTION",
+                section
+                        .at("/results/0/kind")
+                        .asString()
+        );
+        assertEquals(
+                sectionId,
+                section
+                        .at("/results/0/attributes/sectionId")
+                        .asString()
+        );
+        assertEquals(
+                "Spring Boot overview",
+                section
+                        .at("/results/0/chunks/0/text")
+                        .asString()
+        );
+        assertEquals(
+                "Configure the server port",
+                section
+                        .at("/results/0/chunks/1/text")
+                        .asString()
+        );
+        assertFalse(section
+                .at("/truncated")
+                .asBoolean());
+        assertEquals(
+                stdoutLines
+                        .getLast()
+                        .getBytes(StandardCharsets.UTF_8).length + 1L,
+                section
                         .at("/budget/wireBytes")
                         .asLong()
         );
@@ -613,6 +668,25 @@ class McpStdioProcessTests {
                         RESPONSE_TIMEOUT_SECONDS,
                         TimeUnit.SECONDS
                 ));
+
+        String rest;
+
+        while ((rest = stdout
+                .readLine()) != null) {
+            stdoutLines
+                    .add(rest);
+        }
+
+        for (String line : stdoutLines) {
+            assertEquals(
+                    "2.0",
+                    JSON
+                            .readTree(line)
+                            .at("/jsonrpc")
+                            .asString(),
+                    "stdout line must be JSON-RPC"
+            );
+        }
     }
 
     @ParameterizedTest(name = "{0}")

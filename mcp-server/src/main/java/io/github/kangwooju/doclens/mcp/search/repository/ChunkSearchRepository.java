@@ -124,7 +124,7 @@ public class ChunkSearchRepository {
                 + " exact AS MATERIALIZED (" + exact + "),"
                 + " hits AS (SELECT chunk_rowid FROM lexical UNION SELECT chunk_rowid FROM exact)"
                 + " SELECT c.chunk_id, c.document_id, c.section_id, c.content,"
-                + " d.url, d.applicability, d.exact_version, s.anchor, s.heading_path,"
+                + " s.parent_section_id, d.url, d.applicability, d.exact_version, s.anchor, s.heading_path,"
                 + " d.source_map_json AS document_source_map, c.source_map_json AS chunk_source_map,"
                 + " l.score, e.chunk_rowid IS NOT NULL AS exact_match"
                 + " FROM hits h"
@@ -155,6 +155,8 @@ public class ChunkSearchRepository {
                         .getString("document_id"),
                 rows
                         .getString("section_id"),
+                rows
+                        .getString("parent_section_id"),
                 rows
                         .getString("content"),
                 rows

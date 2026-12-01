@@ -29,17 +29,35 @@ public class SourceMapConverter {
             String chunkSourceMap
     ) {
 
+        return toSource(
+                documentSourceMap,
+                List
+                        .of(chunkSourceMap)
+        );
+    }
+
+    /** 문서와 여러 청크 source map JSON을 청크 순서대로 합친 인용 출처, 공개 주소는 처음 나온 값 */
+    public CitationSource toSource(
+            String documentSourceMap,
+            List<String> chunkSourceMaps
+    ) {
+
         JsonNode document = JSON_MAPPER
                 .readTree(documentSourceMap);
-        JsonNode chunk = JSON_MAPPER
-                .readTree(chunkSourceMap);
         Set<String> blockIds = new LinkedHashSet<>();
         List<SourcePointer> pointers = new ArrayList<>();
         String readerUrl = null;
         String sourceUrl = null;
 
-        if (chunk
-                .isArray()) {
+        for (String chunkSourceMap : chunkSourceMaps) {
+            JsonNode chunk = JSON_MAPPER
+                    .readTree(chunkSourceMap);
+
+            if (!chunk
+                    .isArray()) {
+                continue;
+            }
+
             for (JsonNode entry : chunk) {
                 SourcePointer pointer = pointer(entry);
 

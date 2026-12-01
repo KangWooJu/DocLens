@@ -129,4 +129,42 @@ class SourceMapConverterTests {
                 .sourcePointer()
                 .isEmpty());
     }
+
+    @Test
+    @DisplayName("여러 청크 source map의 순서대로 합친 blockIds와 위치, 첫 공개 주소")
+    void mergesChunkSourceMapsInOrder() {
+
+        CitationSource source = new SourceMapConverter()
+                .toSource(
+                        "{}",
+                        List
+                                .of(
+                                        "[{\"blockId\":\"block-1\",\"citation\":{\"readerUrl\":\"https://docs.example/a.html#one\"}}]",
+                                        "{}",
+                                        "[{\"blockId\":\"block-2\",\"citation\":{\"readerUrl\":\"https://docs.example/a.html#two\"}},"
+                                                + "{\"blockId\":\"block-1\"}]"
+                                )
+                );
+
+        assertEquals(
+                List
+                        .of(
+                                "block-1",
+                                "block-2"
+                        ),
+                source
+                        .blockIds()
+        );
+        assertEquals(
+                3,
+                source
+                        .sourcePointer()
+                        .size()
+        );
+        assertEquals(
+                "https://docs.example/a.html#one",
+                source
+                        .readerUrl()
+        );
+    }
 }
