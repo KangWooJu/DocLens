@@ -180,6 +180,10 @@ shasum -a 256 -c SHA256SUMS
 
 3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 Pack을 설치하면 서버를 다시 시작합니다.
 
+## AWS 배포
+
+[`deploy/aws/README.md`](deploy/aws/README.md)는 서울 Lightsail VM 3대에 systemd unit, 내부 TLS, 비공개 S3 버킷 하나로 배포하는 수동 runbook입니다. AWS 자원(계정, S3 버킷, Lightsail VM, 고정 IP, IAM 사용자와 키)은 배포하는 사람이 직접 만들고, 자기 값은 git이 무시하는 로컬 파일(`deploy/aws/local.env`, `~/doclens-ops/`)에 둡니다. 배포마다 다른 값은 저장소에 올리지 않으며, 파일에는 `${NAME}` 자리표시자만 있습니다.
+
 ## Phase 1 측정
 
 2026-11-27(KST) 실제 실행 1회: Spring Boot `v4.1.2` reference 문서(commit `634e6fd`)를 collector가 GitHub에서 받고 pipeline jar가 Build했습니다. 값은 모두 이 한 번의 실행에서 나왔습니다.

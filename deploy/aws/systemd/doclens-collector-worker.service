@@ -1,0 +1,38 @@
+[Unit]
+Description=DocLens collector worker (VM1)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=doclens-collector
+WorkingDirectory=/opt/doclens/current
+EnvironmentFile=/etc/doclens/collector.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/doclens/current/collector/.venv/bin/python -m collector work --serve
+Restart=always
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=10min
+NoNewPrivileges=yes
+ProtectSystem=strict
+# tmpfs, not yes: libpq stats ~/.postgresql/postgresql.crt and fails on EACCES
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+ReadWritePaths=/var/lib/doclens/collector
+MemoryMax=350M
+
+[Install]
+WantedBy=multi-user.target
