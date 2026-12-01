@@ -69,15 +69,20 @@ public class InstalledPackService implements AutoCloseable {
     /** 스냅숏 공개 여부 */
     public boolean published() {
 
+        return current() != null;
+    }
+
+    /** 지금 공개된 스냅숏, 공개 전이면 null */
+    public PackSnapshot current() {
+
         return published
-                .get() != null;
+                .get();
     }
 
     /** 공개한 스냅숏, 공개 전이면 NOT_READY */
     public PackSnapshot snapshot() {
 
-        PackSnapshot snapshot = published
-                .get();
+        PackSnapshot snapshot = current();
 
         if (snapshot == null) {
             throw new ToolFailureException(ToolErrorCode.NOT_READY);
@@ -86,10 +91,21 @@ public class InstalledPackService implements AutoCloseable {
         return snapshot;
     }
 
-    /** 설치 Pack 전체(프로젝트, 버전, buildId 순) */
+    /** 설치 Pack 전체(프로젝트, 버전, buildId 순), 공개 전이면 NOT_READY */
     public List<InstalledPack> installed() {
 
-        return snapshot()
+        return installed(snapshot());
+    }
+
+    /** 주어진 스냅숏의 설치 Pack 전체(프로젝트, 버전, buildId 순), null이면 빈 목록 */
+    public List<InstalledPack> installed(PackSnapshot snapshot) {
+
+        if (snapshot == null) {
+            return List
+                    .of();
+        }
+
+        return snapshot
                 .installed()
                 .stream()
                 .sorted(Comparator
@@ -146,7 +162,18 @@ public class InstalledPackService implements AutoCloseable {
     /** 이 서버가 설치 Pack으로 제공하는 검색 능력 */
     public List<String> capabilities() {
 
-        List<InstalledPack> installed = snapshot()
+        return capabilities(snapshot());
+    }
+
+    /** 주어진 스냅숏 기준 검색 능력, null이면 빈 목록 */
+    public List<String> capabilities(PackSnapshot snapshot) {
+
+        if (snapshot == null) {
+            return List
+                    .of();
+        }
+
+        List<InstalledPack> installed = snapshot
                 .installed();
 
         return SERVED_CAPABILITIES
@@ -162,8 +189,11 @@ public class InstalledPackService implements AutoCloseable {
     /** 검색 준비 상태, 공개 전이면 STARTING */
     public Readiness readiness() {
 
-        PackSnapshot snapshot = published
-                .get();
+        return readiness(current());
+    }
+
+    /** 주어진 스냅숏 기준 준비 상태, null(공개 전)이면 STARTING */
+    public Readiness readiness(PackSnapshot snapshot) {
 
         if (snapshot == null) {
             return Readiness.STARTING;
@@ -179,8 +209,11 @@ public class InstalledPackService implements AutoCloseable {
     /** 갱신 상태, 공개 전이면 이전 기록이 없어 null */
     public UpdateStatus updateStatus() {
 
-        PackSnapshot snapshot = published
-                .get();
+        return updateStatus(current());
+    }
+
+    /** 주어진 스냅숏 기준 갱신 상태, null(공개 전)이면 null */
+    public UpdateStatus updateStatus(PackSnapshot snapshot) {
 
         if (snapshot == null) {
             return null;

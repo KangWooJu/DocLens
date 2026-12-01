@@ -27,7 +27,7 @@ class StatusFacadeTests {
     Path cacheRoot;
 
     @Test
-    @DisplayName("공개 전 진행 상태와 빈 Build 목록, 공개 뒤 installedBuilds의 publicationSequence")
+    @DisplayName("공개 전 진행 상태와 빈 Build 목록, 공개 뒤 installedBuilds의 publicationSequence, 닫은 뒤 NOT_READY")
     void reportsProgressThenPublication() {
 
         PackInstalls
@@ -83,6 +83,22 @@ class StatusFacadeTests {
                             .getFirst()
                             .publicationSequence()
             );
+
+            service
+                    .close();
+
+            StatusAttributes closed = facade
+                    .status()
+                    .attributes();
+
+            assertEquals(
+                    Readiness.NOT_READY,
+                    closed
+                            .readiness()
+            );
+            assertTrue(closed
+                    .installedBuilds()
+                    .isEmpty());
         }
     }
 }
