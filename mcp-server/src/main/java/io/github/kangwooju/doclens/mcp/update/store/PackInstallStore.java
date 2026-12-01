@@ -200,12 +200,39 @@ public class PackInstallStore {
     }
 
     /**
-     * packs/<packId>/<buildId> 디렉터리, 없으면 만듦
-     * 정규화한 경로가 packs 바로 아래 두 단계가 아니거나 심볼릭 링크면 PATH_REFUSED
+     * 검사만 한 packs/<packId>/<buildId> 경로, 디렉터리를 만들지 않음
+     * 정규화한 경로가 packs 바로 아래 두 단계가 아니거나, 있는 단계가 심볼릭 링크 또는 디렉터리가 아니면 PATH_REFUSED
      */
     public Path buildDirectory(
             String packId,
             String buildId
+    ) {
+
+        return checkedBuildDirectory(
+                packId,
+                buildId,
+                false
+        );
+    }
+
+    /** 같은 검사 뒤 없는 단계를 만든 packs/<packId>/<buildId> 디렉터리, 이동 바로 전에만 호출 */
+    public Path createBuildDirectory(
+            String packId,
+            String buildId
+    ) {
+
+        return checkedBuildDirectory(
+                packId,
+                buildId,
+                true
+        );
+    }
+
+    // 경로 검사, create면 없는 단계 만들기
+    private Path checkedBuildDirectory(
+            String packId,
+            String buildId,
+            boolean create
     ) {
 
         Path packs = cacheDirectory
@@ -245,8 +272,10 @@ public class PackInstallStore {
                                 directory,
                                 LinkOption.NOFOLLOW_LINKS
                         )) {
-                    Files
-                            .createDirectories(directory);
+                    if (create) {
+                        Files
+                                .createDirectory(directory);
+                    }
                 } else if (!Files
                         .isDirectory(
                                 directory,

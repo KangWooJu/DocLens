@@ -237,6 +237,13 @@ public class PackInstallService {
             }
 
             packInstallStore
+                    .createBuildDirectory(
+                            manifest
+                                    .packId(),
+                            manifest
+                                    .buildId()
+                    );
+            packInstallStore
                     .move(
                             temp,
                             packFile(manifest)
@@ -260,7 +267,7 @@ public class PackInstallService {
                 .writeAtomically(
                         packInstallStore
                                 .publicationFile(packInstallStore
-                                        .buildDirectory(
+                                        .createBuildDirectory(
                                                 manifest
                                                         .packId(),
                                                 manifest
@@ -271,7 +278,7 @@ public class PackInstallService {
                 );
     }
 
-    // 검증한 경로의 packs/<packId>/<buildId>/<hex>.pack
+    // 검사한 경로의 packs/<packId>/<buildId>/<hex>.pack, 디렉터리는 만들지 않음
     private Path packFile(PublicationManifest manifest) {
 
         return packInstallStore

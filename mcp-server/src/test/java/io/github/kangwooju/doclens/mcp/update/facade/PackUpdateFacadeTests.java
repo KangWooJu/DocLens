@@ -420,7 +420,7 @@ class PackUpdateFacadeTests {
             "short body,SIZE_MISMATCH",
             "long body,TOO_LARGE"
     })
-    @DisplayName("5 checksum, 크기 불일치, sizeBytes보다 긴 본문: 설치 안 함, 기존 선택 유지, 임시 파일 없음, UPDATE_FAILED")
+    @DisplayName("5 checksum, 크기 불일치, sizeBytes보다 긴 본문: 설치 안 함, Build 디렉터리도 만들지 않음, 기존 선택 유지, 임시 파일 없음, UPDATE_FAILED")
     void refusesAMismatchedDownload(
             String mismatch,
             String errorCode
@@ -488,7 +488,8 @@ class PackUpdateFacadeTests {
         assertFalse(Files
                 .exists(cacheRoot
                         .resolve(second
-                                .objectKey())));
+                                .objectKey())
+                        .getParent()));
     }
 
     @ParameterizedTest(name = "{0}")
