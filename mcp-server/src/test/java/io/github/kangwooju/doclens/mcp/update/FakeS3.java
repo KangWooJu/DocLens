@@ -8,6 +8,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,43 +32,14 @@ public final class FakeS3 implements AutoCloseable {
     /** 시험 자격 파일의 profile 이름 */
     public static final String PROFILE = "doclens-test";
 
-    private static final Path CREDENTIALS;
+    /** 시험 자격 파일의 access key id, 요청 Authorization에 이 값이 없으면 InvalidAccessKeyId */
+    public static final String ACCESS_KEY_ID = "test";
 
-    private static final Path CONFIG;
-
-    static {
-        try {
-            Path directory = Files
-                    .createTempDirectory("doclens-aws");
-            CREDENTIALS = Files
-                    .writeString(
-                            directory
-                                    .resolve("credentials"),
-                            "[" + PROFILE + "]\naws_access_key_id = test\naws_secret_access_key = test\n"
-                                    + "[other]\naws_access_key_id = other\naws_secret_access_key = other\n"
-                    );
-            CONFIG = Files
-                    .writeString(
-                            directory
-                                    .resolve("config"),
-                            ""
-                    );
-            System
-                    .setProperty(
-                            "aws.sharedCredentialsFile",
-                            CREDENTIALS
-                                    .toString()
-                    );
-            System
-                    .setProperty(
-                            "aws.configFile",
-                            CONFIG
-                                    .toString()
-                    );
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
+    private static final List<String> PROPERTIES = List
+            .of(
+                    "aws.sharedCredentialsFile",
+                    "aws.configFile"
+            );
 
     // 응답 하나, declaredLength가 본문보다 길면 잘린 본문, chunkDelayMillis가 0보다 크면 조각마다 지연
     private record Reply(
@@ -94,8 +66,57 @@ public final class FakeS3 implements AutoCloseable {
             "AccessDenied"
     );
 
-    /** 루프백 임의 포트에서 시작 */
+    private final Path directory;
+
+    private final Path credentials;
+
+    private final Path config;
+
+    private final Map<String, String> savedProperties = new HashMap<>();
+
+    /**
+     * 루프백 임의 포트에서 시작
+     * 시험 자격 파일과 빈 config 파일을 만들어 aws.sharedCredentialsFile, aws.configFile로 지정, close에서 되돌림
+     */
     public FakeS3() throws IOException {
+
+        directory = Files
+                .createTempDirectory("doclens-aws");
+        credentials = Files
+                .writeString(
+                        directory
+                                .resolve("credentials"),
+                        "[" + PROFILE + "]\naws_access_key_id = " + ACCESS_KEY_ID + "\naws_secret_access_key = test\n"
+                                + "[other]\naws_access_key_id = other\naws_secret_access_key = other\n"
+                );
+        config = Files
+                .writeString(
+                        directory
+                                .resolve("config"),
+                        ""
+                );
+
+        for (String property : PROPERTIES) {
+            savedProperties
+                    .put(
+                            property,
+                            System
+                                    .getProperty(property)
+                    );
+        }
+
+        System
+                .setProperty(
+                        "aws.sharedCredentialsFile",
+                        credentials
+                                .toString()
+                );
+        System
+                .setProperty(
+                        "aws.configFile",
+                        config
+                                .toString()
+                );
 
         server = HttpServer
                 .create(
@@ -118,15 +139,15 @@ public final class FakeS3 implements AutoCloseable {
     }
 
     /** 시험 자격 파일(자식 JVM의 AWS_SHARED_CREDENTIALS_FILE) */
-    public static Path credentialsFile() {
+    public Path credentialsFile() {
 
-        return CREDENTIALS;
+        return credentials;
     }
 
     /** 빈 AWS config 파일(자식 JVM의 AWS_CONFIG_FILE) */
-    public static Path configFile() {
+    public Path configFile() {
 
-        return CONFIG;
+        return config;
     }
 
     /** endpoint URL */
@@ -245,7 +266,7 @@ public final class FakeS3 implements AutoCloseable {
                 .copyOf(requests);
     }
 
-    /** 서버 종료 */
+    /** 서버 종료, aws 시스템 속성 되돌리기, 자격 파일 삭제 */
     @Override
     public void close() {
 
@@ -253,6 +274,33 @@ public final class FakeS3 implements AutoCloseable {
                 .stop(0);
         executor
                 .shutdownNow();
+
+        for (String property : PROPERTIES) {
+            String saved = savedProperties
+                    .get(property);
+
+            if (saved == null) {
+                System
+                        .clearProperty(property);
+            } else {
+                System
+                        .setProperty(
+                                property,
+                                saved
+                        );
+            }
+        }
+
+        try {
+            Files
+                    .deleteIfExists(credentials);
+            Files
+                    .deleteIfExists(config);
+            Files
+                    .deleteIfExists(directory);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
     // S3 형식 XML 오류 응답
@@ -302,11 +350,20 @@ public final class FakeS3 implements AutoCloseable {
                         .length());
         requests
                 .add(key);
-        Reply reply = replies
-                .getOrDefault(
-                        key,
-                        missing
-                );
+        String authorization = exchange
+                .getRequestHeaders()
+                .getFirst("Authorization");
+        Reply reply = authorization != null && authorization
+                .contains("Credential=" + ACCESS_KEY_ID + "/")
+                        ? replies
+                                .getOrDefault(
+                                        key,
+                                        missing
+                                )
+                        : error(
+                                403,
+                                "InvalidAccessKeyId"
+                        );
 
         exchange
                 .getResponseHeaders()

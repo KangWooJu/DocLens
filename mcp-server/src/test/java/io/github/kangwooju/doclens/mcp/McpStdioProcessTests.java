@@ -645,11 +645,11 @@ class McpStdioProcessTests {
                                     "DOCLENS_PACKS",
                                     Publications.PACK_ID,
                                     "AWS_SHARED_CREDENTIALS_FILE",
-                                    FakeS3
+                                    s3
                                             .credentialsFile()
                                             .toString(),
                                     "AWS_CONFIG_FILE",
-                                    FakeS3
+                                    s3
                                             .configFile()
                                             .toString(),
                                     "HOME",
