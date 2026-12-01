@@ -460,12 +460,21 @@ public class PackUpdateFacade {
     ) {
 
         if (exception instanceof PackUpdateException update) {
+            Throwable cause = update
+                    .getCause();
+
             log
                     .warn(
-                            "pack {} update failed: {}",
+                            "pack {} update failed: {}{}",
                             packId,
                             update
-                                    .getMessage()
+                                    .getMessage(),
+                            cause == null
+                                    ? ""
+                                    : " (cause " + cause
+                                            .getClass()
+                                            .getName() + ": " + cause
+                                                    .getMessage() + ")"
                     );
 
             return update
