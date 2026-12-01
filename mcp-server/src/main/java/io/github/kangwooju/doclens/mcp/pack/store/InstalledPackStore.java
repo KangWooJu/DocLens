@@ -114,6 +114,13 @@ public class InstalledPackStore {
                     .unmodifiableMap(readers);
         }
 
+        /** 설치 Pack이 없는 빈 스냅숏 */
+        public static PackSnapshot empty() {
+
+            return new PackSnapshot(Map
+                    .of());
+        }
+
         /** 검증을 통과한 설치 Pack 목록 */
         public List<InstalledPack> installed() {
 

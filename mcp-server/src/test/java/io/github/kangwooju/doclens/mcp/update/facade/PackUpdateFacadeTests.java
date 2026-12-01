@@ -12,10 +12,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
+import io.github.kangwooju.doclens.mcp.global.response.type.Readiness;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.policy.VersionOrderPolicy;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore;
+import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
 
 @DisplayName("Pack 갱신 Facade")
 class PackUpdateFacadeTests {
@@ -54,6 +56,40 @@ class PackUpdateFacadeTests {
                             .installed()
                             .size()
             );
+        }
+    }
+
+    @Test
+    @DisplayName("훑기 실패 시 빈 스냅숏 공개와 NOT_READY")
+    void publishesEmptySnapshotWhenScanFails() {
+
+        InstalledPackStore failing = new InstalledPackStore(new CacheDirectory(cacheRoot)) {
+
+            /** 늘 실패하는 훑기 대역 */
+            @Override
+            public PackSnapshot scan() {
+
+                throw new IllegalStateException("scan failed");
+            }
+        };
+
+        try (InstalledPackService service = new InstalledPackService(
+                failing,
+                new VersionOrderPolicy()
+        )) {
+            new PackUpdateFacade(service)
+                    .update();
+
+            assertTrue(service
+                    .published());
+            assertEquals(
+                    Readiness.NOT_READY,
+                    service
+                            .readiness()
+            );
+            assertTrue(service
+                    .installed()
+                    .isEmpty());
         }
     }
 }
