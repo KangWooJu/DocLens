@@ -180,13 +180,13 @@ shasum -a 256 -c SHA256SUMS
    |---|---|---|
    | `DOCLENS_S3_BUCKET` | Bucket with `packs/<packId>/publications/<n>.json` | No update, installed Packs only (`READY_STALE`, `STALE_SOURCE`) |
    | `DOCLENS_S3_REGION` | Signing region | Required with a bucket, otherwise `UPDATE_FAILED` |
-   | `DOCLENS_S3_PROFILE` | Profile in `~/.aws/credentials` or `~/.aws/config`. `AWS_PROFILE` and the default credential chain are never used | Required with a bucket, otherwise `UPDATE_FAILED` |
-   | `DOCLENS_S3_ENDPOINT` | Optional S3-compatible endpoint, path-style (local S3Mock: `http://127.0.0.1:9090`) | AWS |
+   | `DOCLENS_S3_PROFILE` | Profile in `~/.aws/credentials` or `~/.aws/config`. `AWS_PROFILE` and the default credential chain are never used. A profile without credentials gives `UPDATE_FAILED` | Required with a bucket, otherwise `UPDATE_FAILED` |
+   | `DOCLENS_S3_ENDPOINT` | Optional S3-compatible endpoint, path-style (local S3Mock: `http://127.0.0.1:9090`). Endpoint URLs configured elsewhere (`AWS_ENDPOINT_URL*`, `endpoint_url` in a profile) are ignored | The regional AWS S3 endpoint |
    | `DOCLENS_PACKS` | Comma-separated packIds, `<project>-<x.y.z>` | The packIds already installed |
-   | `DOCLENS_UPDATE_TIMEOUT` | Limit for the whole update, waiting for the install lock included, with a unit (`60s`) | `60s` |
+   | `DOCLENS_UPDATE_TIMEOUT` | Limit for the whole update, waiting for the install lock included (`60s`, `2m`; a bare number is seconds). An invalid value keeps `60s` and gives `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | Cache root, an absolute path | `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere |
 
-   The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`.
+   These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`.
 
    If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
 
