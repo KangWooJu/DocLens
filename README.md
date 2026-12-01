@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.1.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.2.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official Spring docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the Spring project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> DocLens is in early development. `v0.1.0` runs the whole build side locally (scheduler, collector, pipeline) and searches the resulting Pack with the local MCP server. The Agent Skill and the AWS deployment are next. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
+> DocLens is in early development. `v0.2.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs and searches the resulting Pack with the local MCP server. The Agent Skill is next. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
 
 ## Why
 
@@ -89,8 +89,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | D | `pipeline`: store and export Packs | Done |
 | E | `collector`: fetch official docs (source: the Spring Boot GitHub repository) | Done |
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
-| G | Deployment on AWS | Next |
-| | Agent Skill | Planned |
+| G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
+| | Agent Skill | Next |
 
 ## Repository layout
 
@@ -156,11 +156,11 @@ The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when 
 
 ## Use the MCP server
 
-Packs are not published. Build one with the local stack above, then install it and register the server with your agent. Requires JDK 21. Download the server jar from the [`v0.1.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`):
+Packs are not published. Build one with the local stack above, then install it and register the server with your agent. Requires JDK 21. Download the server jar from the [`v0.2.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`):
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.1.0/mcp-server-0.1.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.1.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 
@@ -175,7 +175,7 @@ shasum -a 256 -c SHA256SUMS
 2. Register the server, for example with Claude Code:
 
    ```bash
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.1.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
    ```
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs` (`exactVersion` is required). Packs are read once at startup; restart the server after installing a new one.
@@ -183,6 +183,8 @@ shasum -a 256 -c SHA256SUMS
 ## Deploy to AWS
 
 [`deploy/aws/README.md`](deploy/aws/README.md) is a manual runbook for three Lightsail VMs in Seoul with systemd units, internal TLS and one private S3 bucket. Whoever deploys provisions the AWS resources (account, S3 bucket, Lightsail VMs, static IPs, IAM users and keys) and keeps their own values in local git-ignored files (`deploy/aws/local.env`, `~/doclens-ops/`). Nothing deployment-specific is committed: the files hold `${NAME}` placeholders only.
+
+First run on AWS (2026-12-01, Lightsail 1 GB / 1 GB / 2 GB): the same Spring Boot `v4.1.2` input gave the same Pack as the Phase 1 run below (89 documents, 710 chunks, 8,216,576 B; only run IDs differ). Collection took 36 min 21 s for 956 requests, the Build 51 s. The runbook's security checks, restart tests, restore drill and MCP path passed.
 
 ## Phase 1 measurement
 
