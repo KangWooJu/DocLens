@@ -144,6 +144,39 @@ class S3ManifestHandlerTests {
                 .isEmpty());
     }
 
+    @Test
+    @DisplayName("취소(interrupt)된 스레드는 요청 없이 바로 TIMEOUT")
+    void stopsAtOnceWhenInterrupted() {
+
+        try (S3ManifestHandler handler = handler()) {
+            Thread
+                    .currentThread()
+                    .interrupt();
+
+            assertEquals(
+                    UpdateFailure.TIMEOUT,
+                    assertThrows(
+                            PackUpdateException.class,
+                            () -> handler
+                                    .get(
+                                            "packs/x/publications/1.json",
+                                            new ByteArrayOutputStream(),
+                                            1024,
+                                            deadline()
+                                    )
+                    )
+                            .reason()
+            );
+        } finally {
+            Thread
+                    .interrupted();
+        }
+
+        assertTrue(s3
+                .requests()
+                .isEmpty());
+    }
+
     // 10초 뒤 상한
     private static long deadline() {
 

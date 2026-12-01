@@ -63,6 +63,7 @@ public class S3ManifestHandler implements AutoCloseable {
             long deadlineNanos
     ) {
 
+        Duration timeout = callTimeout(deadlineNanos);
         S3Client s3 = client();
         GetObjectRequest request = GetObjectRequest
                 .builder()
@@ -71,7 +72,7 @@ public class S3ManifestHandler implements AutoCloseable {
                         .bucket())
                 .key(key)
                 .overrideConfiguration(override -> override
-                        .apiCallTimeout(callTimeout(deadlineNanos)))
+                        .apiCallTimeout(timeout))
                 .build();
 
         try (ResponseInputStream<GetObjectResponse> body = s3
@@ -193,8 +194,17 @@ public class S3ManifestHandler implements AutoCloseable {
         }
     }
 
-    // min(호출 상한, 남은 전체 시간), 남은 시간이 없으면 TIMEOUT
+    // min(호출 상한, 남은 전체 시간), 남은 시간이 없거나 스레드가 취소됐으면 TIMEOUT
     private static Duration callTimeout(long deadlineNanos) {
+
+        if (Thread
+                .currentThread()
+                .isInterrupted()) {
+            throw new PackUpdateException(
+                    UpdateFailure.TIMEOUT,
+                    "pack update cancelled"
+            );
+        }
 
         long remaining = deadlineNanos - System
                 .nanoTime();
