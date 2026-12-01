@@ -73,6 +73,7 @@ public class PackUpdateFacade {
                 .enabled()) {
             publishLocal(
                     previous,
+                    null,
                     null
             );
             return;
@@ -92,21 +93,29 @@ public class PackUpdateFacade {
             return;
         } catch (IOException exception) {
             log
-                    .warn(
-                            "cannot open the install lock: {}",
+                    .error(
+                            "cannot open install.lock, update failed: {}: {}",
                             exception
                                     .getClass()
-                                    .getName()
+                                    .getName(),
+                            exception
+                                    .getMessage()
                     );
-            lock = null;
+            publishLocal(
+                    previous,
+                    attemptedAt,
+                    UpdateFailure.LOCK_FAILED
+            );
+            return;
         }
 
         if (lock == null) {
             log
-                    .warn("install lock not acquired before the update deadline, using installed packs");
+                    .warn("install lock is busy past the update deadline, using installed packs");
             publishLocal(
                     previous,
-                    attemptedAt
+                    attemptedAt,
+                    null
             );
             return;
         }
@@ -333,10 +342,11 @@ public class PackUpdateFacade {
                 );
     }
 
-    // 갱신 없이 로컬 훑기 공개, 대상은 Pack이 있으면 STALE_SOURCE, 없으면 FIRST_INSTALL_PENDING
+    // 갱신 없이 로컬 훑기 공개, 실패 사유가 있으면 UPDATE_FAILED, 없으면 Pack이 있을 때 STALE_SOURCE, 없을 때 FIRST_INSTALL_PENDING
     private void publishLocal(
             Map<String, PackUpdateState> previous,
-            Instant attemptedAt
+            Instant attemptedAt,
+            UpdateFailure failure
     ) {
 
         PackSnapshot snapshot = scan();
@@ -357,9 +367,11 @@ public class PackUpdateFacade {
                     .put(
                             packId,
                             new PackUpdateState(
-                                    hasPack
-                                            ? UpdateStatus.STALE_SOURCE
-                                            : UpdateStatus.FIRST_INSTALL_PENDING,
+                                    failure != null
+                                            ? UpdateStatus.UPDATE_FAILED
+                                            : hasPack
+                                                    ? UpdateStatus.STALE_SOURCE
+                                                    : UpdateStatus.FIRST_INSTALL_PENDING,
                                     attemptedAt != null || before == null
                                             ? attemptedAt
                                             : before
@@ -368,7 +380,10 @@ public class PackUpdateFacade {
                                             ? null
                                             : before
                                                     .lastConfirmedAt(),
-                                    null
+                                    failure == null
+                                            ? null
+                                            : failure
+                                                    .name()
                             )
                     );
         }

@@ -1274,6 +1274,36 @@ class PackUpdateFacadeTests {
     }
 
     @Test
+    @DisplayName("12 install.lock을 열지 못함(디렉터리): 사용 중이 아니라 UPDATE_FAILED, 기존 Pack으로 READY_STALE, S3 요청 없음")
+    void failsWhenTheLockCannotBeOpened() throws IOException {
+
+        Publications
+                .install(
+                        cacheRoot,
+                        Publications
+                                .build(1)
+                );
+        Files
+                .createDirectories(cacheRoot
+                        .resolve("install.lock"));
+
+        try (UpdateRig rig = rig()) {
+            rig
+                    .update();
+
+            assertState(
+                    rig,
+                    Readiness.READY_STALE,
+                    UpdateStatus.UPDATE_FAILED
+            );
+        }
+
+        assertTrue(s3
+                .requests()
+                .isEmpty());
+    }
+
+    @Test
     @DisplayName("13 버킷 설정 없음: 지금 동작 그대로, Pack 없으면 NOT_READY, FIRST_INSTALL_PENDING")
     void keepsTheCurrentBehaviourWithoutABucket() {
 

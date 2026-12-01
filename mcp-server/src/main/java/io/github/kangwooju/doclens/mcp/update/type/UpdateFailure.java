@@ -4,6 +4,7 @@ package io.github.kangwooju.doclens.mcp.update.type;
 public enum UpdateFailure {
 
     CONFIG_INVALID,
+    LOCK_FAILED,
     INVALID_PACK_ID,
     S3_ERROR,
     NOT_PUBLISHED,
