@@ -26,6 +26,9 @@ public class ManifestPolicy {
     private static final Pattern PACK_ID = Pattern
             .compile("[a-z0-9][a-z0-9-]*-[0-9]+\\.[0-9]+\\.[0-9]+(?:\\.RELEASE)?");
 
+    private static final Pattern EXACT_VERSION = Pattern
+            .compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:\\.RELEASE)?");
+
     private static final Pattern BUILD_ID = Pattern
             .compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
@@ -187,8 +190,11 @@ public class ManifestPolicy {
                 "embedding"
         );
         require(
-                exactVersion != null && packId
-                        .endsWith("-" + exactVersion),
+                exactVersion != null && EXACT_VERSION
+                        .matcher(exactVersion)
+                        .matches()
+                        && packId
+                                .endsWith("-" + exactVersion),
                 packId,
                 publicationSequence,
                 "exactVersion"

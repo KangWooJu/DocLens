@@ -497,9 +497,10 @@ class PackUpdateFacadeTests {
             "schemaVersion 2",
             "other packId",
             "embedding",
-            "sizeBytes over limit"
+            "sizeBytes over limit",
+            "exactVersion shape"
     })
-    @DisplayName("6 깨진 JSON, schemaVersion 2, 다른 packId, embedding 있음, sizeBytes 상한 초과: 설치 안 함, UPDATE_FAILED")
+    @DisplayName("6 깨진 JSON, schemaVersion 2, 다른 packId, embedding 있음, sizeBytes 상한 초과, exactVersion 모양 틀림: 설치 안 함, UPDATE_FAILED")
     void refusesAnInvalidManifest(String invalid) {
 
         Published first = Publications
@@ -533,6 +534,12 @@ class PackUpdateFacadeTests {
                                             "encoding",
                                             "float32-le"
                                     )
+                    )
+                    .manifestBytes();
+            case "exactVersion shape" -> second
+                    .with(
+                            "exactVersion",
+                            "boot-4.0.0"
                     )
                     .manifestBytes();
             default -> second
