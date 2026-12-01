@@ -215,8 +215,8 @@ public class S3ManifestHandler implements AutoCloseable {
                 : CALL_TIMEOUT;
     }
 
-    // 처음 쓸 때 만드는 client, region과 profile이 없으면 CONFIG_INVALID
-    private S3Client client() {
+    // 처음 쓸 때 만드는 client, region과 profile이 없으면 CONFIG_INVALID, 시험에서 구성 확인용
+    S3Client client() {
 
         S3Client existing = client
                 .get();
@@ -243,7 +243,7 @@ public class S3ManifestHandler implements AutoCloseable {
         return created;
     }
 
-    // profile 자격, URLConnection HTTP client, 최대 2회 시도, endpoint를 주면 path-style
+    // profile 자격과 SDK 기본 profile 고정(자격 없으면 CONFIG_INVALID), endpoint 코드 고정으로 설정된 endpoint URL 무시, 최대 2회 시도
     private static S3Client build(UpdateProperties.S3 s3) {
 
         if (blank(s3
@@ -262,16 +262,30 @@ public class S3ManifestHandler implements AutoCloseable {
             );
         }
 
+        ProfileCredentialsProvider credentials = ProfileCredentialsProvider
+                .builder()
+                .profileName(s3
+                        .profile())
+                .build();
+
+        try {
+            credentials
+                    .resolveCredentials();
+        } catch (SdkException exception) {
+            throw new PackUpdateException(
+                    UpdateFailure.CONFIG_INVALID,
+                    "no credentials for DOCLENS_S3_PROFILE " + s3
+                            .profile(),
+                    exception
+            );
+        }
+
         S3ClientBuilder builder = S3Client
                 .builder()
                 .region(Region
                         .of(s3
                                 .region()))
-                .credentialsProvider(ProfileCredentialsProvider
-                        .builder()
-                        .profileName(s3
-                                .profile())
-                        .build())
+                .credentialsProvider(credentials)
                 .httpClientBuilder(UrlConnectionHttpClient
                         .builder()
                         .connectionTimeout(SOCKET_TIMEOUT)
@@ -279,24 +293,31 @@ public class S3ManifestHandler implements AutoCloseable {
                 .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                 .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
                 .overrideConfiguration(override -> override
+                        .defaultProfileName(s3
+                                .profile())
                         .retryStrategy(retry -> retry
                                 .maxAttempts(MAX_ATTEMPTS)));
 
-        if (!blank(s3
-                .endpoint())) {
-            try {
+        try {
+            if (blank(s3
+                    .endpoint())) {
+                builder
+                        .endpointOverride(URI
+                                .create("https://s3." + s3
+                                        .region() + ".amazonaws.com"));
+            } else {
                 builder
                         .endpointOverride(URI
                                 .create(s3
                                         .endpoint()))
                         .forcePathStyle(true);
-            } catch (IllegalArgumentException exception) {
-                throw new PackUpdateException(
-                        UpdateFailure.CONFIG_INVALID,
-                        "DOCLENS_S3_ENDPOINT is not a valid URI",
-                        exception
-                );
             }
+        } catch (IllegalArgumentException exception) {
+            throw new PackUpdateException(
+                    UpdateFailure.CONFIG_INVALID,
+                    "DOCLENS_S3_ENDPOINT or DOCLENS_S3_REGION does not form a valid URI",
+                    exception
+            );
         }
 
         return builder

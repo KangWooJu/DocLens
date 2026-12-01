@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1257,6 +1258,76 @@ class PackUpdateFacadeTests {
                 "CONFIG_INVALID",
                 errorCode(PACK_ID)
         );
+    }
+
+    @Test
+    @DisplayName("14 설정 파일이나 시스템 속성의 endpoint URL과 aws.profile은 쓰지 않음")
+    void ignoresConfiguredEndpointUrlsAndProfile() throws IOException {
+
+        Published first = Publications
+                .build(1);
+        Publications
+                .serve(
+                        s3,
+                        first
+                );
+        Map<String, String> saved = new HashMap<>();
+        List<String> names = List
+                .of(
+                        "aws.endpointUrl",
+                        "aws.endpointUrlS3",
+                        "aws.profile"
+                );
+
+        try (FakeS3 attacker = new FakeS3()) {
+            for (String name : names) {
+                saved
+                        .put(
+                                name,
+                                System
+                                        .getProperty(name)
+                        );
+                System
+                        .setProperty(
+                                name,
+                                name
+                                        .equals("aws.profile")
+                                                ? "other"
+                                                : attacker
+                                                        .endpoint()
+                        );
+            }
+
+            try (UpdateRig rig = rig(PACK_ID)) {
+                rig
+                        .update();
+
+                assertState(
+                        rig,
+                        Readiness.READY,
+                        UpdateStatus.CURRENT
+                );
+            }
+
+            assertTrue(attacker
+                    .requests()
+                    .isEmpty());
+        } finally {
+            for (String name : names) {
+                if (saved
+                        .get(name) == null) {
+                    System
+                            .clearProperty(name);
+                } else {
+                    System
+                            .setProperty(
+                                    name,
+                                    saved
+                                            .get(name)
+                            );
+                }
+            }
+        }
     }
 
     @Test
