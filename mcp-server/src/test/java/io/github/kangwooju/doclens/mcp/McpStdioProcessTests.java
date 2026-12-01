@@ -337,7 +337,7 @@ class McpStdioProcessTests {
     }
 
     @Test
-    @DisplayName("설치 Pack 기준 5개 Tool 응답, source map 인용 필드, 정확한 wireBytes, JSON-RPC만 쓰는 stdout")
+    @DisplayName("설치 Pack 기준 5개 Tool 응답, source map 인용 필드, includeSourcePointer, 정확한 wireBytes, JSON-RPC만 쓰는 stdout")
     void servesInstalledPacks() throws Exception {
 
         PackInstalls
@@ -481,7 +481,7 @@ class McpStdioProcessTests {
                 stdout,
                 "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":"
                         + "{\"name\":\"search_docs\",\"arguments\":{\"query\":\"overview server.port\","
-                        + "\"project\":\"spring-boot\",\"exactVersion\":\"4.0.0\"}}}"
+                        + "\"project\":\"spring-boot\",\"exactVersion\":\"4.0.0\",\"includeSourcePointer\":true}}}"
         )
                 .at("/result/structuredContent");
 
@@ -595,6 +595,18 @@ class McpStdioProcessTests {
         assertFalse(section
                 .at("/truncated")
                 .asBoolean());
+        assertEquals(
+                "[]",
+                section
+                        .at("/results/0/citation/sourcePointer")
+                        .toString()
+        );
+        assertEquals(
+                "block-port",
+                section
+                        .at("/results/0/citation/blockIds/0")
+                        .asString()
+        );
         assertEquals(
                 stdoutLines
                         .getLast()

@@ -74,4 +74,25 @@ public record Citation(
                         .sourcePointer()
         );
     }
+
+    /** sourcePointer만 빈 목록으로 바꾼 인용 */
+    public Citation withoutSourcePointer() {
+
+        return new Citation(
+                url,
+                sourceUrl,
+                originalUrl,
+                finalUrl,
+                headingPath,
+                anchor,
+                packId,
+                buildId,
+                exactVersion,
+                applicability,
+                checksum,
+                blockIds,
+                List
+                        .of()
+        );
+    }
 }

@@ -25,6 +25,7 @@ import io.github.kangwooju.doclens.mcp.global.response.dto.ToolSuccess;
 import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
 import io.github.kangwooju.doclens.mcp.search.SectionPacks;
+import io.github.kangwooju.doclens.mcp.search.dto.SectionRequest;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionResult;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
@@ -258,6 +259,123 @@ class GetDocumentSectionToolTests {
                         .put(
                                 "fromOrdinal",
                                 fromOrdinal
+                        );
+                CallToolResult result = call(
+                        tool,
+                        arguments
+                );
+
+                assertTrue(result
+                        .isError());
+                assertEquals(
+                        ToolErrorCode.INVALID_INPUT,
+                        ((ToolError) result
+                                .structuredContent())
+                                .code()
+                );
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("includeSourcePointer 없으면 모든 절의 빈 sourcePointer와 그대로인 blockIds")
+    void omitsSourcePointerByDefault() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            List<SectionResult> sections = sections(success(call(
+                    tool(search),
+                    arguments(
+                            "big",
+                            Budget.MAX,
+                            null
+                    )
+            )));
+
+            assertEquals(
+                    4,
+                    sections
+                            .size()
+            );
+
+            for (SectionResult section : sections) {
+                assertTrue(section
+                        .citation()
+                        .sourcePointer()
+                        .isEmpty());
+                assertFalse(section
+                        .citation()
+                        .blockIds()
+                        .isEmpty());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("includeSourcePointer true면 Facade 절 조회 결과와 같은 sourcePointer")
+    void keepsSourcePointerWhenAsked() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            Map<String, Object> arguments = arguments(
+                    "big",
+                    Budget.MAX,
+                    null
+            );
+            arguments
+                    .put(
+                            "includeSourcePointer",
+                            true
+                    );
+            List<SectionResult> sections = sections(success(call(
+                    tool(search),
+                    arguments
+            )));
+
+            assertEquals(
+                    search
+                            .searchFacade()
+                            .section(new SectionRequest(
+                                    TestPacks.PROJECT,
+                                    TestPacks.VERSION,
+                                    null,
+                                    SectionPacks
+                                            .sectionId("big"),
+                                    null
+                            ))
+                            .sections(),
+                    sections
+            );
+            assertEquals(
+                    "block-big-0",
+                    sections
+                            .getFirst()
+                            .citation()
+                            .sourcePointer()
+                            .getFirst()
+                            .blockId()
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("boolean 아닌 includeSourcePointer의 INVALID_INPUT")
+    void rejectsNonBooleanFlag() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            GetDocumentSectionTool tool = tool(search);
+
+            for (Object flag : new Object[] {"true", 1, "false"}) {
+                Map<String, Object> arguments = arguments(
+                        "big",
+                        Budget.DEFAULT,
+                        null
+                );
+                arguments
+                        .put(
+                                "includeSourcePointer",
+                                flag
                         );
                 CallToolResult result = call(
                         tool,
