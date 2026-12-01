@@ -492,7 +492,7 @@ public class PackUpdateFacade {
         try {
             packInstallService
                     .writeState(new UpdateState(merged));
-        } catch (IOException | RuntimeException exception) {
+        } catch (RuntimeException exception) {
             log
                     .warn(
                             "cannot write the update state: {}",

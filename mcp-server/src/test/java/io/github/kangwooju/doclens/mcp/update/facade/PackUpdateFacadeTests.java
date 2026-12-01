@@ -746,6 +746,50 @@ class PackUpdateFacadeTests {
     }
 
     @Test
+    @DisplayName("7 tmp가 심볼릭 링크: update-state.json 쓰기도 거부, 링크 대상에 파일 없음")
+    void refusesASymbolicTempDirectoryForTheState() throws IOException {
+
+        Published first = Publications
+                .build(1);
+        Publications
+                .install(
+                        cacheRoot,
+                        first
+                );
+        Publications
+                .serve(
+                        s3,
+                        first
+                );
+        Path outside = Files
+                .createDirectories(root
+                        .resolve("outside"));
+        Files
+                .createSymbolicLink(
+                        cacheRoot
+                                .resolve("tmp"),
+                        outside
+                );
+
+        try (UpdateRig rig = rig()) {
+            rig
+                    .update();
+
+            assertState(
+                    rig,
+                    Readiness.READY,
+                    UpdateStatus.CURRENT
+            );
+        }
+
+        assertFalse(Files
+                .exists(cacheRoot
+                        .resolve("update-state.json")));
+        assertTrue(list(outside)
+                .isEmpty());
+    }
+
+    @Test
     @DisplayName("8 다운로드 중단(잘린 응답): 설치 안 함, 기존 선택 유지, 임시 파일 없음, UPDATE_FAILED")
     void refusesATruncatedDownload() {
 

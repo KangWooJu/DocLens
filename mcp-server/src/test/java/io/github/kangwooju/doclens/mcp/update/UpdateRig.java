@@ -36,6 +36,9 @@ public final class UpdateRig implements AutoCloseable {
 
         CacheDirectory cacheDirectory = new CacheDirectory(cacheRoot);
         ManifestPolicy manifestPolicy = new ManifestPolicy();
+        PackInstallStore store = packInstallStore != null
+                ? packInstallStore
+                : new PackInstallStore(cacheDirectory);
 
         this.installedPackService = installedPackService != null
                 ? installedPackService
@@ -53,10 +56,11 @@ public final class UpdateRig implements AutoCloseable {
                 new PackInstallService(
                         s3ManifestHandler,
                         manifestPolicy,
-                        packInstallStore != null
-                                ? packInstallStore
-                                : new PackInstallStore(cacheDirectory),
-                        new UpdateStateStore(cacheDirectory)
+                        store,
+                        new UpdateStateStore(
+                                cacheDirectory,
+                                store
+                        )
                 ),
                 properties
         );

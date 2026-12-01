@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 import org.springframework.stereotype.Component;
 
@@ -26,6 +25,8 @@ public class UpdateStateStore {
             .build();
 
     private final CacheDirectory cacheDirectory;
+
+    private final PackInstallStore packInstallStore;
 
     /** 지난 갱신 기록, 없거나 읽지 못하면 빈 기록 */
     public UpdateState read() {
@@ -62,37 +63,15 @@ public class UpdateStateStore {
         }
     }
 
-    /** tmp 임시 파일에 쓴 뒤 update-state.json으로 원자 이동 */
-    public void write(UpdateState state) throws IOException {
+    /** 링크를 거부하는 tmp 임시 파일에 쓴 뒤 update-state.json으로 원자 이동, 실패하면 WRITE_FAILED 또는 PATH_REFUSED */
+    public void write(UpdateState state) {
 
-        Path tmp = cacheDirectory
-                .tmp();
-        Files
-                .createDirectories(tmp);
-        Path temp = Files
-                .createTempFile(
-                        tmp,
-                        "update-state-",
-                        ".json"
+        packInstallStore
+                .writeAtomically(
+                        cacheDirectory
+                                .updateState(),
+                        JSON_MAPPER
+                                .writeValueAsBytes(state)
                 );
-
-        try {
-            Files
-                    .write(
-                            temp,
-                            JSON_MAPPER
-                                    .writeValueAsBytes(state)
-            );
-            Files
-                    .move(
-                            temp,
-                            cacheDirectory
-                                    .updateState(),
-                            StandardCopyOption.ATOMIC_MOVE
-                    );
-        } finally {
-            Files
-                    .deleteIfExists(temp);
-        }
     }
 }

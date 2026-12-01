@@ -66,7 +66,7 @@ public class PackInstallService {
     }
 
     /** 갱신 기록 원자 쓰기 */
-    public void writeState(UpdateState state) throws IOException {
+    public void writeState(UpdateState state) {
 
         updateStateStore
                 .write(state);
