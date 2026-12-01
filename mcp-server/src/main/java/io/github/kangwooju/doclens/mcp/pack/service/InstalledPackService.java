@@ -35,6 +35,10 @@ public class InstalledPackService implements AutoCloseable {
 
     private final VersionOrderPolicy versionOrderPolicy;
 
+    // 닫은 뒤의 빈 표시 스냅숏, 공개를 막고 NOT_READY로 응답
+    private static final PackSnapshot CLOSED = PackSnapshot
+            .empty();
+
     private final AtomicReference<PackSnapshot> published = new AtomicReference<>();
 
     /** 공개하지 않은 새 스냅숏, 공개 전까지 호출자가 닫기 책임 */
@@ -44,7 +48,7 @@ public class InstalledPackService implements AutoCloseable {
                 .scan();
     }
 
-    /** 스냅숏 공개, 한 번만 허용하고 이후 소유권은 이 서비스 */
+    /** 스냅숏 공개, 한 번만 허용, 받은 스냅숏 소유권은 이 서비스로 넘어오고 거절 시 닫기 */
     public void publish(PackSnapshot snapshot) {
 
         if (!published
@@ -52,7 +56,13 @@ public class InstalledPackService implements AutoCloseable {
                         null,
                         snapshot
                 )) {
-            throw new IllegalStateException("pack snapshot is already published");
+            snapshot
+                    .close();
+
+            throw new IllegalStateException(published
+                    .get() == CLOSED
+                            ? "pack service is closed"
+                            : "pack snapshot is already published");
         }
     }
 
@@ -183,12 +193,12 @@ public class InstalledPackService implements AutoCloseable {
                 : UpdateStatus.STALE_SOURCE;
     }
 
-    /** 새 조회를 막은 뒤 공개한 스냅숏의 Reader 닫기 */
+    /** 빈 표시 스냅숏으로 바꿔 새 조회와 공개를 막은 뒤 공개한 스냅숏의 Reader 닫기 */
     @Override
     public void close() {
 
         PackSnapshot snapshot = published
-                .getAndSet(null);
+                .getAndSet(CLOSED);
 
         if (snapshot != null) {
             snapshot

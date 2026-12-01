@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -98,6 +100,49 @@ class InstalledPackServiceTests {
                 );
             }
         }
+    }
+
+    @Test
+    @DisplayName("닫은 뒤 공개 거절과 받은 스냅숏 닫기, 준비 상태는 STARTING이 아닌 NOT_READY")
+    void refusesPublishAfterClose() throws SQLException {
+
+        PackInstalls
+                .install(
+                        cacheRoot,
+                        TestPacks
+                                .builder()
+                                .document("overview")
+                                .chunk("Spring Boot overview")
+                );
+
+        InstalledPackService service = service();
+
+        service
+                .publish(service
+                        .scan());
+        service
+                .close();
+
+        PackSnapshot late = service
+                .scan();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> service
+                        .publish(late)
+        );
+        assertTrue(late
+                .read(
+                        late
+                                .installed()
+                                .getFirst(),
+                        Connection::isClosed
+                ));
+        assertEquals(
+                Readiness.NOT_READY,
+                service
+                        .readiness()
+        );
     }
 
     // 시험 캐시 루트 기준 서비스

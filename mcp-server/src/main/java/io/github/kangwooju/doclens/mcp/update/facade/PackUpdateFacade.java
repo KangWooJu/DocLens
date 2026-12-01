@@ -18,7 +18,7 @@ public class PackUpdateFacade {
 
     private final InstalledPackService installedPackService;
 
-    /** 로컬 훑기와 스냅숏 한 번 공개, 훑기 실패 시 빈 스냅숏 공개, 공개 실패 시 스냅숏 닫기 */
+    /** 로컬 훑기와 스냅숏 한 번 공개, 훑기 실패 시 빈 스냅숏 공개 */
     public void update() {
 
         PackSnapshot snapshot;
@@ -36,14 +36,7 @@ public class PackUpdateFacade {
                     .empty();
         }
 
-        try {
-            installedPackService
-                    .publish(snapshot);
-        } catch (RuntimeException exception) {
-            snapshot
-                    .close();
-
-            throw exception;
-        }
+        installedPackService
+                .publish(snapshot);
     }
 }
