@@ -3,6 +3,11 @@ package io.github.kangwooju.doclens.pipeline.pack.facade;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -26,9 +32,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.type.DocumentType;
+import io.github.kangwooju.doclens.pipeline.global.store.ObjectStore;
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
@@ -43,7 +51,7 @@ import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.pipeline.parse.type.HoldReason;
 import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
 
-@SpringBootTest
+@SpringBootTest(properties = "doclens.pipeline.read-concurrency=3")
 @Import(PostgresTestConfiguration.class)
 @DisplayName("원본에서 봉인까지 ingest")
 class IngestTests {
@@ -61,6 +69,9 @@ class IngestTests {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @MockitoSpyBean
+    private ObjectStore objectStore;
 
     // 시험 object root 지정
     @DynamicPropertySource
@@ -649,6 +660,231 @@ class IngestTests {
         );
     }
 
+    @Test
+    @DisplayName("파싱 전 입력은 read-concurrency개까지 동시에 읽음")
+    void readsInputsConcurrently() throws IOException {
+
+        List<SourceEntry> includes = new ArrayList<>();
+
+        for (int index = 0; index < 8; index++) {
+            includes
+                    .add(include(
+                            "include-" + index + ".properties",
+                            "value=" + index + "\n"
+                    ));
+        }
+
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+
+        doAnswer(invocation -> {
+            peak
+                    .accumulateAndGet(
+                            running
+                                    .incrementAndGet(),
+                            Math::max
+                    );
+
+            try {
+                Thread
+                        .sleep(100);
+
+                return invocation
+                        .callRealMethod();
+            } finally {
+                running
+                        .decrementAndGet();
+            }
+        })
+                .when(objectStore)
+                .read(anyString());
+
+        assertEquals(
+                BuildStatus.SEALED,
+                facade
+                        .ingest(request(
+                                List
+                                        .of(source(
+                                                "reference.html",
+                                                "reference.html"
+                                        )),
+                                includes
+                        ))
+                        .status()
+        );
+        assertTrue(
+                peak
+                        .get() > 1,
+                "peak " + peak
+                        .get()
+        );
+        assertTrue(
+                peak
+                        .get() <= 3,
+                "peak " + peak
+                        .get()
+        );
+    }
+
+    @Test
+    @DisplayName("ingest 한 번에 원본과 include 객체를 하나씩 한 번만 읽음, AsciiDoc 원본 포함")
+    void readsEachObjectOnce() throws IOException {
+
+        List<SourceEntry> includes = new ArrayList<>();
+
+        for (String url : ParseFixtures
+                .asciidocIncludes()
+                .keySet()) {
+            includes
+                    .add(asciidoc(
+                            url
+                                    .substring(ParseFixtures.RAW_ROOT
+                                            .length()),
+                            DocumentType.EXAMPLE
+                    ));
+        }
+
+        includes
+                .add(asciidoc(
+                        "gradle.properties",
+                        DocumentType.EXAMPLE
+                ));
+
+        List<SourceEntry> sources = List
+                .of(
+                        asciidoc(
+                                ParseFixtures.PAGES + "sample.adoc",
+                                DocumentType.REFERENCE
+                        ),
+                        asciidoc(
+                                ParseFixtures.PAGES + "nested/deep.adoc",
+                                DocumentType.REFERENCE
+                        ),
+                        source(
+                                "reference.html",
+                                "reference.html"
+                        )
+                );
+
+        assertEquals(
+                BuildStatus.SEALED,
+                facade
+                        .ingest(request(
+                                sources,
+                                includes
+                        ))
+                        .status()
+        );
+
+        for (SourceEntry entry : Stream
+                .concat(
+                        sources
+                                .stream(),
+                        includes
+                                .stream()
+                )
+                .toList()) {
+            verify(
+                    objectStore,
+                    times(1)
+            )
+                    .read(entry
+                            .rawObjectKey());
+        }
+    }
+
+    @Test
+    @DisplayName("앞 include bytes가 다르고 뒤 include 객체가 없으면 순서상 먼저인 불일치로 FAILED")
+    void failsOnEarlierMismatchBeforeLaterMissing() throws IOException {
+
+        SourceEntry changed = include(
+                "gradle.properties",
+                "version=4.1.2\n"
+        );
+        SourceEntry missing = include(
+                "settings.gradle",
+                "rootProject.name = 'spring-boot'\n"
+        );
+
+        Files
+                .writeString(
+                        objectRoot
+                                .resolve(changed
+                                        .rawObjectKey()),
+                        "version=changed\n"
+                );
+        Files
+                .delete(objectRoot
+                        .resolve(missing
+                                .rawObjectKey()));
+
+        assertEquals(
+                BuildStatus.FAILED,
+                facade
+                        .ingest(request(
+                                List
+                                        .of(source(
+                                                "reference.html",
+                                                "reference.html"
+                                        )),
+                                List
+                                        .of(
+                                                changed,
+                                                missing
+                                        )
+                        ))
+                        .status()
+        );
+    }
+
+    @Test
+    @DisplayName("앞 include 객체가 없고 뒤 include bytes가 다르면 순서상 먼저인 없음으로 RUNNING")
+    void waitsOnEarlierMissingBeforeLaterMismatch() throws IOException {
+
+        SourceEntry missing = include(
+                "settings.gradle",
+                "rootProject.name = 'spring-boot'\n"
+        );
+        SourceEntry changed = include(
+                "gradle.properties",
+                "version=4.1.2\n"
+        );
+
+        Files
+                .delete(objectRoot
+                        .resolve(missing
+                                .rawObjectKey()));
+        Files
+                .writeString(
+                        objectRoot
+                                .resolve(changed
+                                        .rawObjectKey()),
+                        "version=changed\n"
+                );
+
+        assertEquals(
+                BuildStatus.RUNNING,
+                facade
+                        .ingest(request(
+                                List
+                                        .of(source(
+                                                "reference.html",
+                                                "reference.html"
+                                        )),
+                                List
+                                        .of(
+                                                missing,
+                                                changed
+                                        )
+                        ))
+                        .status()
+        );
+        assertEquals(
+                0,
+                count("SELECT count(*) FROM pipeline.document_artifacts")
+        );
+    }
+
     // 고정 범위 값과 현재 처리 설정 hash의 include 없는 요청
     private static BuildRequest request(List<SourceEntry> sources) {
 
@@ -685,9 +921,35 @@ class IngestTests {
             String content
     ) throws IOException {
 
-        byte[] bytes = content
-                .getBytes(StandardCharsets.UTF_8);
-        String url = ParseFixtures.RAW_ROOT + path;
+        return raw(
+                ParseFixtures.RAW_ROOT + path,
+                DocumentType.EXAMPLE,
+                content
+                        .getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    // AsciiDoc fixture 파일을 raw 경로에 쓰고 commit 고정 원본 URL로 만든 원본, 경로는 fixture 뿌리 기준 저장소 경로
+    private static SourceEntry asciidoc(
+            String repositoryPath,
+            DocumentType documentType
+    ) throws IOException {
+
+        return raw(
+                ParseFixtures.RAW_ROOT + repositoryPath,
+                documentType,
+                ParseFixtures
+                        .asciidocBytes(repositoryPath)
+        );
+    }
+
+    // bytes를 hash 이름의 raw 경로에 쓰고 지정 URL과 종류로 만든 원본
+    private static SourceEntry raw(
+            String url,
+            DocumentType documentType,
+            byte[] bytes
+    ) throws IOException {
+
         String key = "raw/spring-boot/4.1.2/" + sha256(bytes)
                 .substring(7) + ".txt";
         Path file = objectRoot
@@ -705,7 +967,7 @@ class IngestTests {
         return new SourceEntry(
                 CanonicalJson
                         .sha256(url),
-                DocumentType.EXAMPLE,
+                documentType,
                 url,
                 url,
                 url,

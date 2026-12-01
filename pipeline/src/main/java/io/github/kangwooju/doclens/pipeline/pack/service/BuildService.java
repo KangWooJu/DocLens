@@ -2,14 +2,20 @@ package io.github.kangwooju.doclens.pipeline.pack.service;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
@@ -59,6 +65,10 @@ public class BuildService {
     private final ObjectStore objectStore;
     private final StructuredDocumentConverter structuredDocumentConverter;
     private final PackDocumentConverter packDocumentConverter;
+
+    // 원본 여럿을 한 번에 읽을 때의 동시 읽기 수, Lombok 생성자 매개변수로 @Value 복사
+    @Value("${doclens.pipeline.read-concurrency}")
+    private final int readConcurrency;
 
     /** 요청 검사 뒤 Build를 만들거나 기존 Build를 찾음, 같은 작업 키에 다른 원본이면 BuildInputConflictException */
     public BuildState start(
@@ -148,6 +158,72 @@ public class BuildService {
                         .holds(build
                                 .buildId())
         );
+    }
+
+    /**
+     * 원본 여럿을 read-concurrency개까지 동시에 읽은 결과, 순서는 입력 순서
+     * 읽기 예외는 남은 읽기를 멈추고 원래 예외 그대로, read-concurrency가 1보다 작으면 IllegalStateException
+     */
+    public List<SourceRead> readSources(
+            BuildRow build,
+            List<SourceEntry> sources
+    ) {
+
+        if (readConcurrency < 1) {
+            throw new IllegalStateException("doclens.pipeline.read-concurrency must be at least 1, was " + readConcurrency);
+        }
+
+        ExecutorService executor = Executors
+                .newFixedThreadPool(readConcurrency);
+
+        try {
+            List<Future<SourceRead>> futures = new ArrayList<>();
+
+            for (SourceEntry source : sources) {
+                futures
+                        .add(executor
+                                .submit(() -> readSource(
+                                        build,
+                                        source
+                                )));
+            }
+
+            List<SourceRead> reads = new ArrayList<>();
+
+            for (Future<SourceRead> future : futures) {
+                reads
+                        .add(future
+                                .get());
+            }
+
+            return reads;
+        } catch (ExecutionException exception) {
+            if (exception
+                    .getCause() instanceof RuntimeException cause) {
+                throw cause;
+            }
+
+            if (exception
+                    .getCause() instanceof Error cause) {
+                throw cause;
+            }
+
+            throw new IllegalStateException(exception
+                    .getCause());
+        } catch (InterruptedException exception) {
+            Thread
+                    .currentThread()
+                    .interrupt();
+
+            throw new IllegalStateException(
+                    "interrupted while reading sources",
+                    exception
+            );
+        } finally {
+            // 모두 끝났으면 할 일 없음, 예외로 나왔으면 남은 읽기 중단
+            executor
+                    .shutdownNow();
+        }
     }
 
     /** 객체 저장소의 원본 bytes를 읽어 원본 문서로, 객체 없음과 hash 불일치는 결과로 알림 */
