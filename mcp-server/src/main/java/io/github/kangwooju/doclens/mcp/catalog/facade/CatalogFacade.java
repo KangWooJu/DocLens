@@ -64,7 +64,13 @@ public class CatalogFacade {
         List<VersionResult> versions = installedPackService
                 .versions(project)
                 .stream()
-                .map(VersionResult::from)
+                .map(pack -> VersionResult
+                        .from(
+                                pack,
+                                installedPackService
+                                        .lastConfirmedAt(pack
+                                                .packId())
+                        ))
                 .toList();
 
         if (versions

@@ -14,10 +14,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +28,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
+import io.github.kangwooju.doclens.mcp.update.FakeS3;
+import io.github.kangwooju.doclens.mcp.update.Publications;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,6 +53,9 @@ class McpStdioProcessTests {
 
     @TempDir
     Path cacheRoot;
+
+    @TempDir
+    Path sandbox;
 
     private Process process;
 
@@ -605,6 +612,170 @@ class McpStdioProcessTests {
                 ));
     }
 
+    @Test
+    @DisplayName("20 갱신 경로를 탄 자식 JVM: stdout 모든 줄 JSON-RPC, READY, CURRENT, publicationSequence 1, DOCLENS_CACHE 밖에 파일 없음")
+    void updatesFromS3OverStdio() throws Exception {
+
+        Path home = Files
+                .createDirectories(sandbox
+                        .resolve("home"));
+        Path tmp = Files
+                .createDirectories(sandbox
+                        .resolve("tmp"));
+
+        try (FakeS3 s3 = new FakeS3()) {
+            Publications
+                    .serve(
+                            s3,
+                            Publications
+                                    .build(1)
+                    );
+            process = start(
+                    Map
+                            .of(
+                                    "DOCLENS_S3_BUCKET",
+                                    FakeS3.BUCKET,
+                                    "DOCLENS_S3_REGION",
+                                    "us-east-1",
+                                    "DOCLENS_S3_PROFILE",
+                                    FakeS3.PROFILE,
+                                    "DOCLENS_S3_ENDPOINT",
+                                    s3
+                                            .endpoint(),
+                                    "DOCLENS_PACKS",
+                                    Publications.PACK_ID,
+                                    "AWS_SHARED_CREDENTIALS_FILE",
+                                    FakeS3
+                                            .credentialsFile()
+                                            .toString(),
+                                    "AWS_CONFIG_FILE",
+                                    FakeS3
+                                            .configFile()
+                                            .toString(),
+                                    "HOME",
+                                    home
+                                            .toString()
+                            ),
+                    List
+                            .of(
+                                    "-Duser.home=" + home,
+                                    "-Djava.io.tmpdir=" + tmp
+                            )
+            );
+            BufferedReader stdout = new BufferedReader(new InputStreamReader(
+                    process
+                            .getInputStream(),
+                    StandardCharsets.UTF_8
+            ));
+            OutputStream stdin = process
+                    .getOutputStream();
+
+            initialize(
+                    stdin,
+                    stdout
+            );
+            awaitPublished(
+                    stdin,
+                    stdout
+            );
+
+            JsonNode status = request(
+                    stdin,
+                    stdout,
+                    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                            + "{\"name\":\"get_status\",\"arguments\":{}}}"
+            )
+                    .at("/result/structuredContent");
+
+            assertEquals(
+                    "READY",
+                    status
+                            .at("/readiness")
+                            .asString()
+            );
+            assertEquals(
+                    "CURRENT",
+                    status
+                            .at("/results/0/attributes/updateStatus")
+                            .asString()
+            );
+            assertEquals(
+                    1,
+                    status
+                            .at("/results/0/attributes/installedBuilds/0/publicationSequence")
+                            .asLong()
+            );
+            assertEquals(
+                    List
+                            .of(
+                                    "packs/" + Publications.PACK_ID + "/publications/1.json",
+                                    "packs/" + Publications.PACK_ID + "/publications/2.json",
+                                    "packs/" + Publications.PACK_ID + "/00000000-0000-4000-8000-000000000001/"
+                                            + Publications
+                                                    .build(1)
+                                                    .hex() + ".pack"
+                            ),
+                    s3
+                            .requests()
+            );
+
+            stdin
+                    .close();
+            assertTrue(process
+                    .waitFor(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    ));
+            assertEquals(
+                    0,
+                    process
+                            .exitValue()
+            );
+
+            String rest;
+
+            while ((rest = stdout
+                    .readLine()) != null) {
+                stdoutLines
+                        .add(rest);
+            }
+        }
+
+        for (String line : stdoutLines) {
+            assertEquals(
+                    "2.0",
+                    JSON
+                            .readTree(line)
+                            .at("/jsonrpc")
+                            .asString(),
+                    "stdout line must be JSON-RPC"
+            );
+        }
+
+        assertTrue(entries(home)
+                .isEmpty());
+        assertTrue(
+                entries(tmp)
+                        .stream()
+                        .allMatch(name -> name
+                                .startsWith("sqlite-")),
+                "only the SQLite native library may be extracted outside the cache"
+        );
+    }
+
+    // 디렉터리 항목 이름
+    private static List<String> entries(Path directory) throws IOException {
+
+        try (Stream<Path> children = Files
+                .list(directory)) {
+            return children
+                    .map(child -> child
+                            .getFileName()
+                            .toString())
+                    .toList();
+        }
+    }
+
     // initialize 요청과 initialized 알림
     private void initialize(
             OutputStream stdin,
@@ -656,6 +827,20 @@ class McpStdioProcessTests {
     // 캐시 루트를 임시 디렉터리로 지정한 서버 자식 프로세스
     private Process start() throws IOException {
 
+        return start(
+                Map
+                        .of(),
+                List
+                        .of()
+        );
+    }
+
+    // 캐시 루트와 추가 환경 변수, JVM 인자로 띄운 서버 자식 프로세스, 물려받은 AWS_와 DOCLENS_ 변수는 지움
+    private Process start(
+            Map<String, String> environment,
+            List<String> jvmArguments
+    ) throws IOException {
+
         String classpath = System
                 .getProperty("doclens.test.serverClasspath");
         assertNotNull(
@@ -667,14 +852,31 @@ class McpStdioProcessTests {
                 .info()
                 .command()
                 .orElse("java");
+        List<String> command = new ArrayList<>();
+        command
+                .add(java);
+        command
+                .addAll(jvmArguments);
+        command
+                .addAll(List
+                        .of(
+                                "-cp",
+                                classpath,
+                                McpServerApplication.class
+                                        .getName()
+                        ));
 
-        ProcessBuilder builder = new ProcessBuilder(
-                java,
-                "-cp",
-                classpath,
-                McpServerApplication.class
-                        .getName()
-        );
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder
+                .environment()
+                .keySet()
+                .removeIf(name -> name
+                        .startsWith("AWS_")
+                        || name
+                                .startsWith("DOCLENS_"));
+        builder
+                .environment()
+                .putAll(environment);
         builder
                 .environment()
                 .put(

@@ -1,15 +1,39 @@
 package io.github.kangwooju.doclens.mcp.update.facade;
 
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
 import org.springframework.stereotype.Component;
 
+import io.github.kangwooju.doclens.mcp.global.response.type.Readiness;
+import io.github.kangwooju.doclens.mcp.global.response.type.UpdateStatus;
+import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
+import io.github.kangwooju.doclens.mcp.pack.dto.PackUpdateState;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
+import io.github.kangwooju.doclens.mcp.update.dto.ProbeResult;
+import io.github.kangwooju.doclens.mcp.update.dto.PublicationManifest;
+import io.github.kangwooju.doclens.mcp.update.dto.UpdateProperties;
+import io.github.kangwooju.doclens.mcp.update.dto.UpdateState;
+import io.github.kangwooju.doclens.mcp.update.exception.PackUpdateException;
+import io.github.kangwooju.doclens.mcp.update.service.PackInstallService;
+import io.github.kangwooju.doclens.mcp.update.service.PackProbeService;
+import io.github.kangwooju.doclens.mcp.update.type.UpdateFailure;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * 시작 시 Pack 갱신 Facade
- * 지금은 로컬 훑기 뒤 스냅숏 공개만, 원격 확인과 설치는 아직 없음
+ * 잠금, 임시 파일 정리, 로컬 훑기, S3 순번 탐색, 필요한 설치와 다시 훑기, 스냅숏 한 번 공개, 상태 기록, 잠금 풀기 순서
+ * 전체 상한(잠금 대기 포함) 안에서 실행, 실패해도 스냅숏은 공개
  */
 @Slf4j
 @Component
@@ -18,13 +42,346 @@ public class PackUpdateFacade {
 
     private final InstalledPackService installedPackService;
 
-    /** 로컬 훑기와 스냅숏 한 번 공개, 훑기 실패 시 빈 스냅숏 공개 */
+    private final PackProbeService packProbeService;
+
+    private final PackInstallService packInstallService;
+
+    private final UpdateProperties updateProperties;
+
+    /** 갱신 한 번과 스냅숏 공개, 갱신이 꺼졌거나 잠금을 못 잡으면 로컬 훑기 결과만 공개 */
     public void update() {
 
-        PackSnapshot snapshot;
+        long deadlineNanos = System
+                .nanoTime() + updateProperties
+                        .update()
+                        .timeout()
+                        .toNanos();
+        Instant attemptedAt = Instant
+                .now();
+        Map<String, PackUpdateState> previous = packInstallService
+                .readState()
+                .packs();
+
+        installedPackService
+                .progress(
+                        Readiness.CHECKING,
+                        previous
+                );
+
+        if (!updateProperties
+                .s3()
+                .enabled()) {
+            publishLocal(
+                    previous,
+                    null
+            );
+            return;
+        }
+
+        FileChannel lock;
 
         try {
-            snapshot = installedPackService
+            lock = packInstallService
+                    .lock(deadlineNanos);
+        } catch (InterruptedException exception) {
+            Thread
+                    .currentThread()
+                    .interrupt();
+            log
+                    .warn("pack update cancelled while waiting for the install lock");
+            return;
+        } catch (IOException exception) {
+            log
+                    .warn(
+                            "cannot open the install lock: {}",
+                            exception
+                                    .getClass()
+                                    .getName()
+                    );
+            lock = null;
+        }
+
+        if (lock == null) {
+            log
+                    .warn("install lock not acquired before the update deadline, using installed packs");
+            publishLocal(
+                    previous,
+                    attemptedAt
+            );
+            return;
+        }
+
+        try (FileChannel held = lock) {
+            updateLocked(
+                    previous,
+                    attemptedAt,
+                    deadlineNanos
+            );
+        } catch (IOException exception) {
+            log
+                    .warn(
+                            "cannot release the install lock: {}",
+                            exception
+                                    .getClass()
+                                    .getName()
+                    );
+        }
+    }
+
+    // 잠금 안에서 정리, 훑기, 탐색, 설치, 다시 훑기, 공개, 상태 기록
+    private void updateLocked(
+            Map<String, PackUpdateState> previous,
+            Instant attemptedAt,
+            long deadlineNanos
+    ) {
+
+        packInstallService
+                .clearTemp();
+
+        PackSnapshot snapshot = scan();
+        List<InstalledPack> installed = snapshot
+                .installed();
+        List<String> targets = targets(installed);
+        Map<String, Long> latest = new HashMap<>();
+        Map<String, PublicationManifest> pending = new LinkedHashMap<>();
+        Map<String, UpdateFailure> failures = new HashMap<>();
+
+        if (targets
+                .isEmpty()) {
+            log
+                    .warn("no pack to update: set DOCLENS_PACKS (for example spring-boot-4.1.2)");
+        }
+
+        for (String packId : targets) {
+            try {
+                InstalledPack newest = newest(
+                        installed,
+                        packId
+                );
+                long installedSequence = newest == null
+                        ? 0
+                        : newest
+                                .publicationSequence();
+                ProbeResult probe = packProbeService
+                        .probe(
+                                packId,
+                                installedSequence,
+                                newest == null
+                                        ? null
+                                        : packInstallService
+                                                .installedManifest(
+                                                        packId,
+                                                        newest
+                                                                .buildId()
+                                                ),
+                                deadlineNanos
+                        );
+
+                latest
+                        .put(
+                                packId,
+                                probe
+                                        .latestSequence()
+                        );
+
+                if (probe
+                        .latestSequence() > installedSequence) {
+                    pending
+                            .put(
+                                    packId,
+                                    packInstallService
+                                            .manifest(
+                                                    packId,
+                                                    probe
+                                            )
+                            );
+                }
+            } catch (RuntimeException exception) {
+                failures
+                        .put(
+                                packId,
+                                failure(
+                                        packId,
+                                        exception
+                                )
+                        );
+            }
+        }
+
+        if (!pending
+                .isEmpty()) {
+            snapshot
+                    .close();
+
+            for (PublicationManifest manifest : pending
+                    .values()) {
+                try {
+                    install(
+                            manifest,
+                            deadlineNanos
+                    );
+                } catch (RuntimeException exception) {
+                    failures
+                            .put(
+                                    manifest
+                                            .packId(),
+                                    failure(
+                                            manifest
+                                                    .packId(),
+                                            exception
+                                    )
+                            );
+                }
+            }
+
+            snapshot = scan();
+        }
+
+        Map<String, PackUpdateState> results = new LinkedHashMap<>();
+
+        for (String packId : targets) {
+            InstalledPack selected = newest(
+                    snapshot
+                            .installed(),
+                    packId
+            );
+            UpdateFailure failure = failures
+                    .get(packId);
+
+            if (failure == null && (selected == null || !Objects
+                    .equals(
+                            selected
+                                    .publicationSequence(),
+                            latest
+                                    .get(packId)
+                    ))) {
+                failure = UpdateFailure.NOT_SELECTED;
+            }
+
+            results
+                    .put(
+                            packId,
+                            failure == null
+                                    ? new PackUpdateState(
+                                            UpdateStatus.CURRENT,
+                                            attemptedAt,
+                                            attemptedAt,
+                                            null
+                                    )
+                                    : new PackUpdateState(
+                                            UpdateStatus.UPDATE_FAILED,
+                                            attemptedAt,
+                                            lastConfirmedAt(
+                                                    previous,
+                                                    packId
+                                            ),
+                                            failure
+                                                    .name()
+                                    )
+                    );
+        }
+
+        installedPackService
+                .publish(
+                        snapshot,
+                        results
+                );
+        writeState(
+                previous,
+                results
+        );
+    }
+
+    // 내려받기와 검증이 필요하면 하고 publication.json 쓰기
+    private void install(
+            PublicationManifest manifest,
+            long deadlineNanos
+    ) {
+
+        if (!packInstallService
+                .installed(manifest)) {
+            installedPackService
+                    .progress(Readiness.DOWNLOADING);
+            Path temp = packInstallService
+                    .download(
+                            manifest,
+                            deadlineNanos
+                    );
+            installedPackService
+                    .progress(Readiness.VERIFYING);
+            packInstallService
+                    .verifyAndMove(
+                            manifest,
+                            temp
+                    );
+        }
+
+        packInstallService
+                .writePublication(manifest);
+        log
+                .info(
+                        "installed {} publication {} ({})",
+                        manifest
+                                .packId(),
+                        manifest
+                                .publicationSequence(),
+                        manifest
+                                .buildId()
+                );
+    }
+
+    // 갱신 없이 로컬 훑기 공개, 대상은 Pack이 있으면 STALE_SOURCE, 없으면 FIRST_INSTALL_PENDING
+    private void publishLocal(
+            Map<String, PackUpdateState> previous,
+            Instant attemptedAt
+    ) {
+
+        PackSnapshot snapshot = scan();
+        Map<String, PackUpdateState> results = new LinkedHashMap<>();
+
+        for (String packId : targets(snapshot
+                .installed())) {
+            PackUpdateState before = previous
+                    .get(packId);
+            boolean hasPack = snapshot
+                    .installed()
+                    .stream()
+                    .anyMatch(pack -> pack
+                            .packId()
+                            .equals(packId));
+
+            results
+                    .put(
+                            packId,
+                            new PackUpdateState(
+                                    hasPack
+                                            ? UpdateStatus.STALE_SOURCE
+                                            : UpdateStatus.FIRST_INSTALL_PENDING,
+                                    attemptedAt != null || before == null
+                                            ? attemptedAt
+                                            : before
+                                                    .lastAttemptedAt(),
+                                    before == null
+                                            ? null
+                                            : before
+                                                    .lastConfirmedAt(),
+                                    null
+                            )
+                    );
+        }
+
+        installedPackService
+                .publish(
+                        snapshot,
+                        results
+                );
+    }
+
+    // 로컬 훑기, 실패하면 빈 스냅숏
+    private PackSnapshot scan() {
+
+        try {
+            return installedPackService
                     .scan();
         } catch (RuntimeException exception) {
             log
@@ -32,11 +389,117 @@ public class PackUpdateFacade {
                             "pack scan failed, publishing an empty snapshot",
                             exception
                     );
-            snapshot = PackSnapshot
+
+            return PackSnapshot
                     .empty();
         }
+    }
 
-        installedPackService
-                .publish(snapshot);
+    // DOCLENS_PACKS, 없으면 설치된 packId들
+    private List<String> targets(List<InstalledPack> installed) {
+
+        List<String> configured = updateProperties
+                .packs();
+
+        if (!configured
+                .isEmpty()) {
+            return configured
+                    .stream()
+                    .distinct()
+                    .toList();
+        }
+
+        return installed
+                .stream()
+                .map(InstalledPack::packId)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    // packId의 publication.json 있는 Build 중 번호가 가장 큰 것, 없으면 null
+    private static InstalledPack newest(
+            List<InstalledPack> installed,
+            String packId
+    ) {
+
+        return installed
+                .stream()
+                .filter(pack -> pack
+                        .packId()
+                        .equals(packId))
+                .filter(pack -> pack
+                        .publicationSequence() != null)
+                .max(Comparator
+                        .comparing(InstalledPack::publicationSequence))
+                .orElse(null);
+    }
+
+    // 실패 사유 기록과 반환
+    private static UpdateFailure failure(
+            String packId,
+            RuntimeException exception
+    ) {
+
+        if (exception instanceof PackUpdateException update) {
+            log
+                    .warn(
+                            "pack {} update failed: {}",
+                            packId,
+                            update
+                                    .getMessage()
+                    );
+
+            return update
+                    .reason();
+        }
+
+        log
+                .error(
+                        "pack {} update failed unexpectedly",
+                        packId,
+                        exception
+                );
+
+        return UpdateFailure.UNEXPECTED;
+    }
+
+    // 지난 기록의 최신 확인 시각
+    private static Instant lastConfirmedAt(
+            Map<String, PackUpdateState> previous,
+            String packId
+    ) {
+
+        PackUpdateState before = previous
+                .get(packId);
+
+        return before == null
+                ? null
+                : before
+                        .lastConfirmedAt();
+    }
+
+    // 지난 기록에 이번 결과를 덮어 쓴 update-state.json, 실패는 기록만
+    private void writeState(
+            Map<String, PackUpdateState> previous,
+            Map<String, PackUpdateState> results
+    ) {
+
+        Map<String, PackUpdateState> merged = new HashMap<>(previous);
+        merged
+                .putAll(results);
+
+        try {
+            packInstallService
+                    .writeState(new UpdateState(merged));
+        } catch (IOException | RuntimeException exception) {
+            log
+                    .warn(
+                            "cannot write the update state: {}",
+                            exception
+                                    .getClass()
+                                    .getName()
+                    );
+        }
     }
 }
