@@ -2,11 +2,12 @@ package io.github.kangwooju.doclens.mcp.search.dto;
 
 import java.util.List;
 
-/** 검색 SQL 결과 한 행, lexicalScore는 bm25 값(식별자로만 찾은 행은 null) */
+/** 검색 SQL 결과 한 행, 뿌리 절의 parentSectionId는 null, lexicalScore는 bm25 값(식별자로만 찾은 행은 null) */
 public record ChunkHit(
         String chunkId,
         String documentId,
         String sectionId,
+        String parentSectionId,
         String content,
         String url,
         String applicability,
