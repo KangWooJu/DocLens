@@ -26,7 +26,7 @@ public class SearchFacade {
 
     private final SearchService searchService;
 
-    /** 요청한 프로젝트와 버전의 Pack 검색, 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND */
+    /** 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개 전이나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND */
     public SearchPage search(SearchRequest request) {
 
         if (installedPackService
@@ -47,6 +47,8 @@ public class SearchFacade {
                 .orElseThrow(() -> new ToolFailureException(ToolErrorCode.NOT_FOUND));
         List<ChunkHit> hits = searchService
                 .candidates(
+                        installedPackService
+                                .snapshot(),
                         pack,
                         request
                                 .query(),

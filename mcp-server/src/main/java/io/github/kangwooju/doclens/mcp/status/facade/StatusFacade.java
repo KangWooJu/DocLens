@@ -1,5 +1,7 @@
 package io.github.kangwooju.doclens.mcp.status.facade;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
@@ -17,8 +19,24 @@ public class StatusFacade {
 
     private final InstalledPackService installedPackService;
 
-    /** 현재 서버 상태와 설치 build 목록 */
+    /** 현재 서버 상태와 설치 build 목록, 스냅숏 공개 전이면 진행 상태와 빈 목록 */
     public StatusResult status() {
+
+        if (!installedPackService
+                .published()) {
+            return StatusResult
+                    .of(
+                            serverIdentity,
+                            installedPackService
+                                    .readiness(),
+                            installedPackService
+                                    .updateStatus(),
+                            List
+                                    .of(),
+                            List
+                                    .of()
+                    );
+        }
 
         return StatusResult
                 .of(
