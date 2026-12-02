@@ -41,4 +41,13 @@ tasks.named<Test>("test") {
         "doclens.log.dir",
         layout.buildDirectory.dir("test-logs").get().asFile.absolutePath
     )
+    // SkillFileTests reads the repository's skills; a skill-only change reruns the tests.
+    val skillsDir = rootProject.layout.projectDirectory.dir("skills")
+    inputs.dir(skillsDir)
+        .withPropertyName("skills")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty(
+        "doclens.skillsDir",
+        skillsDir.asFile.absolutePath
+    )
 }
