@@ -677,6 +677,8 @@ kill $U $V; cd "$REPO"
 
 Check: the sha256 equals the manifest `checksum`; both `refused (expected)` lines appear. Install the Pack as in the root README (`packs/<packId>/<buildId>/<sha256>.pack` under `DOCLENS_CACHE`), then delete `~/doclens-ops/mcp/*`. When T-A7 and T-A11 have passed, ask for the release decision.
 
+Automatic update (server `v0.3.0` or later, or built from source): register the server with the S3 settings from the root README (`DOCLENS_S3_BUCKET`, `DOCLENS_S3_REGION=ap-northeast-2`, `DOCLENS_S3_PROFILE=doclens-mcp`, `DOCLENS_PACKS=spring-boot-4.1.2`) and restart the agent. Check: `get_status` reaches `READY` and `CURRENT`, and `installedBuilds[0].publicationSequence` equals the `publicationSequence` of `manifest.json` above. A second start downloads nothing. The manual install above stays the fallback when updates are off.
+
 ## R13. Budget and monthly checks
 
 - Seven days after creation (T-A12): Cost Explorer with charge type Credit excluded (or instance hours × price): Lightsail 5.2 to 7.0, S3 under 0.10.

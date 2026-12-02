@@ -90,7 +90,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: 공식 문서 수집(출처: Spring Boot GitHub 저장소) | 완료 |
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 진행 중(릴리스 전, 측정 전) |
+| | MCP: 시작 시 S3 갱신, `get_document_section`, 선택형 source pointer | 완료(릴리스 전, 아래에 측정) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료(릴리스 전, smoke 실행 전) |
 
 ## 저장소 구성
 
@@ -227,6 +228,25 @@ Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하�
 [`deploy/aws/README.md`](deploy/aws/README.md)는 서울 Lightsail VM 3대에 systemd unit, 내부 TLS, 비공개 S3 버킷 하나로 배포하는 수동 runbook입니다. AWS 자원(계정, S3 버킷, Lightsail VM, 고정 IP, IAM 사용자와 키)은 배포하는 사람이 직접 만들고, 자기 값은 git이 무시하는 로컬 파일(`deploy/aws/local.env`, `~/doclens-ops/`)에 둡니다. 배포마다 다른 값은 저장소에 올리지 않으며, 파일에는 `${NAME}` 자리표시자만 있습니다.
 
 AWS 첫 실행(2026-12-01, Lightsail 1GB / 1GB / 2GB): 같은 Spring Boot `v4.1.2` 입력에서 아래 Phase 1 실행과 같은 Pack이 나왔습니다(문서 89, 청크 710, 8,216,576 B, 실행 ID만 다름). 수집은 요청 956회에 36분 21초, Build는 51초였습니다. runbook의 보안 시험, 재시작 시험, 복원 훈련, MCP 경로 확인을 통과했습니다.
+
+## Phase 2 측정
+
+2026-12-02(KST)에 서울 리전의 실제 S3 버킷으로 MCP 서버 시작을 쟀습니다. 환경은 macOS, 가정용 회선이고 서버 jar는 `dev`의 `a2726a5`에서 빌드했습니다. 그때 버킷에는 `spring-boot-4.1.2` publication 1~3이 있었습니다(각 8,216,576 B). 경우마다 한 번씩 실행했습니다. "준비까지"는 프로세스 시작부터 `get_status`가 처음으로 `STARTING`·`CHECKING`·`DOWNLOADING`·`VERIFYING`이 아니게 된 때까지입니다(0.1초 간격 조회). 모든 경우에 서버는 1.2~1.4초 뒤 `initialize`에 답했습니다.
+
+| 경우 | 시작 전 캐시 | manifest GET | 다운로드 | 결과 | 준비까지 |
+|---|---|---|---|---|---|
+| 기존 캐시(이 PC 캐시의 복사본) | 손으로 설치한 publication 2, `publication.json` 없음 | 4번(1~4) | publication 3 | `READY`, `CURRENT`, publication 3 | 3.87초 |
+| 빈 캐시 | 없음 | 4번(1~4) | publication 3 | `READY`, `CURRENT` | 3.56초 |
+| 두 번째 시작 | publication 3 | 2번(3, 4) | 없음 | `READY`, `CURRENT` | 2.38초 |
+| Pack은 있고 `publication.json` 없음 | publication 3 Pack만 | 4번(1~4) | 없음, `publication.json`만 씀 | `READY`, `CURRENT` | 2.63초 |
+| 망 끊김(`DOCLENS_S3_ENDPOINT`를 닫힌 로컬 포트로 지정) | publication 3 | 첫 GET 실패 | 없음 | `READY_STALE`, `UPDATE_FAILED`, 검색은 publication 3으로 답함 | 2.10초 |
+
+- GET 횟수는 탐색 규칙과 로그의 `installed publication n, latest m`에서 계산한 값이고, 요청 추적으로 센 값이 아닙니다.
+- 설치된 모든 Pack의 sha256이 파일 이름과 같았습니다. `READY`인 경우마다 `server.port` 검색이 결과 3개와 `resolved.publicationSequence` 3을 돌려주었습니다.
+- 읽기 전용 `doclens-mcp` 키로 없는 publication(4, 5)을 GET하면 `403 AccessDenied`입니다. 이 키에 `s3:ListBucket`이 없기 때문이고, 서버는 이를 "아직 발행 안 됨"으로 처리합니다.
+- 서버 jar 크기: 27,668,889 B(`v0.2.0`)에서 AWS SDK S3 client를 넣어 36,628,988 B.
+- 기본 예산(4,096 토큰)에서 `includeSourcePointer`를 끄면 고정 질의마다 결과가 최대 하나 늘었습니다([#114](https://github.com/KangWooJu/DocLens/pull/114)).
+- Skill smoke 실행(Claude Code에서 질문 3개): 아직 하지 않았습니다.
 
 ## Phase 1 측정
 
