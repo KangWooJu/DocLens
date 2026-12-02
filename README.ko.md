@@ -35,7 +35,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 Spring 공식 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, Spring 프로젝트의 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> DocLens는 개발 초기 단계입니다. `v0.2.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행하고, 만들어진 Pack을 로컬 MCP 서버로 검색합니다. Agent Skill은 다음 단계입니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
+> DocLens는 개발 초기 단계입니다. `v0.2.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행하고, 만들어진 Pack을 로컬 MCP 서버로 검색합니다. `spring-research` Agent Skill은 저장소에 있고 아직 릴리스하지 않았습니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
 
 ## 왜 필요한가
 
@@ -68,7 +68,7 @@ DocLens는 반복되는 일을 모델 밖으로 옮깁니다.
 
 - **Knowledge Pack.** 문서 버전마다 SQLite 파일 하나입니다. 문서, 섹션, 청크, 코드 변형, 식별자, 링크, 전문 검색 색인이 들어 있습니다. 논리 내용 해시로 빌드가 달라도 같은 내용인지 알 수 있습니다. Reader는 검색 전에 Pack 전체를 검증합니다.
 - **로컬 MCP 서버**. 사용자 PC에서 STDIO로 실행되고, 설치된 Pack만으로 답합니다. 원격 검색 서비스가 없어 검색 요청이 PC 밖으로 나가지 않습니다. 읽기 전용이라 프로젝트 파일을 고치거나 셸 명령을 실행하지 않습니다.
-- **Agent Skill** *(예정)*. 어떤 버전을 확인하고, 예산 안에서 어떻게 검색하고, 어떻게 인용할지 에이전트에게 알려 주는 프롬프트 파일입니다. 별도 LLM API 없이 사용자의 에이전트가 직접 씁니다.
+- **Agent Skill**. 어떤 버전을 확인하고, 예산 안에서 어떻게 검색하고, 어떻게 인용할지 에이전트에게 알려 주는 프롬프트 파일입니다. 별도 LLM API 없이 사용자의 에이전트가 직접 씁니다.
 
 검색 결과 형태(Spring Boot 4.1.2 Pack에 `search_docs`를 호출한 결과를 줄임):
 
@@ -90,7 +90,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: 공식 문서 수집(출처: Spring Boot GitHub 저장소) | 완료 |
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | Agent Skill | 다음 |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 진행 중(릴리스 전, 측정 전) |
 
 ## 저장소 구성
 
@@ -204,6 +204,23 @@ shasum -a 256 -c SHA256SUMS
 3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
    `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
    두 Tool 모두 `includeSourcePointer`(boolean, 기본 `false`)를 받습니다. `true`가 아니면 `citation.sourcePointer`(블록별 DOM 경로와 문자 위치)는 빈 목록이고, `blockIds`는 항상 돌려줍니다.
+
+## Agent Skill 사용
+
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 `get_status`를 확인하고, Gradle이나 Maven 빌드 파일에서 Spring Boot 버전을 읽고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전, `buildId`를 인용하도록 지시합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적도록 지시합니다.
+
+`get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
+
+Skill을 포함한 릴리스(`v0.3.0` 이후, 아직 발행 전, `<tag>`는 릴리스 태그)에서 받거나, 이 저장소의 파일을 같은 경로에 복사합니다.
+
+```bash
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/<tag>/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/<tag>/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
+```
+
+Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 줄에 호출 수와 추정 토큰 합을 적도록 지시합니다.
 
 ## AWS 배포
 

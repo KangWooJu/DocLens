@@ -35,7 +35,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official Spring docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the Spring project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> DocLens is in early development. `v0.2.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs and searches the resulting Pack with the local MCP server. The Agent Skill is next. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
+> DocLens is in early development. `v0.2.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs and searches the resulting Pack with the local MCP server. The `spring-research` Agent Skill is in the repository and not released yet. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
 
 ## Why
 
@@ -68,7 +68,7 @@ A cited source that exists is not the same as a source that supports the claim. 
 
 - **Knowledge Pack.** One SQLite file per documentation version: documents, sections, chunks, code variants, identifiers, links and a full-text index. A logical content hash identifies the same content across builds. The reader validates a Pack completely before anything searches it.
 - **Local MCP server**. Runs on your machine over STDIO and answers from installed Packs only. No remote search service: searches never leave your machine. Read-only: it never edits your project or runs shell commands.
-- **Agent Skill** *(planned)*. A plain prompt file that tells your agent which version to check, how to search within a budget, and how to cite. No extra LLM API: your own agent does the writing.
+- **Agent Skill**. A plain prompt file that tells your agent which version to check, how to search within a budget, and how to cite. No extra LLM API: your own agent does the writing.
 
 Search result shape, trimmed from a `search_docs` call on the Spring Boot 4.1.2 Pack:
 
@@ -90,7 +90,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: fetch official docs (source: the Spring Boot GitHub repository) | Done |
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | Agent Skill | Next |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | In progress (not released, not measured yet) |
 
 ## Repository layout
 
@@ -204,6 +204,23 @@ shasum -a 256 -c SHA256SUMS
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
    `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
    Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`; `blockIds` are always returned.
+
+## Use the Agent Skill
+
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build, confirm that exact version is installed without switching versions, search with `search_docs`, widen a hit with `get_document_section`, and cite URL, heading path, version and `buildId` for each claim. It also tells the agent to say plainly when the Pack does not confirm something.
+
+It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
+
+Install it from the release that includes it (`v0.3.0` and later, not published yet; `<tag>` is the release tag), or copy the file from this repository to the same path:
+
+```bash
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/<tag>/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/<tag>/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
+```
+
+Run it in Claude Code as `/spring-research <question>`. Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for a last line with the call counts and the estimated tokens.
 
 ## Deploy to AWS
 
