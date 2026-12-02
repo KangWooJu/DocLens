@@ -253,17 +253,27 @@ public class PackBuildFacade {
         }
 
         Map<String, SourceDocument> inputs = new HashMap<>();
+        // 파싱 전에 읽은 원본, 남은 문서 차례에 다시 읽지 않도록 documentId로 찾음
+        Map<String, SourceDocument> readDocuments = new HashMap<>();
 
         if (!state
                 .pending()
                 .isEmpty()) {
-            for (SourceEntry input : parseInputs(request)) {
-                SourceRead read = buildService
-                        .readSource(
-                                state
-                                        .build(),
-                                input
-                        );
+            List<SourceEntry> parseInputs = parseInputs(request);
+            List<SourceRead> reads = buildService
+                    .readSources(
+                            state
+                                    .build(),
+                            parseInputs
+                    );
+
+            // 모두 읽은 뒤 입력 순서대로 판정, 먼저 나온 객체 없음 또는 hash 불일치가 결과
+            for (int index = 0; index < parseInputs
+                    .size(); index++) {
+                SourceEntry input = parseInputs
+                        .get(index);
+                SourceRead read = reads
+                        .get(index);
 
                 if (read
                         .outcome() == SourceReadOutcome.MISSING) {
@@ -285,12 +295,25 @@ public class PackBuildFacade {
                                 read
                                         .document()
                         );
+                readDocuments
+                        .put(
+                                input
+                                        .documentId(),
+                                read
+                                        .document()
+                        );
             }
         }
 
         for (SourceEntry source : state
                 .pending()) {
-            SourceRead read = buildService
+            SourceDocument document = readDocuments
+                    .get(source
+                            .documentId());
+            SourceRead read = document != null ? new SourceRead(
+                    SourceReadOutcome.READ,
+                    document
+            ) : buildService
                     .readSource(
                             state
                                     .build(),

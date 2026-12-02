@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.2.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.3.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 Spring 공식 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, Spring 프로젝트의 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> DocLens는 개발 초기 단계입니다. `v0.2.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행하고, 만들어진 Pack을 로컬 MCP 서버로 검색합니다. Agent Skill은 다음 단계입니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
+> DocLens는 개발 초기 단계입니다. `v0.3.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행합니다. 로컬 MCP 서버는 시작할 때 S3에서 최신 Pack을 설치해 검색하고, `spring-research` Agent Skill이 Claude Code의 검색을 안내합니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
 
 ## 왜 필요한가
 
@@ -68,7 +68,7 @@ DocLens는 반복되는 일을 모델 밖으로 옮깁니다.
 
 - **Knowledge Pack.** 문서 버전마다 SQLite 파일 하나입니다. 문서, 섹션, 청크, 코드 변형, 식별자, 링크, 전문 검색 색인이 들어 있습니다. 논리 내용 해시로 빌드가 달라도 같은 내용인지 알 수 있습니다. Reader는 검색 전에 Pack 전체를 검증합니다.
 - **로컬 MCP 서버**. 사용자 PC에서 STDIO로 실행되고, 설치된 Pack만으로 답합니다. 원격 검색 서비스가 없어 검색 요청이 PC 밖으로 나가지 않습니다. 읽기 전용이라 프로젝트 파일을 고치거나 셸 명령을 실행하지 않습니다.
-- **Agent Skill** *(예정)*. 어떤 버전을 확인하고, 예산 안에서 어떻게 검색하고, 어떻게 인용할지 에이전트에게 알려 주는 프롬프트 파일입니다. 별도 LLM API 없이 사용자의 에이전트가 직접 씁니다.
+- **Agent Skill**. 어떤 버전을 확인하고, 예산 안에서 어떻게 검색하고, 어떻게 인용할지 에이전트에게 알려 주는 프롬프트 파일입니다. 별도 LLM API 없이 사용자의 에이전트가 직접 씁니다.
 
 검색 결과 형태(Spring Boot 4.1.2 Pack에 `search_docs`를 호출한 결과를 줄임):
 
@@ -90,7 +90,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: 공식 문서 수집(출처: Spring Boot GitHub 저장소) | 완료 |
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | Agent Skill | 다음 |
+| | MCP: 시작 시 S3 갱신, `get_document_section`, 선택형 source pointer | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
 
 ## 저장소 구성
 
@@ -156,35 +157,107 @@ pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/b
 
 ## MCP 서버 사용
 
-Pack은 공개 배포하지 않습니다. 위의 로컬 스택으로 Pack을 만든 뒤 캐시에 설치하고, 에이전트에 서버를 등록합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.2.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
+Pack은 공개 배포하지 않습니다. 서버가 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치하거나, 직접 설치합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.3.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SUMS
-shasum -a 256 -c SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/mcp-server-0.3.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
-1. 최신 Pack을 캐시에 설치합니다. 서버는 `DOCLENS_CACHE`(절대 경로, 기본값은 macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens`) 아래 `packs/<packId>/<buildId>/<sha256>.pack`을 읽고, 시작할 때 파일마다 sha256을 확인합니다.
+1. 시작 때 S3에서 갱신합니다. 읽기 전용 `doclens-mcp` 액세스 키(`packs/*` GetObject만)를 이름 있는 profile에 저장합니다. 키는 `~/.aws/credentials`에만 있고 에이전트 설정에는 넣지 않습니다. 그다음 서버를 등록합니다. Claude Code 예:
+
+   ```bash
+   aws configure --profile doclens-mcp
+   claude mcp add doclens \
+     -e DOCLENS_S3_BUCKET=<bucket> \
+     -e DOCLENS_S3_REGION=ap-northeast-2 \
+     -e DOCLENS_S3_PROFILE=doclens-mcp \
+     -e DOCLENS_PACKS=spring-boot-4.1.2 \
+     -- java -jar /absolute/path/to/mcp-server-<version>.jar
+   ```
+
+   | 변수 | 뜻 | 없을 때 |
+   |---|---|---|
+   | `DOCLENS_S3_BUCKET` | `packs/<packId>/publications/<n>.json`이 있는 버킷 | 갱신 없이 설치된 Pack만 사용(`READY_STALE`, `STALE_SOURCE`) |
+   | `DOCLENS_S3_REGION` | 서명 region | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
+   | `DOCLENS_S3_PROFILE` | `~/.aws/credentials` 또는 `~/.aws/config`의 profile. `AWS_PROFILE`과 기본 자격 체인은 쓰지 않음. 자격이 없는 profile이면 `UPDATE_FAILED` | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
+   | `DOCLENS_S3_ENDPOINT` | 선택, S3 호환 endpoint, path-style(로컬 S3Mock: `http://127.0.0.1:9090`). 다른 곳에 설정한 endpoint URL(`AWS_ENDPOINT_URL*`, profile의 `endpoint_url`)은 무시 | 리전 AWS S3 endpoint |
+   | `DOCLENS_PACKS` | 쉼표로 나눈 packId, `<project>-<x.y.z>` | 이미 설치된 packId |
+   | `DOCLENS_UPDATE_TIMEOUT` | 설치 잠금 대기를 포함한 갱신 전체 상한(`60s`, `2m`, 단위 없는 숫자는 초). 잘못된 값이면 `60s`로 시작하고 `UPDATE_FAILED` | `60s` |
+   | `DOCLENS_CACHE` | 캐시 루트, 절대 경로 | macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens` |
+
+   `DOCLENS_S3_ENDPOINT`가 없으면 표준 AWS 파티션 endpoint `s3.<region>.amazonaws.com`만 씁니다. 그 밖의 endpoint는 `DOCLENS_S3_ENDPOINT`로 지정합니다.
+
+   이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다.
+
+   실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
+
+2. 직접 설치(갱신 끔, `DOCLENS_S3_BUCKET` 없음). 서버는 `DOCLENS_CACHE` 아래 `packs/<packId>/<buildId>/<sha256>.pack`을 읽고, 시작할 때 파일마다 sha256을 확인합니다.
 
    ```bash
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.3.0.jar
    ```
 
-2. 서버를 등록합니다. Claude Code 예:
+3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
+   `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
+   두 Tool 모두 `includeSourcePointer`(boolean, 기본 `false`)를 받습니다. `true`가 아니면 `citation.sourcePointer`(블록별 DOM 경로와 문자 위치)는 빈 목록이고, `blockIds`는 항상 돌려줍니다.
 
-   ```bash
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
-   ```
+## Agent Skill 사용
 
-3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 Pack을 설치하면 서버를 다시 시작합니다.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 `get_status`를 확인하고, Gradle이나 Maven 빌드 파일에서 Spring Boot 버전을 읽고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전, `buildId`를 인용하도록 지시합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적도록 지시합니다.
+
+`get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
+
+[`v0.3.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0)에서 받거나, 이 저장소의 파일을 같은 경로에 복사합니다.
+
+```bash
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
+```
+
+Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 줄에 호출 수와 추정 토큰 합을 적도록 지시합니다.
 
 ## AWS 배포
 
 [`deploy/aws/README.md`](deploy/aws/README.md)는 서울 Lightsail VM 3대에 systemd unit, 내부 TLS, 비공개 S3 버킷 하나로 배포하는 수동 runbook입니다. AWS 자원(계정, S3 버킷, Lightsail VM, 고정 IP, IAM 사용자와 키)은 배포하는 사람이 직접 만들고, 자기 값은 git이 무시하는 로컬 파일(`deploy/aws/local.env`, `~/doclens-ops/`)에 둡니다. 배포마다 다른 값은 저장소에 올리지 않으며, 파일에는 `${NAME}` 자리표시자만 있습니다.
 
 AWS 첫 실행(2026-12-01, Lightsail 1GB / 1GB / 2GB): 같은 Spring Boot `v4.1.2` 입력에서 아래 Phase 1 실행과 같은 Pack이 나왔습니다(문서 89, 청크 710, 8,216,576 B, 실행 ID만 다름). 수집은 요청 956회에 36분 21초, Build는 51초였습니다. runbook의 보안 시험, 재시작 시험, 복원 훈련, MCP 경로 확인을 통과했습니다.
+
+## Phase 2 측정
+
+2026-12-02(KST)에 서울 리전의 실제 S3 버킷으로 MCP 서버 시작을 쟀습니다. 환경은 macOS, 가정용 회선이고 서버 jar는 `dev`의 `a2726a5`에서 빌드했습니다. 그때 버킷에는 `spring-boot-4.1.2` publication 1~3이 있었습니다(각 8,216,576 B). 경우마다 한 번씩 실행했습니다. "준비까지"는 프로세스 시작부터 `get_status`가 처음으로 `STARTING`·`CHECKING`·`DOWNLOADING`·`VERIFYING`이 아니게 된 때까지입니다(0.1초 간격 조회). 모든 경우에 서버는 1.2~1.4초 뒤 `initialize`에 답했습니다.
+
+| 경우 | 시작 전 캐시 | manifest GET | 다운로드 | 결과 | 준비까지 |
+|---|---|---|---|---|---|
+| 기존 캐시(이 PC 캐시의 복사본) | 손으로 설치한 publication 2, `publication.json` 없음 | 4번(1~4) | publication 3 | `READY`, `CURRENT`, publication 3 | 3.87초 |
+| 빈 캐시 | 없음 | 4번(1~4) | publication 3 | `READY`, `CURRENT` | 3.56초 |
+| 두 번째 시작 | publication 3 | 2번(3, 4) | 없음 | `READY`, `CURRENT` | 2.38초 |
+| Pack은 있고 `publication.json` 없음 | publication 3 Pack만 | 4번(1~4) | 없음, `publication.json`만 씀 | `READY`, `CURRENT` | 2.63초 |
+| 망 끊김(`DOCLENS_S3_ENDPOINT`를 닫힌 로컬 포트로 지정) | publication 3 | 첫 GET 실패 | 없음 | `READY_STALE`, `UPDATE_FAILED`, 검색은 publication 3으로 답함 | 2.10초 |
+
+- GET 횟수는 탐색 규칙과 로그의 `installed publication n, latest m`에서 계산한 값이고, 요청 추적으로 센 값이 아닙니다.
+- 설치된 모든 Pack의 sha256이 파일 이름과 같았습니다. `READY`인 경우마다 `server.port` 검색이 결과 3개와 `resolved.publicationSequence` 3을 돌려주었습니다.
+- 읽기 전용 `doclens-mcp` 키로 없는 publication(4, 5)을 GET하면 `403 AccessDenied`입니다. 이 키에 `s3:ListBucket`이 없기 때문이고, 서버는 이를 "아직 발행 안 됨"으로 처리합니다.
+- 서버 jar 크기: 27,668,889 B(`v0.2.0`)에서 AWS SDK S3 client를 넣어 36,628,988 B.
+- 기본 예산(4,096 토큰)에서 `includeSourcePointer`를 끄면 고정 질의마다 결과가 최대 하나 늘었습니다([#114](https://github.com/KangWooJu/DocLens/pull/114)).
+- 관리자 profile로 목록을 받아 보니 publication은 1, 2, 3뿐이고 빈 번호가 없었습니다.
+
+같은 날 Skill smoke 실행: Claude Code `2.1.301`을 headless 모드(`claude -p "/spring-research <질문>"`)로 썼습니다. Skill은 `build.gradle.kts`에 Spring Boot `4.1.2`를 선언한 임시 프로젝트에 복사했고, 서버는 위 캐시의 복사본을 썼으며, Web 도구는 껐습니다. 개발용 질문 3개를 한 번씩 실행했습니다. 평가 결과도 기준선도 아닙니다.
+
+| 질문 | DocLens 호출(상한 대상 / 전체) | 상한 대상 `estimatedTokens` | `get_document_section` | 인용 | 걸린 시간 |
+|---|---|---|---|---|---|
+| 내장 서버 포트와 바인드 주소 바꾸기 | 2 / 4 | 6,519 | 안 씀 | URL, heading path, 버전, `buildId`, `publicationSequence` | 20.9초 |
+| HTTP로 `health`와 `info`만 노출 | 1 / 3 | 3,915 | 안 씀 | 같음 | 17.5초 |
+| 환경 변수의 relaxed binding | 2 / 4 | 9,118 | 씀, 잎 절 결과의 `parentSectionId`로 | 같음 | 21.8초 |
+
+- 모든 실행이 `build.gradle.kts`에서 버전을 읽고, `get_status`와 `list_versions`를 먼저 부르고, 상한 안에서 끝났고, `DocLens:` 줄로 마쳤습니다.
+- 답마다 Pack에서 확인하지 못한 것을 밝혔습니다. 첫 실행은 검색 두 번으로 "Change the HTTP Port" how-to 절을 찾지 못해 `server.port=0`과 `-1`을 확인 안 됨으로 적었습니다.
 
 ## Phase 1 측정
 

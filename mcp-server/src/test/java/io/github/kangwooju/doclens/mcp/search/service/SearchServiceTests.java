@@ -17,6 +17,7 @@ import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.core.pack.type.DocumentType;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
+import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
 import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkHit;
 
@@ -264,14 +265,17 @@ class SearchServiceTests {
             List<String> documentTypes
     ) {
 
-        InstalledPack pack = search
-                .store()
+        PackSnapshot snapshot = search
+                .installedPackService()
+                .snapshot();
+        InstalledPack pack = snapshot
                 .installed()
                 .getFirst();
 
         return search
                 .searchService()
                 .candidates(
+                        snapshot,
                         pack,
                         query,
                         documentTypes

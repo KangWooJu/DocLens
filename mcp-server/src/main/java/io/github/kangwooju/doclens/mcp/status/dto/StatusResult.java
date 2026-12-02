@@ -1,5 +1,6 @@
 package io.github.kangwooju.doclens.mcp.status.dto;
 
+import java.time.Instant;
 import java.util.List;
 
 import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
@@ -21,6 +22,8 @@ public record StatusResult(
             ServerIdentity identity,
             Readiness readiness,
             UpdateStatus updateStatus,
+            Instant lastAttemptedAt,
+            Instant lastConfirmedAt,
             List<ResolvedPack> installedBuilds,
             List<String> capabilities
     ) {
@@ -38,8 +41,8 @@ public record StatusResult(
                                 .protocolVersion(),
                         readiness,
                         updateStatus,
-                        null,
-                        null,
+                        text(lastAttemptedAt),
+                        text(lastConfirmedAt),
                         installedBuilds,
                         capabilities,
                         null
@@ -52,5 +55,14 @@ public record StatusResult(
 
         return attributes
                 .readiness();
+    }
+
+    // ISO-8601 문자열, null이면 null
+    private static String text(Instant instant) {
+
+        return instant == null
+                ? null
+                : instant
+                        .toString();
     }
 }

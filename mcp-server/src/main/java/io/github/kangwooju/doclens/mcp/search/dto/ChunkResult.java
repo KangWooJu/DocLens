@@ -18,47 +18,35 @@ public record ChunkResult(
             InstalledPack pack
     ) {
 
-        CitationSource source = hit
-                .source();
-
         return new ChunkResult(
                 "CHUNK",
                 hit
                         .chunkId(),
                 hit
                         .content(),
-                new Citation(
-                        url(hit),
-                        source
-                                .sourceUrl(),
-                        source
-                                .originalUrl(),
-                        source
-                                .finalUrl(),
-                        hit
-                                .headingPath(),
-                        hit
-                                .anchor(),
-                        pack
-                                .packId(),
-                        pack
-                                .buildId(),
-                        hit
-                                .exactVersion(),
-                        hit
-                                .applicability(),
-                        pack
-                                .checksum(),
-                        source
-                                .blockIds(),
-                        source
-                                .sourcePointer()
-                ),
+                Citation
+                        .of(
+                                hit
+                                        .source(),
+                                hit
+                                        .url(),
+                                hit
+                                        .headingPath(),
+                                hit
+                                        .anchor(),
+                                hit
+                                        .exactVersion(),
+                                hit
+                                        .applicability(),
+                                pack
+                        ),
                 new ChunkAttributes(
                         hit
                                 .documentId(),
                         hit
                                 .sectionId(),
+                        hit
+                                .parentSectionId(),
                         hit
                                 .chunkId(),
                         rank,
@@ -73,16 +61,16 @@ public record ChunkResult(
         );
     }
 
-    // 공개 문서 주소, 없으면 문서 수집 주소
-    private static String url(ChunkHit hit) {
+    /** 인용의 sourcePointer만 비운 결과 */
+    public ChunkResult withoutSourcePointer() {
 
-        String readerUrl = hit
-                .source()
-                .readerUrl();
-
-        return readerUrl != null
-                ? readerUrl
-                : hit
-                        .url();
+        return new ChunkResult(
+                kind,
+                id,
+                text,
+                citation
+                        .withoutSourcePointer(),
+                attributes
+        );
     }
 }

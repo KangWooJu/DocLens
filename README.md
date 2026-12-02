@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.2.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.3.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official Spring docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the Spring project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> DocLens is in early development. `v0.2.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs and searches the resulting Pack with the local MCP server. The Agent Skill is next. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
+> DocLens is in early development. `v0.3.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs. The local MCP server installs the newest Pack from S3 at startup and searches it, and the `spring-research` Agent Skill guides Claude Code through it. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
 
 ## Why
 
@@ -68,7 +68,7 @@ A cited source that exists is not the same as a source that supports the claim. 
 
 - **Knowledge Pack.** One SQLite file per documentation version: documents, sections, chunks, code variants, identifiers, links and a full-text index. A logical content hash identifies the same content across builds. The reader validates a Pack completely before anything searches it.
 - **Local MCP server**. Runs on your machine over STDIO and answers from installed Packs only. No remote search service: searches never leave your machine. Read-only: it never edits your project or runs shell commands.
-- **Agent Skill** *(planned)*. A plain prompt file that tells your agent which version to check, how to search within a budget, and how to cite. No extra LLM API: your own agent does the writing.
+- **Agent Skill**. A plain prompt file that tells your agent which version to check, how to search within a budget, and how to cite. No extra LLM API: your own agent does the writing.
 
 Search result shape, trimmed from a `search_docs` call on the Spring Boot 4.1.2 Pack:
 
@@ -90,7 +90,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: fetch official docs (source: the Spring Boot GitHub repository) | Done |
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | Agent Skill | Next |
+| | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
 
 ## Repository layout
 
@@ -156,35 +157,107 @@ The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when 
 
 ## Use the MCP server
 
-Packs are not published. Build one with the local stack above, then install it and register the server with your agent. Requires JDK 21. Download the server jar from the [`v0.2.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`):
+Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.3.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SUMS
-shasum -a 256 -c SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/mcp-server-0.3.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
-1. Install the latest Pack into the cache. The server reads `packs/<packId>/<buildId>/<sha256>.pack` under `DOCLENS_CACHE` (an absolute path; default `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere) and checks each file's sha256 at startup:
+1. Update from S3 at startup. Store the read-only `doclens-mcp` access key (`packs/*` GetObject only) in a named profile; the key stays in `~/.aws/credentials`, not in the agent configuration. Then register the server, for example with Claude Code:
+
+   ```bash
+   aws configure --profile doclens-mcp
+   claude mcp add doclens \
+     -e DOCLENS_S3_BUCKET=<bucket> \
+     -e DOCLENS_S3_REGION=ap-northeast-2 \
+     -e DOCLENS_S3_PROFILE=doclens-mcp \
+     -e DOCLENS_PACKS=spring-boot-4.1.2 \
+     -- java -jar /absolute/path/to/mcp-server-<version>.jar
+   ```
+
+   | Variable | Meaning | When missing |
+   |---|---|---|
+   | `DOCLENS_S3_BUCKET` | Bucket with `packs/<packId>/publications/<n>.json` | No update, installed Packs only (`READY_STALE`, `STALE_SOURCE`) |
+   | `DOCLENS_S3_REGION` | Signing region | Required with a bucket, otherwise `UPDATE_FAILED` |
+   | `DOCLENS_S3_PROFILE` | Profile in `~/.aws/credentials` or `~/.aws/config`. `AWS_PROFILE` and the default credential chain are never used. A profile without credentials gives `UPDATE_FAILED` | Required with a bucket, otherwise `UPDATE_FAILED` |
+   | `DOCLENS_S3_ENDPOINT` | Optional S3-compatible endpoint, path-style (local S3Mock: `http://127.0.0.1:9090`). Endpoint URLs configured elsewhere (`AWS_ENDPOINT_URL*`, `endpoint_url` in a profile) are ignored | The regional AWS S3 endpoint |
+   | `DOCLENS_PACKS` | Comma-separated packIds, `<project>-<x.y.z>` | The packIds already installed |
+   | `DOCLENS_UPDATE_TIMEOUT` | Limit for the whole update, waiting for the install lock included (`60s`, `2m`; a bare number is seconds). An invalid value keeps `60s` and gives `UPDATE_FAILED` | `60s` |
+   | `DOCLENS_CACHE` | Cache root, an absolute path | `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere |
+
+   Without `DOCLENS_S3_ENDPOINT` the server uses the standard AWS partition endpoint `s3.<region>.amazonaws.com` only; for any other endpoint set `DOCLENS_S3_ENDPOINT`.
+
+   These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`.
+
+   If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
+
+2. Manual install, with updates off (no `DOCLENS_S3_BUCKET`). The server reads `packs/<packId>/<buildId>/<sha256>.pack` under `DOCLENS_CACHE` and checks each file's sha256 at startup:
 
    ```bash
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.3.0.jar
    ```
 
-2. Register the server, for example with Claude Code:
+3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
+   `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
+   Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`; `blockIds` are always returned.
 
-   ```bash
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
-   ```
+## Use the Agent Skill
 
-3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs` (`exactVersion` is required). Packs are read once at startup; restart the server after installing a new one.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build, confirm that exact version is installed without switching versions, search with `search_docs`, widen a hit with `get_document_section`, and cite URL, heading path, version and `buildId` for each claim. It also tells the agent to say plainly when the Pack does not confirm something.
+
+It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
+
+Install it from the [`v0.3.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), or copy the file from this repository to the same path:
+
+```bash
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
+```
+
+Run it in Claude Code as `/spring-research <question>`. Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for a last line with the call counts and the estimated tokens.
 
 ## Deploy to AWS
 
 [`deploy/aws/README.md`](deploy/aws/README.md) is a manual runbook for three Lightsail VMs in Seoul with systemd units, internal TLS and one private S3 bucket. Whoever deploys provisions the AWS resources (account, S3 bucket, Lightsail VMs, static IPs, IAM users and keys) and keeps their own values in local git-ignored files (`deploy/aws/local.env`, `~/doclens-ops/`). Nothing deployment-specific is committed: the files hold `${NAME}` placeholders only.
 
 First run on AWS (2026-12-01, Lightsail 1 GB / 1 GB / 2 GB): the same Spring Boot `v4.1.2` input gave the same Pack as the Phase 1 run below (89 documents, 710 chunks, 8,216,576 B; only run IDs differ). Collection took 36 min 21 s for 956 requests, the Build 51 s. The runbook's security checks, restart tests, restore drill and MCP path passed.
+
+## Phase 2 measurement
+
+MCP server startup against the real S3 bucket in Seoul on 2026-12-02 (KST), macOS on a home connection, server jar built from `dev` at `a2726a5`. The bucket then held `spring-boot-4.1.2` publications 1 to 3 (8,216,576 B each). One run per case. "Ready after" runs from process start to the first `get_status` that is no longer `STARTING`, `CHECKING`, `DOWNLOADING` or `VERIFYING` (polled every 0.1 s). The server answered `initialize` after 1.2 to 1.4 s in every case.
+
+| Case | Cache before | Manifest GETs | Download | Result | Ready after |
+|---|---|---|---|---|---|
+| Existing cache (a copy of this PC's cache) | publication 2 installed by hand, no `publication.json` | 4 (1 to 4) | publication 3 | `READY`, `CURRENT`, publication 3 | 3.87 s |
+| Empty cache | empty | 4 (1 to 4) | publication 3 | `READY`, `CURRENT` | 3.56 s |
+| Second start | publication 3 | 2 (3, 4) | none | `READY`, `CURRENT` | 2.38 s |
+| Pack present, `publication.json` missing | publication 3 Pack only | 4 (1 to 4) | none, only `publication.json` written | `READY`, `CURRENT` | 2.63 s |
+| Network down (`DOCLENS_S3_ENDPOINT` set to a closed local port) | publication 3 | first GET fails | none | `READY_STALE`, `UPDATE_FAILED`; search answers from publication 3 | 2.10 s |
+
+- GET counts follow from the probe rule and the logged `installed publication n, latest m`; they are not from a request trace.
+- Every installed Pack's sha256 matched its file name. `search_docs` for `server.port` returned 3 results with `resolved.publicationSequence` 3 in each `READY` case.
+- A GET for a publication that does not exist (4 and 5) with the read-only `doclens-mcp` key returns `403 AccessDenied`, because that key has no `s3:ListBucket`. The server treats it as "not published yet".
+- Server jar size: 27,668,889 B (`v0.2.0`) to 36,628,988 B with the AWS SDK S3 client.
+- Default budget (4,096 tokens) with `includeSourcePointer` off: fixed queries return up to one more result each than before ([#114](https://github.com/KangWooJu/DocLens/pull/114)).
+- A listing with the admin profile showed publications 1, 2 and 3 only, with no gap.
+
+Skill smoke run, same day: Claude Code `2.1.301` in headless mode (`claude -p "/spring-research <question>"`), the skill copied into a scratch project whose `build.gradle.kts` declares Spring Boot `4.1.2`, the server on a copy of the cache above, web tools turned off. Three development questions, one run each. These are not evaluation results and not a baseline.
+
+| Question | DocLens calls (capped / total) | Capped `estimatedTokens` | `get_document_section` | Citations | Wall time |
+|---|---|---|---|---|---|
+| Change the embedded server port and bind address | 2 / 4 | 6,519 | no | URL, heading path, version, `buildId`, `publicationSequence` | 20.9 s |
+| Expose only `health` and `info` over HTTP | 1 / 3 | 3,915 | no | same | 17.5 s |
+| Relaxed binding from environment variables | 2 / 4 | 9,118 | yes, by a leaf hit's `parentSectionId` | same | 21.8 s |
+
+- Every run read the version from `build.gradle.kts`, called `get_status` and `list_versions` first, stayed under the caps and ended with the `DocLens:` line.
+- Each answer named what the Pack did not confirm. The first run did not find the "Change the HTTP Port" how-to section in two searches, so its answer said `server.port=0` and `-1` were not confirmed.
 
 ## Phase 1 measurement
 

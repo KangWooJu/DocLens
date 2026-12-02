@@ -16,12 +16,17 @@ import io.github.kangwooju.doclens.mcp.global.mcp.dto.ProtocolStreams;
 /**
  * 로컬 STDIO MCP 서버 진입점
  * stdout은 JSON-RPC 전용, stdin이 닫히면 프로세스 종료
+ * 설정 파일은 jar 안 classpath만 읽음(에이전트가 띄우는 작업 디렉터리의 application.*, config/는 읽지 않음)
  */
 @SpringBootApplication
 public class McpServerApplication {
 
     /** 로그 디렉터리 시스템 속성 이름(logback-spring.xml에서 사용) */
     public static final String LOG_DIR_PROPERTY = "doclens.log.dir";
+
+    private static final String CONFIG_LOCATION_PROPERTY = "spring.config.location";
+
+    private static final String CONFIG_LOCATION = "optional:classpath:/";
 
     /** stdout을 프로토콜 전용으로 분리한 뒤 서버 실행 */
     public static void main(String[] args) {
@@ -42,6 +47,12 @@ public class McpServerApplication {
                                     .toString()
                     );
         }
+
+        System
+                .setProperty(
+                        CONFIG_LOCATION_PROPERTY,
+                        CONFIG_LOCATION
+                );
 
         EndOfInputSignal input = new EndOfInputSignal(System.in);
         SpringApplication application = new SpringApplication(McpServerApplication.class);

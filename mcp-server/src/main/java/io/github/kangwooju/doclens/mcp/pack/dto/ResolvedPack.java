@@ -1,6 +1,6 @@
 package io.github.kangwooju.doclens.mcp.pack.dto;
 
-/** 응답에 넣는 Pack 정보, publicationSequence는 아직 null */
+/** 응답에 넣는 Pack 정보, publicationSequence는 publication.json이 없으면 null */
 public record ResolvedPack(
         String packId,
         String buildId,
@@ -21,7 +21,8 @@ public record ResolvedPack(
                         .checksum(),
                 pack
                         .exactVersion(),
-                null
+                pack
+                        .publicationSequence()
         );
     }
 }

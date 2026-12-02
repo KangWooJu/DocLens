@@ -14,6 +14,7 @@ import io.github.kangwooju.doclens.mcp.global.response.ToolResponses;
 import io.github.kangwooju.doclens.mcp.global.response.exception.InvalidToolInputException;
 import io.github.kangwooju.doclens.mcp.global.response.exception.ToolFailureException;
 import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
+import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchPage;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchRequest;
 import io.github.kangwooju.doclens.mcp.search.facade.SearchFacade;
@@ -49,6 +50,7 @@ public class SearchDocsTool implements McpToolEndpoint {
     private static final Set<String> ARGUMENTS = Set
             .of(
                     ToolArguments.MAX_CONTEXT_TOKENS,
+                    ToolArguments.INCLUDE_SOURCE_POINTER,
                     QUERY,
                     PROJECT,
                     EXACT_VERSION,
@@ -87,8 +89,18 @@ public class SearchDocsTool implements McpToolEndpoint {
                 );
         int budget = ToolArguments
                 .maxContextTokens(safeArguments);
+        boolean includeSourcePointer = ToolArguments
+                .includeSourcePointer(safeArguments);
         SearchPage page = searchFacade
                 .search(request(safeArguments));
+        List<ChunkResult> results = includeSourcePointer
+                ? page
+                        .results()
+                : page
+                        .results()
+                        .stream()
+                        .map(ChunkResult::withoutSourcePointer)
+                        .toList();
 
         return toolResponses
                 .success(
@@ -96,8 +108,7 @@ public class SearchDocsTool implements McpToolEndpoint {
                                 .readiness(),
                         page
                                 .resolved(),
-                        page
-                                .results(),
+                        results,
                         budget,
                         false
                 );
@@ -177,12 +188,16 @@ public class SearchDocsTool implements McpToolEndpoint {
                         "Search documentation",
                         "BM25 search in one installed Pack (exact project version). "
                                 + "Chunks whose identifiers exactly match the query or one of its words come first. "
-                                + "Results carry citations from the Pack.",
+                                + "Results carry citations from the Pack. "
+                                + "citation.sourcePointer is empty unless includeSourcePointer is true.",
                         Map
                                 .of(
                                         ToolArguments.MAX_CONTEXT_TOKENS,
                                         ToolDefinitions
                                                 .budgetProperty(),
+                                        ToolArguments.INCLUDE_SOURCE_POINTER,
+                                        ToolDefinitions
+                                                .sourcePointerProperty(),
                                         QUERY,
                                         ToolDefinitions
                                                 .textProperty(MAX_QUERY_BYTES),

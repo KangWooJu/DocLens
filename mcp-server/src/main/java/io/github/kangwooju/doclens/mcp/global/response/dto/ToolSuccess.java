@@ -2,9 +2,11 @@ package io.github.kangwooju.doclens.mcp.global.response.dto;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import io.github.kangwooju.doclens.mcp.global.response.type.Readiness;
 
-/** Tool 성공 응답, nextCursor는 아직 항상 null */
+/** Tool 성공 응답, nextCursor는 아직 항상 null, nextFromOrdinal은 이어 읽을 위치가 있을 때만 출력 */
 public record ToolSuccess(
         int schemaVersion,
         String status,
@@ -13,6 +15,7 @@ public record ToolSuccess(
         List<?> results,
         boolean truncated,
         String nextCursor,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer nextFromOrdinal,
         List<?> omissions,
         Budget budget,
         boolean externalData
@@ -27,13 +30,14 @@ public record ToolSuccess(
                 .copyOf(omissions);
     }
 
-    /** 누락 없는 성공 응답 초안 */
+    /** 누락 없는 성공 응답 초안, nextFromOrdinal은 이어 읽기가 없으면 null */
     public static ToolSuccess of(
             Readiness readiness,
             Object resolved,
             List<?> results,
             int requestedBudget,
-            boolean truncated
+            boolean truncated,
+            Integer nextFromOrdinal
     ) {
 
         return new ToolSuccess(
@@ -44,6 +48,7 @@ public record ToolSuccess(
                 results,
                 truncated,
                 null,
+                nextFromOrdinal,
                 List
                         .of(),
                 Budget
@@ -63,6 +68,7 @@ public record ToolSuccess(
                 results,
                 truncated,
                 nextCursor,
+                nextFromOrdinal,
                 omissions,
                 newBudget,
                 externalData

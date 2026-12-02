@@ -11,6 +11,14 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter")
     implementation(libs.mcp.core)
     implementation(libs.mcp.json.jackson3)
+    implementation(platform(libs.aws.sdk.bom))
+    // Pack update: S3 sync client with the JDK URLConnection HTTP client only
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
 
     compileOnly(platform(libs.spring.boot.dependencies))
     compileOnly("org.projectlombok:lombok")
@@ -32,5 +40,14 @@ tasks.named<Test>("test") {
     systemProperty(
         "doclens.log.dir",
         layout.buildDirectory.dir("test-logs").get().asFile.absolutePath
+    )
+    // SkillFileTests reads the repository's skills; a skill-only change reruns the tests.
+    val skillsDir = rootProject.layout.projectDirectory.dir("skills")
+    inputs.dir(skillsDir)
+        .withPropertyName("skills")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty(
+        "doclens.skillsDir",
+        skillsDir.asFile.absolutePath
     )
 }

@@ -55,4 +55,49 @@ public final class PackInstalls {
             throw new UncheckedIOException(exception);
         }
     }
+
+    /** 설치 파일 경로 기준 이름이 맞는 publication.json 쓰기 */
+    public static Path publish(
+            Path packFile,
+            long publicationSequence
+    ) {
+
+        Path buildDirectory = packFile
+                .getParent();
+
+        return publish(
+                packFile,
+                "{\"schemaVersion\":1,\"publicationSequence\":" + publicationSequence
+                        + ",\"packId\":\"" + buildDirectory
+                                .getParent()
+                                .getFileName() + "\""
+                        + ",\"buildId\":\"" + buildDirectory
+                                .getFileName() + "\""
+                        + ",\"checksum\":\"sha256:" + packFile
+                                .getFileName()
+                                .toString()
+                                .replace(
+                                        ".pack",
+                                        ""
+                                ) + "\"}"
+        );
+    }
+
+    /** 설치 파일과 같은 디렉터리에 주어진 본문의 publication.json 쓰기 */
+    public static Path publish(
+            Path packFile,
+            String json
+    ) {
+
+        try {
+            return Files
+                    .writeString(
+                            packFile
+                                    .resolveSibling("publication.json"),
+                            json
+                    );
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
 }
