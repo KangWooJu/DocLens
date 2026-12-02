@@ -90,7 +90,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: fetch official docs (source: the Spring Boot GitHub repository) | Done |
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | In progress (not released, not measured yet) |
+| | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done (not released yet, measured below) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done (not released yet, smoke run below) |
 
 ## Repository layout
 
@@ -227,6 +228,36 @@ Run it in Claude Code as `/spring-research <question>`. Per question it tells th
 [`deploy/aws/README.md`](deploy/aws/README.md) is a manual runbook for three Lightsail VMs in Seoul with systemd units, internal TLS and one private S3 bucket. Whoever deploys provisions the AWS resources (account, S3 bucket, Lightsail VMs, static IPs, IAM users and keys) and keeps their own values in local git-ignored files (`deploy/aws/local.env`, `~/doclens-ops/`). Nothing deployment-specific is committed: the files hold `${NAME}` placeholders only.
 
 First run on AWS (2026-12-01, Lightsail 1 GB / 1 GB / 2 GB): the same Spring Boot `v4.1.2` input gave the same Pack as the Phase 1 run below (89 documents, 710 chunks, 8,216,576 B; only run IDs differ). Collection took 36 min 21 s for 956 requests, the Build 51 s. The runbook's security checks, restart tests, restore drill and MCP path passed.
+
+## Phase 2 measurement
+
+MCP server startup against the real S3 bucket in Seoul on 2026-12-02 (KST), macOS on a home connection, server jar built from `dev` at `a2726a5`. The bucket then held `spring-boot-4.1.2` publications 1 to 3 (8,216,576 B each). One run per case. "Ready after" runs from process start to the first `get_status` that is no longer `STARTING`, `CHECKING`, `DOWNLOADING` or `VERIFYING` (polled every 0.1 s). The server answered `initialize` after 1.2 to 1.4 s in every case.
+
+| Case | Cache before | Manifest GETs | Download | Result | Ready after |
+|---|---|---|---|---|---|
+| Existing cache (a copy of this PC's cache) | publication 2 installed by hand, no `publication.json` | 4 (1 to 4) | publication 3 | `READY`, `CURRENT`, publication 3 | 3.87 s |
+| Empty cache | empty | 4 (1 to 4) | publication 3 | `READY`, `CURRENT` | 3.56 s |
+| Second start | publication 3 | 2 (3, 4) | none | `READY`, `CURRENT` | 2.38 s |
+| Pack present, `publication.json` missing | publication 3 Pack only | 4 (1 to 4) | none, only `publication.json` written | `READY`, `CURRENT` | 2.63 s |
+| Network down (`DOCLENS_S3_ENDPOINT` set to a closed local port) | publication 3 | first GET fails | none | `READY_STALE`, `UPDATE_FAILED`; search answers from publication 3 | 2.10 s |
+
+- GET counts follow from the probe rule and the logged `installed publication n, latest m`; they are not from a request trace.
+- Every installed Pack's sha256 matched its file name. `search_docs` for `server.port` returned 3 results with `resolved.publicationSequence` 3 in each `READY` case.
+- A GET for a publication that does not exist (4 and 5) with the read-only `doclens-mcp` key returns `403 AccessDenied`, because that key has no `s3:ListBucket`. The server treats it as "not published yet".
+- Server jar size: 27,668,889 B (`v0.2.0`) to 36,628,988 B with the AWS SDK S3 client.
+- Default budget (4,096 tokens) with `includeSourcePointer` off: fixed queries return up to one more result each than before ([#114](https://github.com/KangWooJu/DocLens/pull/114)).
+- A listing with the admin profile showed publications 1, 2 and 3 only, with no gap.
+
+Skill smoke run, same day: Claude Code `2.1.301` in headless mode (`claude -p "/spring-research <question>"`), the skill copied into a scratch project whose `build.gradle.kts` declares Spring Boot `4.1.2`, the server on a copy of the cache above, web tools turned off. Three development questions, one run each. These are not evaluation results and not a baseline.
+
+| Question | DocLens calls (capped / total) | Capped `estimatedTokens` | `get_document_section` | Citations | Wall time |
+|---|---|---|---|---|---|
+| Change the embedded server port and bind address | 2 / 4 | 6,519 | no | URL, heading path, version, `buildId`, `publicationSequence` | 20.9 s |
+| Expose only `health` and `info` over HTTP | 1 / 3 | 3,915 | no | same | 17.5 s |
+| Relaxed binding from environment variables | 2 / 4 | 9,118 | yes, by a leaf hit's `parentSectionId` | same | 21.8 s |
+
+- Every run read the version from `build.gradle.kts`, called `get_status` and `list_versions` first, stayed under the caps and ended with the `DocLens:` line.
+- Each answer named what the Pack did not confirm. The first run did not find the "Change the HTTP Port" how-to section in two searches, so its answer said `server.port=0` and `-1` were not confirmed.
 
 ## Phase 1 measurement
 
