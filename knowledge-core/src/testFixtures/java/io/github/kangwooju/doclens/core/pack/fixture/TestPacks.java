@@ -93,6 +93,7 @@ public final class TestPacks {
         private String buildId = "11111111-1111-4111-8111-111111111111";
         private String project = PROJECT;
         private String version = VERSION;
+        private String packId;
 
         // TestPacks.builder()로만 생성
         private Builder() {
@@ -102,6 +103,13 @@ public final class TestPacks {
         public Builder buildId(String value) {
 
             buildId = value;
+            return this;
+        }
+
+        /** packId 지정, 지정하지 않으면 `<project>-<version>-test` */
+        public Builder packId(String value) {
+
+            packId = value;
             return this;
         }
 
@@ -240,12 +248,40 @@ public final class TestPacks {
         /** builder에 지정한 값의 메타데이터 */
         public PackMeta meta() {
 
-            return TestPacks
+            PackMeta meta = TestPacks
                     .meta(
                             project,
                             version,
                             buildId
                     );
+
+            if (packId == null) {
+                return meta;
+            }
+
+            return new PackMeta(
+                    packId,
+                    meta
+                            .project(),
+                    meta
+                            .docVersion(),
+                    meta
+                            .buildId(),
+                    meta
+                            .inputSnapshotHash(),
+                    meta
+                            .processingConfigHash(),
+                    meta
+                            .parserPolicyVersion(),
+                    meta
+                            .chunkerPolicyVersion(),
+                    meta
+                            .sourceAttribution(),
+                    meta
+                            .sourceSnapshotIds(),
+                    meta
+                            .createdBy()
+            );
         }
 
         /** directory 아래 `test.pack` 쓰기와 결과 반환 */

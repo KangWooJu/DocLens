@@ -32,6 +32,10 @@ public class StatusFacade {
                         installedPackService
                                 .updateStatus(snapshot),
                         installedPackService
+                                .lastAttemptedAt(snapshot),
+                        installedPackService
+                                .lastConfirmedAt(snapshot),
+                        installedPackService
                                 .installed(snapshot)
                                 .stream()
                                 .map(ResolvedPack::from)

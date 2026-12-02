@@ -156,7 +156,7 @@ The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when 
 
 ## Use the MCP server
 
-Packs are not published. Build one with the local stack above, then install it and register the server with your agent. Requires JDK 21. Download the server jar from the [`v0.2.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`):
+Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.2.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`). The S3 update below is not in `v0.2.0` yet; build from source until the next release.
 
 ```bash
 curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
@@ -164,21 +164,44 @@ curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SU
 shasum -a 256 -c SHA256SUMS
 ```
 
-1. Install the latest Pack into the cache. The server reads `packs/<packId>/<buildId>/<sha256>.pack` under `DOCLENS_CACHE` (an absolute path; default `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere) and checks each file's sha256 at startup:
+1. Update from S3 at startup. Store the read-only `doclens-mcp` access key (`packs/*` GetObject only) in a named profile; the key stays in `~/.aws/credentials`, not in the agent configuration. Then register the server, for example with Claude Code:
+
+   ```bash
+   aws configure --profile doclens-mcp
+   claude mcp add doclens \
+     -e DOCLENS_S3_BUCKET=<bucket> \
+     -e DOCLENS_S3_REGION=ap-northeast-2 \
+     -e DOCLENS_S3_PROFILE=doclens-mcp \
+     -e DOCLENS_PACKS=spring-boot-4.1.2 \
+     -- java -jar /absolute/path/to/mcp-server-<version>.jar
+   ```
+
+   | Variable | Meaning | When missing |
+   |---|---|---|
+   | `DOCLENS_S3_BUCKET` | Bucket with `packs/<packId>/publications/<n>.json` | No update, installed Packs only (`READY_STALE`, `STALE_SOURCE`) |
+   | `DOCLENS_S3_REGION` | Signing region | Required with a bucket, otherwise `UPDATE_FAILED` |
+   | `DOCLENS_S3_PROFILE` | Profile in `~/.aws/credentials` or `~/.aws/config`. `AWS_PROFILE` and the default credential chain are never used. A profile without credentials gives `UPDATE_FAILED` | Required with a bucket, otherwise `UPDATE_FAILED` |
+   | `DOCLENS_S3_ENDPOINT` | Optional S3-compatible endpoint, path-style (local S3Mock: `http://127.0.0.1:9090`). Endpoint URLs configured elsewhere (`AWS_ENDPOINT_URL*`, `endpoint_url` in a profile) are ignored | The regional AWS S3 endpoint |
+   | `DOCLENS_PACKS` | Comma-separated packIds, `<project>-<x.y.z>` | The packIds already installed |
+   | `DOCLENS_UPDATE_TIMEOUT` | Limit for the whole update, waiting for the install lock included (`60s`, `2m`; a bare number is seconds). An invalid value keeps `60s` and gives `UPDATE_FAILED` | `60s` |
+   | `DOCLENS_CACHE` | Cache root, an absolute path | `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere |
+
+   Without `DOCLENS_S3_ENDPOINT` the server uses the standard AWS partition endpoint `s3.<region>.amazonaws.com` only; for any other endpoint set `DOCLENS_S3_ENDPOINT`.
+
+   These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`.
+
+   If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
+
+2. Manual install, with updates off (no `DOCLENS_S3_BUCKET`). The server reads `packs/<packId>/<buildId>/<sha256>.pack` under `DOCLENS_CACHE` and checks each file's sha256 at startup:
 
    ```bash
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   ```
-
-2. Register the server, for example with Claude Code:
-
-   ```bash
    claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
    ```
 
-3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server after installing a new one.
+3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
    `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
    Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`; `blockIds` are always returned.
 

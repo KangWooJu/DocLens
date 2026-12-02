@@ -107,7 +107,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3
 
       # compose mounts these jars, so they exist before the stack starts
-      - run: ./gradlew :pipeline:bootJar :scheduler-server:bootJar --console=plain
+      - run: ./gradlew :pipeline:bootJar :scheduler-server:bootJar :mcp-server:bootJar --console=plain
 
       - name: Local .env with throwaway caller tokens
         run: |
@@ -219,6 +219,44 @@ jobs:
           print(f"contracts ok: {len(checks)} documents")
           EOF
 
+      # The MCP jar finds publication 1 in S3Mock with an empty cache, installs it and reports READY over STDIO
+      - name: MCP server installs the published pack from S3 at startup
+        env:
+          DOCLENS_S3_REGION: us-east-1
+          DOCLENS_S3_PROFILE: ci-dummy
+          DOCLENS_PACKS: spring-boot-4.1.2
+        run: |
+          printf '[ci-dummy]\naws_access_key_id = local\naws_secret_access_key = local\n' > "$RUNNER_TEMP/aws-credentials"
+          : > "$RUNNER_TEMP/aws-config"
+          export AWS_SHARED_CREDENTIALS_FILE="$RUNNER_TEMP/aws-credentials" AWS_CONFIG_FILE="$RUNNER_TEMP/aws-config"
+          export DOCLENS_CACHE="$RUNNER_TEMP/mcp-cache"
+          mkdir "$DOCLENS_CACHE"
+          jar=$(ls mcp-server/build/libs/mcp-server-*.jar | grep -v -- '-plain.jar$')
+          timeout 180 python3 - "$jar" <<'EOF'
+          import json, subprocess, sys, time
+          server = subprocess.Popen(["java", "-jar", sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+          def send(message):
+              server.stdin.write(json.dumps(message) + "\n")
+              server.stdin.flush()
+          def call(message):
+              send(message)
+              return json.loads(server.stdout.readline())
+          call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}})
+          send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+          for attempt in range(1200):
+              status = call({"jsonrpc": "2.0", "id": 2 + attempt, "method": "tools/call", "params": {"name": "get_status", "arguments": {}}})["result"]["structuredContent"]
+              if status["readiness"] not in ("STARTING", "CHECKING", "DOWNLOADING", "VERIFYING"):
+                  break
+              time.sleep(0.1)
+          attributes = status["results"][0]["attributes"]
+          print(json.dumps({"readiness": status["readiness"], "updateStatus": attributes["updateStatus"], "installedBuilds": attributes["installedBuilds"]}))
+          assert status["readiness"] == "READY", status["readiness"]
+          assert attributes["updateStatus"] == "CURRENT", attributes["updateStatus"]
+          assert attributes["installedBuilds"][0]["publicationSequence"] == 1, attributes["installedBuilds"]
+          server.stdin.close()
+          assert server.wait(30) == 0
+          EOF
+
       - name: Same collect-now again creates nothing
         run: |
           sql() { docker compose exec -T postgres psql -U doclens -d doclens -tAc "$1"; }
@@ -265,4 +303,5 @@ jobs:
         run: |
           docker compose --profile app logs --no-color --timestamps || true
           cat "$RUNNER_TEMP/worker.log" || true
+          cat "$RUNNER_TEMP/mcp-cache/logs/server.log" || true
           docker compose exec -T postgres psql -U doclens -d doclens -c "select * from scheduler.runs" || true

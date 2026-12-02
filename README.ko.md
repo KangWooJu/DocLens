@@ -156,7 +156,7 @@ pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/b
 
 ## MCP 서버 사용
 
-Pack은 공개 배포하지 않습니다. 위의 로컬 스택으로 Pack을 만든 뒤 캐시에 설치하고, 에이전트에 서버를 등록합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.2.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
+Pack은 공개 배포하지 않습니다. 서버가 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치하거나, 직접 설치합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.2.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`). 아래 S3 갱신은 `v0.2.0`에 없으므로 다음 릴리스 전까지는 소스에서 빌드합니다.
 
 ```bash
 curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
@@ -164,21 +164,44 @@ curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SU
 shasum -a 256 -c SHA256SUMS
 ```
 
-1. 최신 Pack을 캐시에 설치합니다. 서버는 `DOCLENS_CACHE`(절대 경로, 기본값은 macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens`) 아래 `packs/<packId>/<buildId>/<sha256>.pack`을 읽고, 시작할 때 파일마다 sha256을 확인합니다.
+1. 시작 때 S3에서 갱신합니다. 읽기 전용 `doclens-mcp` 액세스 키(`packs/*` GetObject만)를 이름 있는 profile에 저장합니다. 키는 `~/.aws/credentials`에만 있고 에이전트 설정에는 넣지 않습니다. 그다음 서버를 등록합니다. Claude Code 예:
+
+   ```bash
+   aws configure --profile doclens-mcp
+   claude mcp add doclens \
+     -e DOCLENS_S3_BUCKET=<bucket> \
+     -e DOCLENS_S3_REGION=ap-northeast-2 \
+     -e DOCLENS_S3_PROFILE=doclens-mcp \
+     -e DOCLENS_PACKS=spring-boot-4.1.2 \
+     -- java -jar /absolute/path/to/mcp-server-<version>.jar
+   ```
+
+   | 변수 | 뜻 | 없을 때 |
+   |---|---|---|
+   | `DOCLENS_S3_BUCKET` | `packs/<packId>/publications/<n>.json`이 있는 버킷 | 갱신 없이 설치된 Pack만 사용(`READY_STALE`, `STALE_SOURCE`) |
+   | `DOCLENS_S3_REGION` | 서명 region | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
+   | `DOCLENS_S3_PROFILE` | `~/.aws/credentials` 또는 `~/.aws/config`의 profile. `AWS_PROFILE`과 기본 자격 체인은 쓰지 않음. 자격이 없는 profile이면 `UPDATE_FAILED` | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
+   | `DOCLENS_S3_ENDPOINT` | 선택, S3 호환 endpoint, path-style(로컬 S3Mock: `http://127.0.0.1:9090`). 다른 곳에 설정한 endpoint URL(`AWS_ENDPOINT_URL*`, profile의 `endpoint_url`)은 무시 | 리전 AWS S3 endpoint |
+   | `DOCLENS_PACKS` | 쉼표로 나눈 packId, `<project>-<x.y.z>` | 이미 설치된 packId |
+   | `DOCLENS_UPDATE_TIMEOUT` | 설치 잠금 대기를 포함한 갱신 전체 상한(`60s`, `2m`, 단위 없는 숫자는 초). 잘못된 값이면 `60s`로 시작하고 `UPDATE_FAILED` | `60s` |
+   | `DOCLENS_CACHE` | 캐시 루트, 절대 경로 | macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens` |
+
+   `DOCLENS_S3_ENDPOINT`가 없으면 표준 AWS 파티션 endpoint `s3.<region>.amazonaws.com`만 씁니다. 그 밖의 endpoint는 `DOCLENS_S3_ENDPOINT`로 지정합니다.
+
+   이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다.
+
+   실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
+
+2. 직접 설치(갱신 끔, `DOCLENS_S3_BUCKET` 없음). 서버는 `DOCLENS_CACHE` 아래 `packs/<packId>/<buildId>/<sha256>.pack`을 읽고, 시작할 때 파일마다 sha256을 확인합니다.
 
    ```bash
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   ```
-
-2. 서버를 등록합니다. Claude Code 예:
-
-   ```bash
    claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
    ```
 
-3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 Pack을 설치하면 서버를 다시 시작합니다.
+3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
    `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
    두 Tool 모두 `includeSourcePointer`(boolean, 기본 `false`)를 받습니다. `true`가 아니면 `citation.sourcePointer`(블록별 DOM 경로와 문자 위치)는 빈 목록이고, `blockIds`는 항상 돌려줍니다.
 
