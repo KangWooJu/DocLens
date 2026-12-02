@@ -91,7 +91,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
 | | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done (not released yet, measured below) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done (not released yet; smoke run pending) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done (not released yet, smoke run below) |
 
 ## Repository layout
 
@@ -246,7 +246,18 @@ MCP server startup against the real S3 bucket in Seoul on 2026-12-02 (KST), macO
 - A GET for a publication that does not exist (4 and 5) with the read-only `doclens-mcp` key returns `403 AccessDenied`, because that key has no `s3:ListBucket`. The server treats it as "not published yet".
 - Server jar size: 27,668,889 B (`v0.2.0`) to 36,628,988 B with the AWS SDK S3 client.
 - Default budget (4,096 tokens) with `includeSourcePointer` off: fixed queries return up to one more result each than before ([#114](https://github.com/KangWooJu/DocLens/pull/114)).
-- Skill smoke run (three questions in Claude Code): not run yet.
+- A listing with the admin profile showed publications 1, 2 and 3 only, with no gap.
+
+Skill smoke run, same day: Claude Code `2.1.301` in headless mode (`claude -p "/spring-research <question>"`), the skill copied into a scratch project whose `build.gradle.kts` declares Spring Boot `4.1.2`, the server on a copy of the cache above, web tools turned off. Three development questions, one run each. These are not evaluation results and not a baseline.
+
+| Question | DocLens calls (capped / total) | Capped `estimatedTokens` | `get_document_section` | Citations | Wall time |
+|---|---|---|---|---|---|
+| Change the embedded server port and bind address | 2 / 4 | 6,519 | no | URL, heading path, version, `buildId`, `publicationSequence` | 20.9 s |
+| Expose only `health` and `info` over HTTP | 1 / 3 | 3,915 | no | same | 17.5 s |
+| Relaxed binding from environment variables | 2 / 4 | 9,118 | yes, by a leaf hit's `parentSectionId` | same | 21.8 s |
+
+- Every run read the version from `build.gradle.kts`, called `get_status` and `list_versions` first, stayed under the caps and ended with the `DocLens:` line.
+- Each answer named what the Pack did not confirm. The first run did not find the "Change the HTTP Port" how-to section in two searches, so its answer said `server.port=0` and `-1` were not confirmed.
 
 ## Phase 1 measurement
 

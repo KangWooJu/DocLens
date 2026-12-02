@@ -91,7 +91,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
 | | MCP: 시작 시 S3 갱신, `get_document_section`, 선택형 source pointer | 완료(릴리스 전, 아래에 측정) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료(릴리스 전, smoke 실행 전) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료(릴리스 전, 아래에 smoke 실행) |
 
 ## 저장소 구성
 
@@ -246,7 +246,18 @@ AWS 첫 실행(2026-12-01, Lightsail 1GB / 1GB / 2GB): 같은 Spring Boot `v4.1.
 - 읽기 전용 `doclens-mcp` 키로 없는 publication(4, 5)을 GET하면 `403 AccessDenied`입니다. 이 키에 `s3:ListBucket`이 없기 때문이고, 서버는 이를 "아직 발행 안 됨"으로 처리합니다.
 - 서버 jar 크기: 27,668,889 B(`v0.2.0`)에서 AWS SDK S3 client를 넣어 36,628,988 B.
 - 기본 예산(4,096 토큰)에서 `includeSourcePointer`를 끄면 고정 질의마다 결과가 최대 하나 늘었습니다([#114](https://github.com/KangWooJu/DocLens/pull/114)).
-- Skill smoke 실행(Claude Code에서 질문 3개): 아직 하지 않았습니다.
+- 관리자 profile로 목록을 받아 보니 publication은 1, 2, 3뿐이고 빈 번호가 없었습니다.
+
+같은 날 Skill smoke 실행: Claude Code `2.1.301`을 headless 모드(`claude -p "/spring-research <질문>"`)로 썼습니다. Skill은 `build.gradle.kts`에 Spring Boot `4.1.2`를 선언한 임시 프로젝트에 복사했고, 서버는 위 캐시의 복사본을 썼으며, Web 도구는 껐습니다. 개발용 질문 3개를 한 번씩 실행했습니다. 평가 결과도 기준선도 아닙니다.
+
+| 질문 | DocLens 호출(상한 대상 / 전체) | 상한 대상 `estimatedTokens` | `get_document_section` | 인용 | 걸린 시간 |
+|---|---|---|---|---|---|
+| 내장 서버 포트와 바인드 주소 바꾸기 | 2 / 4 | 6,519 | 안 씀 | URL, heading path, 버전, `buildId`, `publicationSequence` | 20.9초 |
+| HTTP로 `health`와 `info`만 노출 | 1 / 3 | 3,915 | 안 씀 | 같음 | 17.5초 |
+| 환경 변수의 relaxed binding | 2 / 4 | 9,118 | 씀, 잎 절 결과의 `parentSectionId`로 | 같음 | 21.8초 |
+
+- 모든 실행이 `build.gradle.kts`에서 버전을 읽고, `get_status`와 `list_versions`를 먼저 부르고, 상한 안에서 끝났고, `DocLens:` 줄로 마쳤습니다.
+- 답마다 Pack에서 확인하지 못한 것을 밝혔습니다. 첫 실행은 검색 두 번으로 "Change the HTTP Port" how-to 절을 찾지 못해 `server.port=0`과 `-1`을 확인 안 됨으로 적었습니다.
 
 ## Phase 1 측정
 
