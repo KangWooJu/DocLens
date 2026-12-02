@@ -203,6 +203,7 @@ shasum -a 256 -c SHA256SUMS
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
    `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
+   Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`; `blockIds` are always returned.
 
 ## Use the Agent Skill
 

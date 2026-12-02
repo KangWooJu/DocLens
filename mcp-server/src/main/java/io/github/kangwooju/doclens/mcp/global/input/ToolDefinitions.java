@@ -73,6 +73,18 @@ public final class ToolDefinitions {
         );
     }
 
+    /** includeSourcePointer 입력 schema, 기본 false */
+    public static Map<String, Object> sourcePointerProperty() {
+
+        return Map
+                .of(
+                        "type",
+                        "boolean",
+                        "default",
+                        false
+                );
+    }
+
     /** 범위와 기본값이 있는 정수 입력 schema */
     public static Map<String, Object> integerProperty(
             int minimum,

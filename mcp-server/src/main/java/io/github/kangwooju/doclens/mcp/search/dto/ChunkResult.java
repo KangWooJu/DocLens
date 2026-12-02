@@ -60,4 +60,17 @@ public record ChunkResult(
                 )
         );
     }
+
+    /** 인용의 sourcePointer만 비운 결과 */
+    public ChunkResult withoutSourcePointer() {
+
+        return new ChunkResult(
+                kind,
+                id,
+                text,
+                citation
+                        .withoutSourcePointer(),
+                attributes
+        );
+    }
 }
