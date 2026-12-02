@@ -43,6 +43,7 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
     private static final Set<String> ARGUMENTS = Set
             .of(
                     ToolArguments.MAX_CONTEXT_TOKENS,
+                    ToolArguments.INCLUDE_SOURCE_POINTER,
                     PROJECT,
                     EXACT_VERSION,
                     BUILD_ID,
@@ -80,10 +81,18 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                 );
         int budget = ToolArguments
                 .maxContextTokens(safeArguments);
+        boolean includeSourcePointer = ToolArguments
+                .includeSourcePointer(safeArguments);
         SectionPage page = searchFacade
                 .section(request(safeArguments));
-        List<SectionResult> sections = page
-                .sections();
+        List<SectionResult> sections = includeSourcePointer
+                ? page
+                        .sections()
+                : page
+                        .sections()
+                        .stream()
+                        .map(SectionResult::withoutSourcePointer)
+                        .toList();
 
         return toolResponses
                 .continuable(
@@ -156,12 +165,16 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                                 + "Code tabs show the default variant only. "
                                 + "For a leaf search result, pass its parentSectionId to read the surrounding section. "
                                 + "When the budget is too small, whole sections are dropped from the end "
-                                + "and nextFromOrdinal tells where to continue with fromOrdinal.",
+                                + "and nextFromOrdinal tells where to continue with fromOrdinal. "
+                                + "citation.sourcePointer is empty unless includeSourcePointer is true.",
                         Map
                                 .of(
                                         ToolArguments.MAX_CONTEXT_TOKENS,
                                         ToolDefinitions
                                                 .budgetProperty(),
+                                        ToolArguments.INCLUDE_SOURCE_POINTER,
+                                        ToolDefinitions
+                                                .sourcePointerProperty(),
                                         PROJECT,
                                         ToolDefinitions
                                                 .textProperty(MAX_PROJECT_LENGTH),

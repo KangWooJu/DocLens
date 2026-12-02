@@ -14,6 +14,9 @@ public final class ToolArguments {
     /** 예산 인자 이름 */
     public static final String MAX_CONTEXT_TOKENS = "maxContextTokens";
 
+    /** 원본 위치 포함 여부 인자 이름 */
+    public static final String INCLUDE_SOURCE_POINTER = "includeSourcePointer";
+
     /** 목록 개수 인자 이름 */
     public static final String LIMIT = "limit";
 
@@ -74,6 +77,23 @@ public final class ToolArguments {
                 MAX_LIMIT,
                 DEFAULT_LIMIT
         );
+    }
+
+    /** includeSourcePointer 값, 없으면 false, boolean이 아니면 거절 */
+    public static boolean includeSourcePointer(Map<String, Object> arguments) {
+
+        Object value = arguments
+                .get(INCLUDE_SOURCE_POINTER);
+
+        if (value == null) {
+            return false;
+        }
+
+        if (!(value instanceof Boolean flag)) {
+            throw new InvalidToolInputException(INCLUDE_SOURCE_POINTER + " must be a boolean");
+        }
+
+        return flag;
     }
 
     /** 범위 안 정수 인자, 없으면 기본값 */
