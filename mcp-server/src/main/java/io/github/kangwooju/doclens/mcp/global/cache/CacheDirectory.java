@@ -110,6 +110,27 @@ public final class CacheDirectory {
                 .resolve("packs");
     }
 
+    /** 설치 임시 파일 디렉터리 */
+    public Path tmp() {
+
+        return root
+                .resolve("tmp");
+    }
+
+    /** 여러 서버 프로세스가 함께 쓰는 설치 잠금 파일 */
+    public Path installLock() {
+
+        return root
+                .resolve("install.lock");
+    }
+
+    /** packId별 갱신 상태 기록 파일 */
+    public Path updateState() {
+
+        return root
+                .resolve("update-state.json");
+    }
+
     // 환경 변수 값이 절대 경로일 때만 Path, 그 밖에는 null
     private static Path absolutePath(
             Map<String, String> environment,

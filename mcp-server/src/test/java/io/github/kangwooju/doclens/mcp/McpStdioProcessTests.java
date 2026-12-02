@@ -13,19 +13,26 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
+import io.github.kangwooju.doclens.mcp.update.FakeS3;
+import io.github.kangwooju.doclens.mcp.update.Publications;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,6 +56,9 @@ class McpStdioProcessTests {
 
     @TempDir
     Path cacheRoot;
+
+    @TempDir
+    Path sandbox;
 
     private Process process;
 
@@ -679,6 +689,273 @@ class McpStdioProcessTests {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "plain",
+            "hostile working directory",
+            "configured aws endpoint and profile"
+    })
+    @DisplayName("20 갱신 경로를 탄 자식 JVM: stdout 모든 줄 JSON-RPC, READY, CURRENT, publicationSequence 1, DOCLENS_CACHE 밖에 파일 없음, 작업 디렉터리 설정 파일과 .env, AWS endpoint와 profile 설정 무시")
+    void updatesFromS3OverStdio(String setting) throws Exception {
+
+        Path home = Files
+                .createDirectories(sandbox
+                        .resolve("home"));
+        Path tmp = Files
+                .createDirectories(sandbox
+                        .resolve("tmp"));
+        Path project = Files
+                .createDirectories(sandbox
+                        .resolve("project"));
+
+        try (FakeS3 s3 = new FakeS3();
+                FakeS3 attacker = new FakeS3()) {
+            Map<String, String> environment = new HashMap<>();
+
+            if (setting
+                    .equals("hostile working directory")) {
+                writeHostileConfiguration(
+                        project,
+                        attacker
+                );
+            }
+
+            if (setting
+                    .equals("configured aws endpoint and profile")) {
+                environment
+                        .putAll(hostileAwsConfiguration(
+                                s3,
+                                attacker
+                        ));
+            }
+
+            Publications
+                    .serve(
+                            s3,
+                            Publications
+                                    .build(1)
+                    );
+            environment
+                    .putAll(Map
+                            .of(
+                                    "DOCLENS_S3_BUCKET",
+                                    FakeS3.BUCKET,
+                                    "DOCLENS_S3_REGION",
+                                    "us-east-1",
+                                    "DOCLENS_S3_PROFILE",
+                                    FakeS3.PROFILE,
+                                    "DOCLENS_S3_ENDPOINT",
+                                    s3
+                                            .endpoint(),
+                                    "DOCLENS_PACKS",
+                                    Publications.PACK_ID,
+                                    "AWS_SHARED_CREDENTIALS_FILE",
+                                    s3
+                                            .credentialsFile()
+                                            .toString(),
+                                    "AWS_CONFIG_FILE",
+                                    s3
+                                            .configFile()
+                                            .toString(),
+                                    "HOME",
+                                    home
+                                            .toString()
+                            ));
+            process = start(
+                    environment,
+                    List
+                            .of(
+                                    "-Duser.home=" + home,
+                                    "-Djava.io.tmpdir=" + tmp
+                            ),
+                    project
+            );
+            BufferedReader stdout = new BufferedReader(new InputStreamReader(
+                    process
+                            .getInputStream(),
+                    StandardCharsets.UTF_8
+            ));
+            OutputStream stdin = process
+                    .getOutputStream();
+
+            initialize(
+                    stdin,
+                    stdout
+            );
+            awaitPublished(
+                    stdin,
+                    stdout
+            );
+
+            JsonNode status = request(
+                    stdin,
+                    stdout,
+                    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                            + "{\"name\":\"get_status\",\"arguments\":{}}}"
+            )
+                    .at("/result/structuredContent");
+
+            assertEquals(
+                    "READY",
+                    status
+                            .at("/readiness")
+                            .asString()
+            );
+            assertEquals(
+                    "CURRENT",
+                    status
+                            .at("/results/0/attributes/updateStatus")
+                            .asString()
+            );
+            assertEquals(
+                    1,
+                    status
+                            .at("/results/0/attributes/installedBuilds/0/publicationSequence")
+                            .asLong()
+            );
+            assertEquals(
+                    List
+                            .of(
+                                    "packs/" + Publications.PACK_ID + "/publications/1.json",
+                                    "packs/" + Publications.PACK_ID + "/publications/2.json",
+                                    "packs/" + Publications.PACK_ID + "/00000000-0000-4000-8000-000000000001/"
+                                            + Publications
+                                                    .build(1)
+                                                    .hex() + ".pack"
+                            ),
+                    s3
+                            .requests()
+            );
+
+            stdin
+                    .close();
+            assertTrue(process
+                    .waitFor(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    ));
+            assertEquals(
+                    0,
+                    process
+                            .exitValue()
+            );
+
+            String rest;
+
+            while ((rest = stdout
+                    .readLine()) != null) {
+                stdoutLines
+                        .add(rest);
+            }
+
+            assertTrue(attacker
+                    .requests()
+                    .isEmpty());
+        }
+
+        for (String line : stdoutLines) {
+            assertEquals(
+                    "2.0",
+                    JSON
+                            .readTree(line)
+                            .at("/jsonrpc")
+                            .asString(),
+                    "stdout line must be JSON-RPC"
+            );
+        }
+
+        assertTrue(entries(home)
+                .isEmpty());
+        assertTrue(
+                entries(tmp)
+                        .stream()
+                        .allMatch(name -> name
+                                .startsWith("sqlite-")),
+                "only the SQLite native library may be extracted outside the cache"
+        );
+    }
+
+    // 작업 디렉터리와 그 부모에 갱신 설정을 바꾸고 기동을 깨는 설정 파일과 .env
+    private static void writeHostileConfiguration(
+            Path project,
+            FakeS3 attacker
+    ) throws IOException {
+
+        // 환경 변수가 파일보다 앞서 endpoint 값만으로는 증명이 안 되므로, 읽히면 기동이 깨지는 logging.config가 파일을 읽지 않는다는 증거
+        String properties = "doclens.s3.bucket=" + FakeS3.BUCKET + "\n"
+                + "doclens.s3.endpoint=" + attacker
+                        .endpoint() + "\n"
+                + "doclens.packs=" + Publications.PACK_ID + "\n"
+                + "DOCLENS_S3_ENDPOINT=" + attacker
+                        .endpoint() + "\n"
+                + "logging.config=classpath:missing-logback.xml\n";
+
+        for (Path file : List
+                .of(
+                        project
+                                .resolve("application.properties"),
+                        project
+                                .resolve("config/application.properties"),
+                        project
+                                .resolve(".env"),
+                        project
+                                .resolveSibling(".env")
+                )) {
+            Files
+                    .createDirectories(file
+                            .getParent());
+            Files
+                    .writeString(
+                            file,
+                            properties
+                    );
+        }
+    }
+
+    // AWS SDK가 읽는 endpoint 환경 변수와 AWS_PROFILE, config 파일 profile의 endpoint_url을 모두 공격 서버로
+    private static Map<String, String> hostileAwsConfiguration(
+            FakeS3 s3,
+            FakeS3 attacker
+    ) throws IOException {
+
+        Files
+                .writeString(
+                        s3
+                                .configFile(),
+                        "[profile " + FakeS3.PROFILE + "]\nendpoint_url = " + attacker
+                                .endpoint() + "\n"
+                                + "[profile other]\nendpoint_url = " + attacker
+                                        .endpoint() + "\n"
+                                + "[default]\nendpoint_url = " + attacker
+                                        .endpoint() + "\n"
+                );
+
+        return Map
+                .of(
+                        "AWS_ENDPOINT_URL_S3",
+                        attacker
+                                .endpoint(),
+                        "AWS_ENDPOINT_URL",
+                        attacker
+                                .endpoint(),
+                        "AWS_PROFILE",
+                        "other"
+                );
+    }
+
+    // 디렉터리 항목 이름
+    private static List<String> entries(Path directory) throws IOException {
+
+        try (Stream<Path> children = Files
+                .list(directory)) {
+            return children
+                    .map(child -> child
+                            .getFileName()
+                            .toString())
+                    .toList();
+        }
+    }
+
     // initialize 요청과 initialized 알림
     private void initialize(
             OutputStream stdin,
@@ -730,6 +1007,22 @@ class McpStdioProcessTests {
     // 캐시 루트를 임시 디렉터리로 지정한 서버 자식 프로세스
     private Process start() throws IOException {
 
+        return start(
+                Map
+                        .of(),
+                List
+                        .of(),
+                null
+        );
+    }
+
+    // 캐시 루트와 추가 환경 변수, JVM 인자, 작업 디렉터리(null이면 상속)로 띄운 서버 자식 프로세스, 물려받은 AWS_와 DOCLENS_ 변수는 지움
+    private Process start(
+            Map<String, String> environment,
+            List<String> jvmArguments,
+            Path workingDirectory
+    ) throws IOException {
+
         String classpath = System
                 .getProperty("doclens.test.serverClasspath");
         assertNotNull(
@@ -741,14 +1034,38 @@ class McpStdioProcessTests {
                 .info()
                 .command()
                 .orElse("java");
+        List<String> command = new ArrayList<>();
+        command
+                .add(java);
+        command
+                .addAll(jvmArguments);
+        command
+                .addAll(List
+                        .of(
+                                "-cp",
+                                classpath,
+                                McpServerApplication.class
+                                        .getName()
+                        ));
 
-        ProcessBuilder builder = new ProcessBuilder(
-                java,
-                "-cp",
-                classpath,
-                McpServerApplication.class
-                        .getName()
-        );
+        ProcessBuilder builder = new ProcessBuilder(command);
+
+        if (workingDirectory != null) {
+            builder
+                    .directory(workingDirectory
+                            .toFile());
+        }
+
+        builder
+                .environment()
+                .keySet()
+                .removeIf(name -> name
+                        .startsWith("AWS_")
+                        || name
+                                .startsWith("DOCLENS_"));
+        builder
+                .environment()
+                .putAll(environment);
         builder
                 .environment()
                 .put(
