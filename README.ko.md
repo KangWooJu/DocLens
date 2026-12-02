@@ -207,7 +207,9 @@ shasum -a 256 -c SHA256SUMS
 
 ## Agent Skill 사용
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. `get_status`를 확인하고, `build.gradle(.kts)`, `pom.xml`, version catalog에서 Spring Boot 버전을 읽고, 그 정확한 버전이 설치됐는지 확인합니다(다른 버전으로 바꾸지 않음). `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전, `buildId`를 인용합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적습니다.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 `get_status`를 확인하고, Gradle이나 Maven 빌드 파일에서 Spring Boot 버전을 읽고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전, `buildId`를 인용하도록 지시합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적도록 지시합니다.
+
+`get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
 
 Skill을 포함한 릴리스(`v0.3.0` 이후, 아직 발행 전, `<tag>`는 릴리스 태그)에서 받거나, 이 저장소의 파일을 같은 경로에 복사합니다.
 
@@ -218,7 +220,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
 
-Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 줄에 Tool 호출 수와 추정 토큰 합을 적습니다.
+Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 줄에 호출 수와 추정 토큰 합을 적도록 지시합니다.
 
 ## AWS 배포
 

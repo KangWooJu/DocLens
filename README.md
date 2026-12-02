@@ -207,7 +207,9 @@ shasum -a 256 -c SHA256SUMS
 
 ## Use the Agent Skill
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It checks `get_status`, reads the Spring Boot version from your `build.gradle(.kts)`, `pom.xml` or version catalog, confirms that exact version is installed (it never switches versions), searches with `search_docs`, widens a hit with `get_document_section`, and cites URL, heading path, version and `buildId` for each claim. When the Pack does not confirm something, it says so.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build, confirm that exact version is installed without switching versions, search with `search_docs`, widen a hit with `get_document_section`, and cite URL, heading path, version and `buildId` for each claim. It also tells the agent to say plainly when the Pack does not confirm something.
+
+It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
 
 Install it from the release that includes it (`v0.3.0` and later, not published yet; `<tag>` is the release tag), or copy the file from this repository to the same path:
 
@@ -218,7 +220,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
 
-Run it in Claude Code as `/spring-research <question>`. Per question it stops at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. The last line of each answer gives the tool call count and the estimated tokens.
+Run it in Claude Code as `/spring-research <question>`. Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for a last line with the call counts and the estimated tokens.
 
 ## Deploy to AWS
 
