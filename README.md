@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.2.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.3.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official Spring docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the Spring project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> DocLens is in early development. `v0.2.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs and searches the resulting Pack with the local MCP server. The `spring-research` Agent Skill is in the repository and not released yet. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
+> DocLens is in early development. `v0.3.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs. The local MCP server installs the newest Pack from S3 at startup and searches it, and the `spring-research` Agent Skill guides Claude Code through it. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
 
 ## Why
 
@@ -90,8 +90,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | E | `collector`: fetch official docs (source: the Spring Boot GitHub repository) | Done |
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
-| | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done (not released yet, measured below) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done (not released yet, smoke run below) |
+| | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
 
 ## Repository layout
 
@@ -157,12 +157,12 @@ The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when 
 
 ## Use the MCP server
 
-Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.2.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`). The S3 update below is not in `v0.2.0` yet; build from source until the next release.
+Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.3.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/mcp-server-0.2.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.2.0/SHA256SUMS
-shasum -a 256 -c SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/mcp-server-0.3.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
 1. Update from S3 at startup. Store the read-only `doclens-mcp` access key (`packs/*` GetObject only) in a named profile; the key stays in `~/.aws/credentials`, not in the agent configuration. Then register the server, for example with Claude Code:
@@ -199,7 +199,7 @@ shasum -a 256 -c SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.2.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.3.0.jar
    ```
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
@@ -212,11 +212,11 @@ shasum -a 256 -c SHA256SUMS
 
 It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
 
-Install it from the release that includes it (`v0.3.0` and later, not published yet; `<tag>` is the release tag), or copy the file from this repository to the same path:
+Install it from the [`v0.3.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), or copy the file from this repository to the same path:
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/<tag>/spring-research-SKILL.md
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/<tag>/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
