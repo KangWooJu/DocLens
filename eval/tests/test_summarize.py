@@ -43,24 +43,56 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual([call["id"] for call in record["tool_failures"]], ["t4"])
         self.assertEqual(record["permission_denials"][0]["tool_name"], "WebFetch")
 
-    def test_clean_init_and_answer_file(self):
+    def rewrite_init(self, change):
+        events = [json.loads(line) for line in self.stream.read_text().splitlines()]
+        change(events[0])
+        self.stream.write_text("".join(json.dumps(event) + "\n" for event in events))
+
+    def test_builtin_plugins_and_bundled_skills_are_clean(self):
         record = summarize(self.stream, CASES["2"])
 
         self.assertEqual(record["init"]["contamination"], [])
+        self.assertEqual(record["init"]["baseline"], "init-2.1.335.json")
         self.assertTrue(Path(record["answer_path"]).read_text().startswith("Set `server.port`."))
 
+    def test_missing_webfetch_tool_is_recorded_but_not_contamination(self):
+        self.rewrite_init(lambda init: init["tools"].remove("WebFetch"))
+
+        init = summarize(self.stream, CASES["2"])["init"]
+
+        self.assertEqual(init["missing_tools"], ["WebFetch"])
+        self.assertEqual(init["contamination"], [])
+
     def test_unexpected_init_items_are_flagged(self):
-        events = [json.loads(line) for line in self.stream.read_text().splitlines()]
-        events[0]["tools"].append("Bash")
-        events[0]["plugins"] = [{"name": "caveman", "path": "/x"}]
-        events[0]["slash_commands"].append("caveman:caveman")
-        self.stream.write_text("".join(json.dumps(event) + "\n" for event in events))
+        def contaminate(init):
+            init["tools"].append("Bash")
+            init["plugins"].append({"name": "caveman", "path": "/x", "source": "caveman@caveman"})
+            init["skills"].append("spring-research")
+            init["slash_commands"].append("caveman:caveman")
+            init["mcp_servers"] = [{"name": "doclens", "status": "connected"}]
+
+        self.rewrite_init(contaminate)
 
         flags = summarize(self.stream, CASES["2"])["init"]["contamination"]
 
-        self.assertIn("unexpected tool Bash", flags)
-        self.assertTrue(any(flag.startswith("unexpected plugin ") for flag in flags))
-        self.assertIn("unexpected plugin command caveman:caveman", flags)
+        self.assertEqual(
+            sorted(flags),
+            [
+                "unexpected MCP server doclens",
+                "unexpected plugin caveman@caveman",
+                "unexpected skill spring-research",
+                "unexpected slash command caveman:caveman",
+                "unexpected tool Bash",
+            ],
+        )
+
+    def test_unknown_version_has_no_baseline(self):
+        self.rewrite_init(lambda init: init.update(claude_code_version="0.0.0"))
+
+        record = summarize(self.stream, CASES["2"])
+
+        self.assertIsNone(record["init"]["baseline"])
+        self.assertIn("init.baseline", record["null_reasons"])
 
     def test_missing_values_are_null_with_a_reason(self):
         lines = self.stream.read_text().splitlines()
