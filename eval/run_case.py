@@ -32,6 +32,24 @@ DEFAULT_CONFIG_DIR = Path("~/doclens-ops/eval/claude-config")
 # Project file the skills read the Spring Boot version from
 BUILD_FILE = 'plugins {{\n    id("org.springframework.boot") version "{version}"\n}}\n'
 
+# Starters the question says the project already has, managed by the Spring Boot BOM
+DEPENDENCIES_BUILD_FILE = """plugins {{
+    java
+    id("org.springframework.boot") version "{version}"
+}}
+
+dependencies {{
+    implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
+{dependencies}}}
+"""
+
+
+def build_file(version, dependencies):
+    if not dependencies:
+        return BUILD_FILE.format(version=version)
+    lines = "".join(f'    implementation("org.springframework.boot:{name}")\n' for name in dependencies)
+    return DEPENDENCIES_BUILD_FILE.format(version=version, dependencies=lines)
+
 # Read, Glob and Grep only for the version lookup in the run's project; reads outside it are not allowed
 CASES = {
     "1": {
@@ -117,7 +135,7 @@ def prepare(case, args, run_dir):
     }
     # No build file for questions that leave the version out on purpose
     if args.boot_version != "none":
-        files[project / "build.gradle.kts"] = BUILD_FILE.format(version=args.boot_version)
+        files[project / "build.gradle.kts"] = build_file(args.boot_version, args.dependency)
     if case == "2":
         files[project / ".claude" / "hooks" / HOOK.name] = HOOK.read_text()
     if case == "3":
@@ -199,6 +217,12 @@ def parse_args(argv=None):
     parser.add_argument("--timeout", type=int, default=600, help="wall time limit in seconds")
     parser.add_argument("--max-budget-usd", help="optional --max-budget-usd for claude (estimate based)")
     parser.add_argument(
+        "--dependency",
+        action="append",
+        default=[],
+        help="starter artifact id the project already has, repeatable",
+    )
+    parser.add_argument(
         "--boot-version",
         default="4.1.2",
         help="version in the run's build.gradle.kts, none for no build file",
@@ -211,6 +235,8 @@ def parse_args(argv=None):
     parser.add_argument("--claude", default="claude")
     parser.add_argument("--dry-run", action="store_true", help="print the command and files, call nothing")
     args = parser.parse_args(argv)
+    if args.dependency and args.boot_version == "none":
+        parser.error("--dependency needs a build file; drop --boot-version none")
     if args.case == "3":
         if not args.jar:
             parser.error("Case 3 needs --jar or DOCLENS_MCP_JAR")
@@ -259,6 +285,7 @@ def main(argv=None):
         "skill": spec["skill"],
         "skill_sha256": sha256(spec["skill_dir"] / "SKILL.md"),
         "boot_version": args.boot_version,
+        "dependencies": args.dependency,
         "caps": {"WebSearch": args.max_searches, "WebFetch": args.max_fetches} if args.case == "2" else None,
         "hook_sha256": sha256(HOOK) if args.case == "2" else None,
         "mcp": mcp_config(args) if args.case == "3" else None,
