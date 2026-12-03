@@ -73,4 +73,20 @@ public record SectionResult(
                 chunks
         );
     }
+
+    /** 인용과 청크의 출처 상세를 뺀 결과 */
+    public CompactSectionResult withoutProvenance() {
+
+        return new CompactSectionResult(
+                kind,
+                id,
+                citation
+                        .withoutProvenance(),
+                attributes,
+                chunks
+                        .stream()
+                        .map(SectionChunk::withoutProvenance)
+                        .toList()
+        );
+    }
 }

@@ -13,4 +13,16 @@ public record ChunkAttributes(
         boolean exactIdentifierMatch,
         String retrievalMode
 ) {
+
+    /** 점수, 검색 방식, chunkId를 뺀 속성 */
+    public CompactChunkAttributes withoutProvenance() {
+
+        return new CompactChunkAttributes(
+                documentId,
+                sectionId,
+                parentSectionId,
+                rank,
+                exactIdentifierMatch
+        );
+    }
 }

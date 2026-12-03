@@ -44,6 +44,7 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
             .of(
                     ToolArguments.MAX_CONTEXT_TOKENS,
                     ToolArguments.INCLUDE_SOURCE_POINTER,
+                    ToolArguments.INCLUDE_PROVENANCE,
                     PROJECT,
                     EXACT_VERSION,
                     BUILD_ID,
@@ -83,6 +84,8 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                 .maxContextTokens(safeArguments);
         boolean includeSourcePointer = ToolArguments
                 .includeSourcePointer(safeArguments);
+        boolean includeProvenance = ToolArguments
+                .includeProvenance(safeArguments);
         SectionPage page = searchFacade
                 .section(request(safeArguments));
         List<SectionResult> sections = includeSourcePointer
@@ -93,6 +96,12 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                         .stream()
                         .map(SectionResult::withoutSourcePointer)
                         .toList();
+        List<?> shown = includeProvenance
+                ? sections
+                : sections
+                        .stream()
+                        .map(SectionResult::withoutProvenance)
+                        .toList();
 
         return toolResponses
                 .continuable(
@@ -100,7 +109,7 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                                 .readiness(),
                         page
                                 .resolved(),
-                        sections,
+                        shown,
                         budget,
                         kept -> kept < sections
                                 .size()
@@ -166,7 +175,10 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                                 + "For a leaf search result, pass its parentSectionId to read the surrounding section. "
                                 + "When the budget is too small, whole sections are dropped from the end "
                                 + "and nextFromOrdinal tells where to continue with fromOrdinal. "
-                                + "citation.sourcePointer is empty unless includeSourcePointer is true.",
+                                + "citation.sourcePointer is empty unless includeSourcePointer is true. "
+                                + "Unless includeProvenance is true, results omit citation sourceUrl, originalUrl, finalUrl, "
+                                + "packId, buildId, checksum and blockIds and each chunk's chunkId; "
+                                + "resolved carries the Pack's buildId.",
                         Map
                                 .of(
                                         ToolArguments.MAX_CONTEXT_TOKENS,
@@ -175,6 +187,9 @@ public class GetDocumentSectionTool implements McpToolEndpoint {
                                         ToolArguments.INCLUDE_SOURCE_POINTER,
                                         ToolDefinitions
                                                 .sourcePointerProperty(),
+                                        ToolArguments.INCLUDE_PROVENANCE,
+                                        ToolDefinitions
+                                                .provenanceProperty(),
                                         PROJECT,
                                         ToolDefinitions
                                                 .textProperty(MAX_PROJECT_LENGTH),

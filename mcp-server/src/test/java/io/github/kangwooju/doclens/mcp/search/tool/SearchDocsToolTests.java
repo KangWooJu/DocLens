@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +28,7 @@ import io.github.kangwooju.doclens.mcp.search.dto.SourcePointer;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("search_docs Tool")
@@ -43,6 +45,10 @@ class SearchDocsToolTests {
             null,
             null
     );
+
+    private static final JsonMapper JSON = JsonMapper
+            .builder()
+            .build();
 
     private final ToolResponses toolResponses = new ToolResponses(new JacksonMcpJsonMapper(JsonMapper
             .builder()
@@ -211,6 +217,171 @@ class SearchDocsToolTests {
         }
     }
 
+    @Test
+    @DisplayName("includeProvenance 없으면 출처 상세 필드가 빠진 인용과 속성 JSON")
+    void omitsProvenanceByDefault() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            JsonNode result = json(success(call(
+                    tool(search),
+                    provenanceArguments(null)
+            )))
+                    .at("/results/0");
+
+            assertEquals(
+                    Set
+                            .of(
+                                    "kind",
+                                    "id",
+                                    "text",
+                                    "citation",
+                                    "attributes"
+                            ),
+                    names(result)
+            );
+            assertEquals(
+                    Set
+                            .of(
+                                    "url",
+                                    "headingPath",
+                                    "anchor",
+                                    "exactVersion",
+                                    "applicability",
+                                    "sourcePointer"
+                            ),
+                    names(result
+                            .get("citation"))
+            );
+            assertEquals(
+                    Set
+                            .of(
+                                    "documentId",
+                                    "sectionId",
+                                    "parentSectionId",
+                                    "rank",
+                                    "exactIdentifierMatch"
+                            ),
+                    names(result
+                            .get("attributes"))
+            );
+            assertEquals(
+                    "https://docs.example/mapped.html#top",
+                    result
+                            .at("/citation/url")
+                            .asString()
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("includeProvenance true면 Facade 검색 결과 그대로인 인용과 속성")
+    void keepsProvenanceWhenAsked() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            List<ChunkResult> results = results(success(call(
+                    tool(search),
+                    provenanceArguments(true)
+            )));
+
+            assertEquals(
+                    search
+                            .searchFacade()
+                            .search(new SearchRequest(
+                                    QUERY,
+                                    TestPacks.PROJECT,
+                                    TestPacks.VERSION,
+                                    null,
+                                    5,
+                                    List
+                                            .of()
+                            ))
+                            .results()
+                            .stream()
+                            .map(ChunkResult::withoutSourcePointer)
+                            .toList(),
+                    results
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("출처 상세를 뺀 응답의 더 작은 wireBytes")
+    void measuresCompactJson() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            SearchDocsTool tool = tool(search);
+            long without = success(call(
+                    tool,
+                    provenanceArguments(false)
+            ))
+                    .budget()
+                    .wireBytes();
+            long with = success(call(
+                    tool,
+                    provenanceArguments(true)
+            ))
+                    .budget()
+                    .wireBytes();
+
+            assertTrue(without < with);
+        }
+    }
+
+    @Test
+    @DisplayName("boolean 아닌 includeProvenance의 INVALID_INPUT")
+    void rejectsNonBooleanProvenance() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            SearchDocsTool tool = tool(search);
+
+            for (Object flag : new Object[] {"true", 1, "false"}) {
+                CallToolResult result = call(
+                        tool,
+                        provenanceArguments(flag)
+                );
+
+                assertTrue(result
+                        .isError());
+                assertEquals(
+                        ToolErrorCode.INVALID_INPUT,
+                        ((ToolError) result
+                                .structuredContent())
+                                .code()
+                );
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("기본 false인 boolean includeProvenance 입력 schema")
+    void declaresProvenanceFlag() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            Map<?, ?> properties = (Map<?, ?>) tool(search)
+                    .specification()
+                    .tool()
+                    .inputSchema()
+                    .get("properties");
+
+            assertEquals(
+                    Map
+                            .of(
+                                    "type",
+                                    "boolean",
+                                    "default",
+                                    false
+                            ),
+                    properties
+                            .get("includeProvenance")
+            );
+        }
+    }
+
     // 시험 검색 계층 위의 Tool
     private SearchDocsTool tool(SearchFixtures search) {
 
@@ -239,8 +410,30 @@ class SearchDocsToolTests {
                 );
     }
 
-    // 기본 프로젝트와 버전의 질의 인자, flag가 null이면 includeSourcePointer 없음
+    // 출처 상세를 켠 질의 인자, flag가 null이면 includeSourcePointer 없음
     private static Map<String, Object> arguments(Object flag) {
+
+        Map<String, Object> arguments = provenanceArguments(null);
+
+        if (flag != null) {
+            arguments
+                    .put(
+                            "includeSourcePointer",
+                            flag
+                    );
+        }
+
+        arguments
+                .put(
+                        "includeProvenance",
+                        true
+                );
+
+        return arguments;
+    }
+
+    // 기본 프로젝트와 버전의 질의 인자, flag가 null이면 includeProvenance 없음
+    private static Map<String, Object> provenanceArguments(Object flag) {
 
         Map<String, Object> arguments = new HashMap<>();
         arguments
@@ -262,7 +455,7 @@ class SearchDocsToolTests {
         if (flag != null) {
             arguments
                     .put(
-                            "includeSourcePointer",
+                            "includeProvenance",
                             flag
                     );
         }
@@ -288,5 +481,20 @@ class SearchDocsToolTests {
                 .stream()
                 .map(ChunkResult.class::cast)
                 .toList();
+    }
+
+    // 성공 응답을 직렬화한 JSON
+    private static JsonNode json(ToolSuccess success) {
+
+        return JSON
+                .valueToTree(success);
+    }
+
+    // JSON 객체의 필드 이름 집합
+    private static Set<String> names(JsonNode node) {
+
+        return Set
+                .copyOf(node
+                        .propertyNames());
     }
 }
