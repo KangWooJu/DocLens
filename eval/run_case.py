@@ -1,0 +1,282 @@
+"""Prepare one isolated evaluation run, call claude -p and write the run record.
+
+Case 1: /web-research, WebSearch and WebFetch only
+Case 2: Case 1 plus the PreToolUse call cap hook
+Case 3: /spring-research with the DocLens MCP server
+
+See eval/README.md for the one-time config dir setup.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shlex
+import signal
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from summarize import summarize
+
+REPO = Path(__file__).resolve().parents[1]
+HOOK = REPO / "eval" / "hooks" / "cap_web_calls.py"
+DEFAULT_RUNS_ROOT = Path("/private/tmp/doclens-eval/runs")
+
+# Project file the skills read the Spring Boot version from
+BUILD_FILE = 'plugins {{\n    id("org.springframework.boot") version "{version}"\n}}\n'
+
+# Read, Glob and Grep only for the version lookup in the run's project; reads outside it are not allowed
+CASES = {
+    "1": {
+        "method": "web-research",
+        "skill": "web-research",
+        "skill_dir": REPO / "eval" / "skills" / "web-research",
+        "tools": ["WebSearch", "WebFetch", "Skill", "Read", "Glob", "Grep"],
+        "allowed": ["WebSearch", "WebFetch", "Skill"],
+        "mcp_servers": [],
+    },
+    "2": {
+        "method": "web-research-capped",
+        "skill": "web-research",
+        "skill_dir": REPO / "eval" / "skills" / "web-research",
+        "tools": ["WebSearch", "WebFetch", "Skill", "Read", "Glob", "Grep"],
+        "allowed": ["WebSearch", "WebFetch", "Skill"],
+        "mcp_servers": [],
+    },
+    "3": {
+        "method": "doclens-mcp",
+        "skill": "spring-research",
+        "skill_dir": REPO / "skills" / "spring-research",
+        "tools": ["Skill", "Read", "Glob", "Grep"],
+        "allowed": ["Skill", "mcp__doclens"],
+        "mcp_servers": ["doclens"],
+    },
+}
+
+# Server settings passed through to the MCP server; names and paths only, the key stays in ~/.aws
+MCP_ENV = ["DOCLENS_S3_BUCKET", "DOCLENS_S3_REGION", "DOCLENS_S3_PROFILE", "DOCLENS_PACKS", "DOCLENS_CACHE"]
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def check_run_dir(run_dir):
+    run_dir = run_dir.resolve()
+    if run_dir.is_relative_to(Path.home().resolve()):
+        sys.exit(f"run dir {run_dir} is under the home directory; its AGENTS.md or CLAUDE.md would load")
+    for parent in run_dir.parents:
+        for name in ("CLAUDE.md", "AGENTS.md", "CLAUDE.local.md"):
+            if (parent / name).exists():
+                sys.exit(f"{parent / name} would load as project instructions; choose another runs root")
+    if run_dir.exists():
+        sys.exit(f"run dir {run_dir} already exists; every run needs a fresh one")
+    return run_dir
+
+
+def settings(case, args, out):
+    # Home holds the private questions, rubrics and credentials
+    config = {"permissions": {"deny": ["Read(~/**)"]}}
+    if case == "2":
+        hook = out.parent / "project" / ".claude" / "hooks" / HOOK.name
+        command = " ".join(
+            [
+                f"DOCLENS_EVAL_CAP_DIR={shlex.quote(str(out / 'hook-state'))}",
+                f"DOCLENS_EVAL_MAX_SEARCHES={args.max_searches}",
+                f"DOCLENS_EVAL_MAX_FETCHES={args.max_fetches}",
+                "python3",
+                shlex.quote(str(hook)),
+            ]
+        )
+        config["hooks"] = {
+            "PreToolUse": [{"matcher": "WebSearch|WebFetch", "hooks": [{"type": "command", "command": command}]}]
+        }
+    return config
+
+
+def mcp_config(args):
+    env = {name: getattr(args, name.lower()) for name in MCP_ENV if getattr(args, name.lower())}
+    return {"mcpServers": {"doclens": {"type": "stdio", "command": "java", "args": ["-jar", args.jar], "env": env}}}
+
+
+def prepare(case, args, run_dir):
+    """Files of the run as {path: text}, written only for a real run"""
+    project = run_dir / "project"
+    out = run_dir / "out"
+    spec = CASES[case]
+    files = {
+        project / "build.gradle.kts": BUILD_FILE.format(version=args.boot_version),
+        project / ".claude" / "skills" / spec["skill"] / "SKILL.md": (spec["skill_dir"] / "SKILL.md").read_text(),
+        project / ".claude" / "settings.json": json.dumps(settings(case, args, out), indent=2) + "\n",
+    }
+    if case == "2":
+        files[project / ".claude" / "hooks" / HOOK.name] = HOOK.read_text()
+    if case == "3":
+        files[out / "mcp.json"] = json.dumps(mcp_config(args), indent=2) + "\n"
+    return files
+
+
+def command(case, args, run_dir):
+    spec = CASES[case]
+    cmd = [
+        args.claude,
+        "-p",
+        f"/{spec['skill']} {args.question}",
+        "--model",
+        args.model,
+        "--setting-sources",
+        "project",
+        "--strict-mcp-config",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "dontAsk",
+        "--no-session-persistence",
+        "--tools",
+        ",".join(spec["tools"]),
+        "--allowedTools",
+        ",".join(spec["allowed"]),
+    ]
+    if case == "3":
+        cmd += ["--mcp-config", str(run_dir / "out" / "mcp.json")]
+    if args.max_budget_usd:
+        cmd += ["--max-budget-usd", args.max_budget_usd]
+    return cmd
+
+
+def child_env():
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    if not config_dir:
+        sys.exit("CLAUDE_CONFIG_DIR is not set; set up the isolated config dir first (eval/README.md)")
+    if Path(config_dir).expanduser().resolve() == (Path.home() / ".claude").resolve():
+        sys.exit("CLAUDE_CONFIG_DIR points at ~/.claude; the run would load the user's global setup")
+    if not Path(config_dir).is_dir():
+        sys.exit(f"CLAUDE_CONFIG_DIR {config_dir} does not exist")
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("ANTHROPIC_API_KEY is set and would take precedence over the subscription login; unset it")
+    return {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+
+
+def run(cmd, cwd, env, out, timeout):
+    """Wall time, timeout flag and exit code; the whole process group is killed on timeout"""
+    started = time.monotonic()
+    with open(out / "stream.jsonl", "w") as stdout, open(out / "stderr.txt", "w") as stderr:
+        process = subprocess.Popen(
+            cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, start_new_session=True
+        )
+        try:
+            code = process.wait(timeout)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                code = process.wait(10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                code = process.wait()
+            timed_out = True
+    return round((time.monotonic() - started) * 1000), timed_out, code
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--case", choices=CASES, required=True)
+    parser.add_argument("--question", required=True)
+    parser.add_argument("--question-id")
+    parser.add_argument("--repetition", type=int, default=1)
+    parser.add_argument("--retry-of")
+    parser.add_argument("--run-id")
+    parser.add_argument("--runs-root", type=Path, default=DEFAULT_RUNS_ROOT)
+    parser.add_argument("--model", default="claude-sonnet-5-5")
+    parser.add_argument("--timeout", type=int, default=600, help="wall time limit in seconds")
+    parser.add_argument("--max-budget-usd", help="optional --max-budget-usd for claude (estimate based)")
+    parser.add_argument("--boot-version", default="4.1.2", help="version in the run's build.gradle.kts")
+    parser.add_argument("--max-searches", type=int, default=3, help="Case 2 WebSearch cap")
+    parser.add_argument("--max-fetches", type=int, default=3, help="Case 2 WebFetch cap")
+    parser.add_argument("--jar", default=os.environ.get("DOCLENS_MCP_JAR"), help="Case 3 MCP server jar")
+    for name in MCP_ENV:
+        parser.add_argument(f"--{name.lower().replace('_', '-')}", default=os.environ.get(name))
+    parser.add_argument("--claude", default="claude")
+    parser.add_argument("--dry-run", action="store_true", help="print the command and files, call nothing")
+    args = parser.parse_args(argv)
+    if args.case == "3":
+        if not args.jar:
+            parser.error("Case 3 needs --jar or DOCLENS_MCP_JAR")
+        args.jar = str(Path(args.jar).expanduser().resolve())
+        if not args.dry_run and not Path(args.jar).is_file():
+            parser.error(f"jar {args.jar} not found")
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    run_id = args.run_id or f"case{args.case}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(2)}"
+    run_dir = check_run_dir(args.runs_root / run_id)
+    files = prepare(args.case, args, run_dir)
+    cmd = command(args.case, args, run_dir)
+
+    if args.dry_run:
+        for path, text in files.items():
+            print(f"== {path}\n{text}")
+        print(f"== cwd {run_dir / 'project'}")
+        print(shlex.join(cmd))
+        return
+
+    env = child_env()
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    out = run_dir / "out"
+    version = subprocess.run([args.claude, "--version"], env=env, capture_output=True, text=True, timeout=60)
+    started_at = datetime.now(UTC).isoformat()
+    wall_ms, timed_out, code = run(cmd, run_dir / "project", env, out, args.timeout)
+
+    spec = CASES[args.case]
+    summary = summarize(out / "stream.jsonl", spec)
+    if timed_out:
+        summary["status"] = "timeout"
+    elif summary["status"] == "instrumentation_error":
+        summary["status_detail"] = f"claude exit code {code}"
+    configuration = {
+        "model": args.model,
+        "claude_version": version.stdout.strip() or None,
+        "command": cmd,
+        "cwd": str(run_dir / "project"),
+        "skill": spec["skill"],
+        "skill_sha256": sha256(spec["skill_dir"] / "SKILL.md"),
+        "boot_version": args.boot_version,
+        "caps": {"WebSearch": args.max_searches, "WebFetch": args.max_fetches} if args.case == "2" else None,
+        "hook_sha256": sha256(HOOK) if args.case == "2" else None,
+        "mcp": mcp_config(args) if args.case == "3" else None,
+        "jar_sha256": sha256(args.jar) if args.case == "3" else None,
+        "timeout_s": args.timeout,
+    }
+    record = {
+        "run_id": run_id,
+        "question_id": args.question_id,
+        "case": args.case,
+        "method": spec["method"],
+        "repetition": args.repetition,
+        "retry_of": args.retry_of,
+        "synthetic": False,
+        "question": args.question,
+        "configuration": configuration,
+        "started_at": started_at,
+        "wall_ms": wall_ms,
+        "timed_out": timed_out,
+        "exit_code": code,
+        "paths": {"run_dir": str(run_dir), "stream": str(out / "stream.jsonl"), "stderr": str(out / "stderr.txt")},
+        **summary,
+    }
+    (out / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps({key: record[key] for key in ("run_id", "status", "wall_ms", "total_cost_usd_estimate")}))
+    print(out / "record.json")
+
+
+if __name__ == "__main__":
+    main()
