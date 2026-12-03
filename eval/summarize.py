@@ -21,6 +21,8 @@ MODEL_USAGE_FIELDS = {
     "costUSD": "cost_usd_estimate",
 }
 
+BASELINES = Path(__file__).resolve().parent / "baselines"
+
 MAIN_USAGE_FIELDS = [
     "input_tokens",
     "output_tokens",
@@ -112,49 +114,74 @@ def main_loop_usage(result, nulls):
         if record[key] is None:
             nulls[f"main_loop_usage.{key}"] = f"usage.{key} missing"
     server = usage.get("server_tool_use") or {}
-    record["web_search_requests"] = server.get("web_search_requests")
-    if record["web_search_requests"] is None:
-        nulls["main_loop_usage.web_search_requests"] = "usage.server_tool_use.web_search_requests missing"
+    for key in ["web_search_requests", "web_fetch_requests"]:
+        record[key] = server.get(key)
+        if record[key] is None:
+            nulls[f"main_loop_usage.{key}"] = f"usage.server_tool_use.{key} missing"
     return record
 
 
-def init_check(init, expected):
+def load_baseline(version):
+    """Clean init of a trivial run with this Claude Code version, or None"""
+    path = BASELINES / f"init-{version}.json"
+    return json.loads(path.read_text()) if version and path.is_file() else None
+
+
+def plugin_source(plugin):
+    return plugin if isinstance(plugin, str) else plugin.get("source") or plugin.get("name") or json.dumps(plugin)
+
+
+def unexpected(kind, names, allowed):
+    return [f"unexpected {kind} {name}" for name in names if name not in allowed]
+
+
+def init_check(init, expected, nulls):
     if init is None:
         return {"seen": False, "contamination": ["no system/init event"]}
     tools = init.get("tools") or []
     servers = {server.get("name"): server.get("status") for server in init.get("mcp_servers") or []}
-    plugins = init.get("plugins") or []
-    skills = init.get("skills")
+    plugins = [plugin_source(plugin) for plugin in init.get("plugins") or []]
+    skills = init.get("skills") or []
     commands = init.get("slash_commands") or []
+    agents = init.get("agents") or []
+    version = init.get("claude_code_version")
+    baseline = load_baseline(version)
     check = {
         "seen": True,
+        "claude_code_version": version,
         "model": init.get("model"),
         "permission_mode": init.get("permissionMode"),
         "tools": tools,
+        "missing_tools": [],
         "mcp_servers": servers,
         "plugins": plugins,
         "skills": skills,
         "slash_commands": commands,
-        "agents": init.get("agents"),
+        "agents": agents,
+        "baseline": f"init-{version}.json" if baseline else None,
         "contamination": [],
     }
     if expected is None:
         return check
     flags = check["contamination"]
-    allowed = set(expected["tools"])
     prefixes = tuple(f"mcp__{name}__" for name in expected["mcp_servers"])
-    flags += [f"unexpected tool {tool}" for tool in tools if tool not in allowed and not tool.startswith(prefixes)]
-    flags += [f"missing tool {tool}" for tool in sorted(allowed - set(tools))]
-    flags += [f"unexpected MCP server {name}" for name in servers if name not in expected["mcp_servers"]]
+    flags += [
+        f"unexpected tool {tool}" for tool in tools if tool not in expected["tools"] and not tool.startswith(prefixes)
+    ]
+    # Not contamination: WebFetch can be served by the web-fetch subagent instead
+    check["missing_tools"] = [tool for tool in expected["tools"] if tool not in tools]
+    flags += unexpected("MCP server", servers, expected["mcp_servers"])
     flags += [f"missing MCP server {name}" for name in expected["mcp_servers"] if name not in servers]
     flags += [f"MCP server {name} is {status}" for name, status in servers.items() if status != "connected"]
-    flags += [f"unexpected plugin {plugin}" for plugin in plugins]
-    if skills is not None:
-        flags += [f"unexpected skill {skill}" for skill in skills if skill != expected["skill"]]
-    # Plugin skills and commands carry a plugin: prefix
-    flags += [f"unexpected plugin command {command}" for command in commands if ":" in command]
-    if expected["skill"] not in (skills or []) + commands:
+    flags += [f"unexpected plugin {source}" for source in plugins if not source.endswith("@builtin")]
+    if expected["skill"] not in skills + commands:
         flags.append(f"missing skill {expected['skill']}")
+    if baseline is None:
+        nulls["init.baseline"] = f"no eval/baselines/init-{version}.json; skills, commands and agents not checked"
+        return check
+    flags += unexpected("skill", skills, set(baseline["skills"]) | {expected["skill"]})
+    flags += unexpected("slash command", commands, set(baseline["slash_commands"]) | {expected["skill"]})
+    flags += unexpected("agent", agents, set(baseline["agents"]))
     return check
 
 
@@ -189,7 +216,7 @@ def summarize(stream_path, expected=None):
             "fetch_errors": names.get("WebFetch", {}).get("errors", 0),
         },
         "permission_denials": result.get("permission_denials"),
-        "init": init_check(init, expected),
+        "init": init_check(init, expected, nulls),
         "answer_path": None,
         "null_reasons": nulls,
     }
