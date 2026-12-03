@@ -26,6 +26,9 @@ REPO = Path(__file__).resolve().parents[1]
 HOOK = REPO / "eval" / "hooks" / "cap_web_calls.py"
 DEFAULT_RUNS_ROOT = Path("/private/tmp/doclens-eval/runs")
 
+# Isolated Claude Code config dir with its own login, CLAUDE_CONFIG_DIR overrides it
+DEFAULT_CONFIG_DIR = Path("~/doclens-ops/eval/claude-config")
+
 # Project file the skills read the Spring Boot version from
 BUILD_FILE = 'plugins {{\n    id("org.springframework.boot") version "{version}"\n}}\n'
 
@@ -150,16 +153,14 @@ def command(case, args, run_dir):
 
 
 def child_env():
-    config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
-    if not config_dir:
-        sys.exit("CLAUDE_CONFIG_DIR is not set; set up the isolated config dir first (eval/README.md)")
-    if Path(config_dir).expanduser().resolve() == (Path.home() / ".claude").resolve():
+    config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or DEFAULT_CONFIG_DIR).expanduser()
+    if config_dir.resolve() == (Path.home() / ".claude").resolve():
         sys.exit("CLAUDE_CONFIG_DIR points at ~/.claude; the run would load the user's global setup")
-    if not Path(config_dir).is_dir():
-        sys.exit(f"CLAUDE_CONFIG_DIR {config_dir} does not exist")
+    if not config_dir.is_dir():
+        sys.exit(f"config dir {config_dir} does not exist; set up the isolated config dir first (eval/README.md)")
     if os.environ.get("ANTHROPIC_API_KEY"):
         sys.exit("ANTHROPIC_API_KEY is set and would take precedence over the subscription login; unset it")
-    return {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    return {**os.environ, "CLAUDE_CONFIG_DIR": str(config_dir), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
 def run(cmd, cwd, env, out, timeout):
@@ -224,6 +225,7 @@ def main(argv=None):
         for path, text in files.items():
             print(f"== {path}\n{text}")
         print(f"== cwd {run_dir / 'project'}")
+        print(f"== CLAUDE_CONFIG_DIR {os.environ.get('CLAUDE_CONFIG_DIR') or DEFAULT_CONFIG_DIR}")
         print(shlex.join(cmd))
         return
 
@@ -255,6 +257,7 @@ def main(argv=None):
         "mcp": mcp_config(args) if args.case == "3" else None,
         "jar_sha256": sha256(args.jar) if args.case == "3" else None,
         "timeout_s": args.timeout,
+        "config_dir": env["CLAUDE_CONFIG_DIR"],
     }
     record = {
         "run_id": run_id,
