@@ -1,0 +1,311 @@
+"""Grade the answers of a batch with a blind LLM judge: claude -p without tools, one fresh session per grading.
+
+Usage: python3 eval/judge.py <runs-root> --questions <questions.jsonl> --rubrics <rubrics.jsonl>
+           --policy <grading-policy.json> [--passes 2] [--seed S] [--runs T01-c3-r1,...]
+
+Each answer is normalized first (out/answer.normalized.md, the original answer.md stays), so the judge cannot
+tell the case from tool traces. Each pass writes out/judge-<pass>.json; an existing file is kept, except a
+judge_error, which a new call grades again.
+"""
+
+import argparse
+import hashlib
+import json
+import random
+import re
+import secrets
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from run_case import check_run_dir, child_env
+
+DEFAULT_MODEL = "claude-opus-5-5"
+
+SYSTEM_PROMPT = (
+    "You grade answers to Spring Boot questions against a rubric and a grading policy. "
+    "You have no tools. Reply with one JSON object only."
+)
+
+# Arm traces, in order; each match is replaced and recorded
+NORMALIZATION = [
+    # Final summary line of the skills
+    ("summary_line", re.compile(r"^[ \t]*(?:Web|DocLens):.*$\n?", re.MULTILINE), ""),
+    ("build_id", re.compile(r"`?buildId`?\s*[:=]?\s*`?[0-9a-fA-F-]{36}`?"), "[id]"),
+    # Bare build ids, for example "build `6cb5eb27-...`"
+    ("build_id", re.compile(r"`?\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`?"), "[id]"),
+    ("publication_sequence", re.compile(r"`?publicationSequence`?\s*[:=]?\s*`?\d+`?"), "[id]"),
+    ("checksum", re.compile(r"sha256:[0-9a-f]{16,}"), "[id]"),
+    ("tool_name", re.compile(r"`?mcp__doclens__\w+`?"), "[source]"),
+    (
+        "tool_name",
+        re.compile(r"`?(?<![A-Za-z_])(?:WebSearch|WebFetch|search_docs|get_document_section|get_status|list_versions)"
+                   r"(?![A-Za-z_])`?"),
+        "[source]",
+    ),
+    # Lookarounds instead of \b: Hangul right after a word is also \w
+    ("product_name", re.compile(r"(?<![A-Za-z])(?:DocLens|MCP|Packs?)(?![A-Za-z])"), "[source]"),
+]
+
+# Rubric fields the judge gets
+RUBRIC_FIELDS = [
+    "question_id",
+    "expected_answerability",
+    "in_pack_scope",
+    "version_omitted_by_design",
+    "version_conflict_by_design",
+    "facts",
+    "mandatory",
+    "conditional",
+    "optional",
+    "critical_errors",
+    "version_mixing_errors",
+    "notes",
+]
+
+# Question fields the judge gets; the agent got user_input and the build file from the other two
+QUESTION_FIELDS = ["question_id", "user_input", "project_version", "project_dependencies", "supplied_context"]
+
+OUTPUT_SPEC = """Reply with exactly one JSON object and nothing else (no code fence, no prose), with these keys:
+{
+  "items": [
+    {"item_id": "M1", "applies": true, "score": 2, "reason": "short reason"}
+  ],
+  "optional_notes": [{"item_id": "O1", "present": true}],
+  "citations": [
+    {"claim": "short claim", "url": "cited URL or null", "support": "supported", "version_unpinned": false}
+  ],
+  "version_mixing": [{"description": "...", "evidence": "short quote from the answer"}],
+  "critical_errors": [{"description": "...", "evidence": "short quote", "false_citation": false}],
+  "completion": "answered"
+}
+Rules for the object:
+- items: one entry for every mandatory and every conditional item of the rubric, by item_id. Mandatory items
+  always have "applies": true. A conditional item that does not apply has "applies": false and "score": null.
+  Scores are the integers 2, 1 or 0 as the policy defines them.
+- citations: one entry per main claim that carries a citation; "support" is "supported", "unsupported" or
+  "unverifiable" as the policy defines them; "version_unpinned" is true for an official URL without a version.
+- version_mixing and critical_errors: empty lists when there are none.
+- completion: one of "answered", "abstained", "tool_failure", "timeout".
+"""
+
+
+def load_jsonl(path):
+    rows = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            row = json.loads(line)
+            rows[row["question_id"]] = row
+    return rows
+
+
+def normalize(answer):
+    """Answer without arm traces and the list of what was removed"""
+    removed = []
+    for name, pattern, replacement in NORMALIZATION:
+        for match in pattern.finditer(answer):
+            removed.append({"kind": name, "text": match.group(0).strip()})
+        answer = pattern.sub(replacement, answer)
+    return answer.strip() + "\n", removed
+
+
+def build_prompt(policy, question, rubric, answer):
+    question_part = {key: question.get(key) for key in QUESTION_FIELDS}
+    rubric_part = {key: rubric.get(key) for key in RUBRIC_FIELDS}
+    return "\n\n".join(
+        [
+            "Grade the answer below against the rubric, following the grading policy exactly. The answer comes "
+            "from an assistant whose identity and method are hidden; tool traces were replaced with [source] or "
+            "[id] and are not graded.",
+            f"<grading_policy>\n{json.dumps(policy, ensure_ascii=False, indent=1)}\n</grading_policy>",
+            f"<question>\n{json.dumps(question_part, ensure_ascii=False, indent=1)}\n</question>",
+            f"<rubric>\n{json.dumps(rubric_part, ensure_ascii=False, indent=1)}\n</rubric>",
+            f"<answer>\n{answer}</answer>",
+            OUTPUT_SPEC,
+        ]
+    )
+
+
+def parse_verdict(text, rubric):
+    """Judge JSON checked against the rubric items; raises ValueError with the reason"""
+    text = (text or "").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("no JSON object in the reply")
+    verdict = json.loads(text[start : end + 1])
+    items = {item.get("item_id"): item for item in verdict.get("items") or []}
+    for kind in ("mandatory", "conditional"):
+        for expected in rubric.get(kind) or []:
+            item = items.get(expected["item_id"])
+            if item is None:
+                raise ValueError(f"item {expected['item_id']} missing")
+            item["kind"] = kind
+            if kind == "mandatory":
+                item["applies"] = True
+            if item.get("applies") is True and item.get("score") not in (0, 1, 2):
+                raise ValueError(f"item {expected['item_id']} has score {item.get('score')!r}")
+            if item.get("applies") is not True:
+                item["applies"], item["score"] = False, None
+    for citation in verdict.get("citations") or []:
+        if citation.get("support") not in ("supported", "unsupported", "unverifiable"):
+            raise ValueError(f"citation support {citation.get('support')!r}")
+    if verdict.get("completion") not in ("answered", "abstained", "tool_failure", "timeout"):
+        raise ValueError(f"completion {verdict.get('completion')!r}")
+    verdict["items"] = [item for item in items.values() if "kind" in item]
+    return verdict
+
+
+def scores(verdict):
+    """Required-only score (primary), content score and citation counts, computed here, not by the judge"""
+    mandatory = [item["score"] for item in verdict["items"] if item["kind"] == "mandatory"]
+    applied = [item["score"] for item in verdict["items"] if item["applies"]]
+    support = [citation["support"] for citation in verdict.get("citations") or []]
+    verifiable = support.count("supported") + support.count("unsupported")
+    return {
+        "required_score": sum(mandatory) / (2 * len(mandatory)) if mandatory else None,
+        "content_score": sum(applied) / (2 * len(applied)) if applied else None,
+        "citations_total": len(support),
+        "citations_supported": support.count("supported"),
+        "citations_unsupported": support.count("unsupported"),
+        "citations_unverifiable": support.count("unverifiable"),
+        "citation_support_ratio": support.count("supported") / verifiable if verifiable else None,
+        "unverifiable_ratio": support.count("unverifiable") / len(support) if support else None,
+        "version_unpinned": sum(1 for c in verdict.get("citations") or [] if c.get("version_unpinned")),
+        "version_mixing_count": len(verdict.get("version_mixing") or []),
+        "critical_count": len(verdict.get("critical_errors") or []),
+    }
+
+
+def call_judge(args, prompt, work_root, label):
+    """One claude -p call in a fresh directory: (reply text or None, usage dict, error or None)"""
+    cwd = check_run_dir(work_root / f"{label}-{secrets.token_hex(3)}")
+    cwd.mkdir(parents=True)
+    cmd = [
+        args.claude,
+        "-p",
+        "--model",
+        args.model,
+        "--system-prompt",
+        SYSTEM_PROMPT,
+        # "" disables every built-in tool; no --mcp-config, so no MCP tool either
+        "--tools",
+        "",
+        "--permission-mode",
+        "dontAsk",
+        "--setting-sources",
+        "project",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+    ]
+    try:
+        done = subprocess.run(
+            cmd, input=prompt, cwd=cwd, env=child_env(), capture_output=True, text=True, timeout=args.timeout
+        )
+    except subprocess.TimeoutExpired:
+        return None, {}, f"timeout after {args.timeout} s"
+    try:
+        output = json.loads(done.stdout)
+    except ValueError:
+        return None, {}, f"claude exit {done.returncode}, no JSON output: {done.stderr.strip()[-300:]}"
+    usage = {key: output.get(key) for key in ("total_cost_usd", "duration_ms", "usage", "modelUsage")}
+    if output.get("is_error"):
+        return None, usage, f"claude error: {output.get('subtype')} {str(output.get('result'))[:300]}"
+    return output.get("result"), usage, None
+
+
+def judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root):
+    record = json.loads((run_dir / "out" / "record.json").read_text())
+    question_id = record["question_id"]
+    result = {
+        "run_id": record["run_id"],
+        "question_id": question_id,
+        "pass": pass_number,
+        "judged_at": datetime.now(UTC).isoformat(),
+        "model": args.model,
+        "status": None,
+        "attempts": [],
+    }
+    answer_path = run_dir / "out" / "answer.md"
+    if record["status"] != "success" or not answer_path.is_file():
+        # Failures count as 0 and completion failure, never dropped
+        result |= {
+            "status": "no_answer",
+            "completion": "timeout" if record["status"] == "timeout" else "tool_failure",
+            "required_score": 0.0,
+            "content_score": 0.0,
+        }
+        return result
+    normalized, removed = normalize(answer_path.read_text())
+    (run_dir / "out" / "answer.normalized.md").write_text(normalized)
+    prompt = build_prompt(policy, questions[question_id], rubrics[question_id], normalized)
+    result["prompt_sha256"] = hashlib.sha256(prompt.encode()).hexdigest()
+    result["normalization_removed"] = removed
+    for attempt in (1, 2):
+        text, usage, error = call_judge(args, prompt, work_root, f"{record['run_id']}-p{pass_number}-a{attempt}")
+        result["attempts"].append({"usage": usage, "error": error})
+        if error is None:
+            try:
+                verdict = parse_verdict(text, rubrics[question_id])
+            except ValueError as problem:
+                result["attempts"][-1] |= {"error": f"unparsable reply: {problem}", "reply": text}
+                continue
+            result |= {"status": "ok", **verdict, **scores(verdict)}
+            break
+    else:
+        result["status"] = "judge_error"
+    result["cost_usd_estimate"] = sum((a["usage"].get("total_cost_usd") or 0) for a in result["attempts"])
+    return result
+
+
+def run_dirs(runs_root, only):
+    dirs = sorted(path.parents[1] for path in Path(runs_root).glob("*/out/record.json"))
+    if only:
+        dirs = [path for path in dirs if path.name in only]
+        missing = set(only) - {path.name for path in dirs}
+        if missing:
+            sys.exit(f"runs without a record: {', '.join(sorted(missing))}")
+    return dirs
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("runs_root", type=Path)
+    parser.add_argument("--questions", type=Path, required=True)
+    parser.add_argument("--rubrics", type=Path, required=True)
+    parser.add_argument("--policy", type=Path, required=True, help="grading-policy.json")
+    parser.add_argument("--passes", type=int, default=2, help="independent gradings per answer")
+    parser.add_argument("--seed", type=int, default=0, help="seed of the grading order")
+    parser.add_argument("--runs", help="comma separated run ids, all runs when left out")
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--timeout", type=int, default=600, help="seconds per judge call")
+    parser.add_argument("--claude", default="claude")
+    args = parser.parse_args(argv)
+    args.runs = [part.strip() for part in args.runs.split(",")] if args.runs else []
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    questions, rubrics = load_jsonl(args.questions), load_jsonl(args.rubrics)
+    policy = json.loads(args.policy.read_text(encoding="utf-8"))
+    # Stops here when the config dir is missing or ANTHROPIC_API_KEY is set
+    child_env()
+    jobs = [(run, n) for run in run_dirs(args.runs_root, args.runs) for n in range(1, args.passes + 1)]
+    random.Random(args.seed).shuffle(jobs)
+    work_root = args.runs_root / ".judge-work"
+    for index, (run_dir, pass_number) in enumerate(jobs, start=1):
+        path = run_dir / "out" / f"judge-{pass_number}.json"
+        prefix = f"[{index}/{len(jobs)}] {run_dir.name} pass {pass_number}"
+        if path.exists() and json.loads(path.read_text())["status"] != "judge_error":
+            print(f"{prefix} skipped, graded", flush=True)
+            continue
+        result = judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
+        path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+        print(f"{prefix} {result['status']} required={result.get('required_score')}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -78,6 +78,7 @@ class RunBatchTests(unittest.TestCase):
             mock.patch.object(run_batch, "child_env", return_value={}),
             mock.patch.object(run_batch, "command_output", return_value=None),
             mock.patch.object(run_batch.subprocess, "run", side_effect=fake_run),
+            mock.patch("builtins.print"),
         ):
             run_batch.main(argv)
         return started
