@@ -17,6 +17,7 @@ If the line above is empty or still shows a placeholder, use the user's latest m
 - Prefer the official Spring Boot reference docs for the project's exact version over blogs, forums and answers sites.
 - Never repeat the same call with the same arguments.
 - A denied call (for example a call cap) is final: do not retry it or work around it. Answer with the evidence you have and say what you could not confirm.
+- Your last message is the complete answer. Never end the turn with a progress or status note such as "now writing the answer".
 
 ## Steps
 
