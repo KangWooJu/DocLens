@@ -12,10 +12,10 @@ All cases also get `Skill`, plus `Read`, `Glob` and `Grep` for the version looku
 
 ## One-time setup: an isolated config dir
 
-Runs must not see the user's `~/.claude` (CLAUDE.md, skills, plugins, hooks, MCP servers, auto memory). Use a separate config dir, for example outside the repo:
+Runs must not see the user's `~/.claude` (CLAUDE.md, skills, plugins, hooks, MCP servers, auto memory). They use a separate config dir outside the repo, by default `~/doclens-ops/eval/claude-config`; `CLAUDE_CONFIG_DIR` overrides it:
 
 ```bash
-export CLAUDE_CONFIG_DIR="$HOME/doclens-ops/claude-eval-config"
+export CLAUDE_CONFIG_DIR="$HOME/doclens-ops/eval/claude-config"
 mkdir -p "$CLAUDE_CONFIG_DIR"
 ```
 
@@ -24,7 +24,7 @@ Then sign in once, yourself, in one of two ways:
 - `CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" claude`, then `/login` and exit. The login is stored for that dir only.
 - `claude setup-token`, then `export CLAUDE_CODE_OAUTH_TOKEN=<token>` in the shell that runs the harness.
 
-Never write the token into this repo, a run directory or a record. `run_case.py` stops when `CLAUDE_CONFIG_DIR` is unset or points at `~/.claude`, and when `ANTHROPIC_API_KEY` is set (it would take precedence over the subscription login).
+Never write the token into this repo, a run directory or a record. `run_case.py` stops when the config dir does not exist or is `~/.claude`, and when `ANTHROPIC_API_KEY` is set (it would take precedence over the subscription login).
 
 ## Running a case
 
@@ -71,7 +71,11 @@ The command uses `--setting-sources project`, `--strict-mcp-config`, `--output-f
 | `main_loop_usage` | last `result` event `usage`: main loop only | client estimate |
 | `total_cost_usd_estimate`, `cost_usd_estimate` | `total_cost_usd`, `costUSD` | API list price estimate, not billing; runs use the subscription |
 | `permission_denials` | last `result` event | reported by Claude Code |
-| `init.contamination` | `system/init`: tools, MCP servers, plugins, skills and slash commands outside the case | flags; a non-empty list makes the run not comparable |
+| `init.contamination` | `system/init` against the case and the baseline (below) | flags; a non-empty list makes the run not comparable |
+
+`eval/baselines/init-<version>.json` is the `system/init` of a trivial run with that Claude Code version and the isolated config dir. Flagged: a tool outside the case's `--tools`, a plugin whose source does not end in `@builtin`, an MCP server other than the case's (`doclens` in Case 3 only), and a skill, slash command or agent that is neither in the baseline nor the case skill. A missing tool is listed in `init.missing_tools`, not flagged. Without a baseline for the version, skills, commands and agents are not checked (`null_reasons["init.baseline"]`); record one from a trivial clean run first.
+
+Fixed overhead of that trivial run (2.1.335, `claude-sonnet-5-5`, one turn, no tools used): `cacheCreationInputTokens` 29,320 and `costUSD` 0.117 (estimate). The summarizer reproduces both from its stream.
 
 A value the stream does not give is `null` with its reason in `null_reasons`, never 0. Status: `success`, `empty_answer`, `error` (see `status_detail`), `timeout`, `instrumentation_error` (no `result` event).
 
@@ -90,9 +94,8 @@ The CI job `Eval harness tests` runs the same command. The tests use a synthetic
 ## Not verified yet (pilot runs)
 
 - Whether the hook `deny` shows up in `permission_denials`, and whether the `web-fetch` subagent's WebFetch calls reach the hook with the parent `session_id`.
-- Whether leaving `Agent` out of `--tools` blocks the `web-fetch` subagent path, and whether direct WebFetch summary calls appear in `modelUsage`.
-- What `webSearchRequests` and `server_tool_use.web_search_requests` count (one WebSearch call can run several backend searches).
-- The `system/init` field names for skills and plugins in this Claude Code version, and the built-in slash commands of a clean run.
+- Whether leaving `Task` out of `--tools` (Case 1 and 2 do) blocks the `web-fetch` subagent path or keeps WebFetch usable: the trivial run without `--tools` listed `Task` and the `web-fetch` agent but no `WebFetch` tool. Also whether direct WebFetch summary calls appear in `modelUsage`.
+- What `webSearchRequests` and `server_tool_use.web_search_requests` / `web_fetch_requests` count (one WebSearch call can run several backend searches).
 - `--allowedTools mcp__doclens` as a server-wide rule, in-project `Read` under `dontAsk` without an allow rule, and `Read(~/**)` blocking reads under the home directory.
-- First start of a fresh config dir in `-p` (onboarding, managed settings on this machine).
+- Managed settings on this machine.
 - A Case 2 cap on returned size: not implemented, the hook caps call counts only.
