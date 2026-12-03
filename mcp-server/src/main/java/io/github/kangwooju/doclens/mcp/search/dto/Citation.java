@@ -95,4 +95,17 @@ public record Citation(
                         .of()
         );
     }
+
+    /** 원본 주소, Pack 식별 값, blockIds를 뺀 인용 */
+    public CompactCitation withoutProvenance() {
+
+        return new CompactCitation(
+                url,
+                headingPath,
+                anchor,
+                exactVersion,
+                applicability,
+                sourcePointer
+        );
+    }
 }

@@ -5,4 +5,10 @@ public record SectionChunk(
         String chunkId,
         String text
 ) {
+
+    /** chunkId를 뺀 청크 */
+    public CompactSectionChunk withoutProvenance() {
+
+        return new CompactSectionChunk(text);
+    }
 }
