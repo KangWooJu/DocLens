@@ -31,12 +31,25 @@ MAIN_USAGE_FIELDS = [
 ]
 
 
+def read_numbered_events(path):
+    """(line number from 1, event) for every non-blank line"""
+    return [
+        (number, json.loads(line))
+        for number, line in enumerate(Path(path).read_text().splitlines(), start=1)
+        if line.strip()
+    ]
+
+
 def read_events(path):
-    events = []
-    for line in Path(path).read_text().splitlines():
-        if line.strip():
-            events.append(json.loads(line))
-    return events
+    return [event for _, event in read_numbered_events(path)]
+
+
+def read_times(stream_path):
+    """{line number: ms since process start} from stream-times.jsonl next to the stream, or None"""
+    path = Path(stream_path).with_name("stream-times.jsonl")
+    if not path.is_file():
+        return None
+    return {entry["line"]: entry["t_ms"] for entry in map(json.loads, path.read_text().splitlines())}
 
 
 def result_chars(content):
@@ -50,9 +63,27 @@ def result_chars(content):
     return 0
 
 
-def tool_calls(events):
+def result_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(block.get("text", "") for block in content if block.get("type") == "text")
+    return ""
+
+
+def readiness(content):
+    """readiness field of a DocLens JSON tool result, or None"""
+    try:
+        return json.loads(result_text(content)).get("readiness")
+    except (ValueError, AttributeError):
+        return None
+
+
+def tool_calls(numbered, times=None):
+    """Tool calls in stream order; with times, receive times of tool_use and tool_result and their latency"""
+    times = times or {}
     calls = {}
-    for event in events:
+    for line, event in numbered:
         content = event.get("message", {}).get("content")
         if not isinstance(content, list):
             continue
@@ -64,12 +95,128 @@ def tool_calls(events):
                     "parent_tool_use_id": event.get("parent_tool_use_id"),
                     "result_chars": None,
                     "is_error": None,
+                    "t_use_ms": times.get(line),
+                    "t_result_ms": None,
+                    "latency_ms": None,
                 }
             elif block.get("type") == "tool_result" and block.get("tool_use_id") in calls:
                 call = calls[block["tool_use_id"]]
                 call["result_chars"] = result_chars(block.get("content"))
                 call["is_error"] = bool(block.get("is_error"))
+                call["t_result_ms"] = times.get(line)
+                if call["t_use_ms"] is not None and call["t_result_ms"] is not None:
+                    call["latency_ms"] = call["t_result_ms"] - call["t_use_ms"]
+                if call["name"].endswith("__get_status"):
+                    call["readiness"] = readiness(block.get("content"))
     return list(calls.values())
+
+
+def union_ms(intervals):
+    """Total length of the union of (start, end) intervals; parallel tool calls overlap"""
+    total, start, end = 0, None, None
+    for low, high in sorted(intervals):
+        if end is None or low > end:
+            total += 0 if end is None else end - start
+            start, end = low, high
+        else:
+            end = max(end, high)
+    return total + (0 if end is None else end - start)
+
+
+def timing(numbered, times, calls, nulls):
+    """Times in ms since the claude process started, from stream-times.jsonl"""
+    if times is None:
+        nulls["timing"] = "no stream-times.jsonl next to the stream (run before timing was recorded)"
+        return None
+    init_ms = next(
+        (times.get(line) for line, e in numbered if e.get("type") == "system" and e.get("subtype") == "init"), None
+    )
+    result_ms = next((times.get(line) for line, e in reversed(numbered) if e.get("type") == "result"), None)
+    # Main loop calls only; a subagent's calls run inside its parent call
+    main = [call for call in calls if call["parent_tool_use_id"] is None]
+    waits = [(call["t_use_ms"], call["t_result_ms"]) for call in main if call["latency_ms"] is not None]
+    statuses = [call for call in calls if call["name"].endswith("__get_status")]
+    ready = [
+        call["t_result_ms"]
+        for call in statuses
+        if call.get("readiness") in ("READY", "READY_STALE") and call["t_result_ms"] is not None
+    ]
+    record = {
+        "init_ms": init_ms,
+        "first_tool_call_ms": next((call["t_use_ms"] for call in calls if call["t_use_ms"] is not None), None),
+        "result_ms": result_ms,
+        "tool_wait_ms": union_ms(waits),
+        "model_ms": None,
+        "mcp_ready_ms": min(ready) if ready else None,
+        "get_status_calls": len(statuses),
+        "unanswered_tool_calls": [call["id"] for call in main if call["t_result_ms"] is None],
+    }
+    if init_ms is not None and result_ms is not None:
+        # Model generation plus Claude Code overhead between init and the result event
+        record["model_ms"] = result_ms - init_ms - record["tool_wait_ms"]
+    for key, reason in [
+        ("init_ms", "no system/init event"),
+        ("first_tool_call_ms", "no tool call"),
+        ("result_ms", "no result event"),
+        ("model_ms", "init or result time missing"),
+        ("mcp_ready_ms", "no get_status result with readiness READY or READY_STALE"),
+    ]:
+        if record[key] is None:
+            nulls[f"timing.{key}"] = reason
+    return record
+
+
+def context_tokens(usage):
+    return sum(usage.get(key) or 0 for key in MAIN_USAGE_FIELDS if key != "output_tokens")
+
+
+def input_breakdown(events, main_model, per_model, main_loop, nulls):
+    """Main loop input per API call split as in Phase 0: fixed instructions, conversation growth, other models
+
+    context_k = input + cache_creation + cache_read of call k, one call per message.id.
+    instructions = context_1 x calls: system prompt, tools, skill and question re-sent in every call.
+    growth = what each step adds (tool results and own replies) times the calls after it.
+    Per-call output_tokens in the stream are partial, so tool results and own replies stay one bucket.
+    """
+    order, usage = [], {}
+    for event in events:
+        if event.get("type") != "assistant" or event.get("parent_tool_use_id"):
+            continue
+        message = event.get("message", {})
+        if message.get("id") not in usage:
+            order.append(message.get("id"))
+        usage[message.get("id")] = message.get("usage") or {}
+    if not order:
+        nulls["input_breakdown"] = "no main loop assistant message"
+        return None
+    context = [context_tokens(usage[message_id]) for message_id in order]
+    n = len(context)
+    record = {
+        "calls": n,
+        "context_per_call": context,
+        "main_input": sum(context),
+        "instructions": context[0] * n,
+        "growth": sum((context[j + 1] - context[j]) * (n - 1 - j) for j in range(n - 1)),
+        "other_models": None,
+        "other_model_input": None,
+        "check_vs_result_usage": None,
+    }
+    if per_model is None or main_model is None:
+        nulls["input_breakdown.other_model_input"] = "no modelUsage or no main model in the init event"
+    else:
+        other = {model: u for model, u in per_model.items() if model != main_model}
+        record["other_models"] = sorted(other)
+        # Page processing: WebFetch summaries and other models' calls
+        record["other_model_input"] = sum(
+            (u["input_tokens"] or 0) + (u["cache_creation_input_tokens"] or 0) + (u["cache_read_input_tokens"] or 0)
+            for u in other.values()
+        )
+    if main_loop is None:
+        nulls["input_breakdown.check_vs_result_usage"] = "result event has no usage"
+    else:
+        # 0 when the per-call sums match the result event's main loop usage
+        record["check_vs_result_usage"] = record["main_input"] - context_tokens(main_loop)
+    return record
 
 
 def by_name(calls):
@@ -186,16 +333,19 @@ def init_check(init, expected, nulls):
 
 
 def summarize(stream_path, expected=None):
-    events = read_events(stream_path)
+    numbered = read_numbered_events(stream_path)
+    events = [event for _, event in numbered]
+    times = read_times(stream_path)
     nulls = {}
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
     results = [e for e in events if e.get("type") == "result"]
     # A later result can follow a task notification, so the last one counts
     result = results[-1] if results else {}
 
-    calls = tool_calls(events)
+    calls = tool_calls(numbered, times)
     names = by_name(calls)
     per_model, total = model_usage(result, nulls)
+    main_loop = main_loop_usage(result, nulls)
     record = {
         "status": None,
         "status_detail": result.get("subtype"),
@@ -205,7 +355,9 @@ def summarize(stream_path, expected=None):
         "total_cost_usd_estimate": result.get("total_cost_usd"),
         "model_usage": per_model,
         "model_usage_total": total,
-        "main_loop_usage": main_loop_usage(result, nulls),
+        "main_loop_usage": main_loop,
+        "input_breakdown": input_breakdown(events, (init or {}).get("model"), per_model, main_loop, nulls),
+        "timing": timing(numbered, times, calls, nulls),
         "tool_calls": calls,
         "tool_calls_by_name": names,
         "tool_failures": [call for call in calls if call["is_error"]],

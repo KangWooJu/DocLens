@@ -51,7 +51,7 @@ Each run gets a fresh directory, by default `/private/tmp/doclens-eval/runs/<run
   .claude/settings.json               Read(~/**) denied; Case 2 adds the hook
   .claude/hooks/cap_web_calls.py      Case 2 only
 <run_id>/out/
-  stream.jsonl  stderr.txt  answer.md  record.json
+  stream.jsonl  stream-times.jsonl  stderr.txt  answer.md  record.json
   mcp.json                            Case 3 only
   hook-state/<session_id>.json        Case 2 only, allowed and denied counts
 ```
@@ -77,7 +77,47 @@ The command uses `--setting-sources project`, `--strict-mcp-config`, `--output-f
 
 Fixed overhead of that trivial run (2.1.335, `claude-sonnet-5-5`, one turn, no tools used): `cacheCreationInputTokens` 29,320 and `costUSD` 0.117 (estimate). The summarizer reproduces both from its stream.
 
+`stream.jsonl` is claude's stdout unchanged. `stream-times.jsonl` holds one `{"line": n, "t_ms": ms}` per stdout line: the receive time in milliseconds since the claude process started (Python monotonic clock, line numbers from 1). From both, the record gets:
+
+| Field | Meaning |
+|---|---|
+| `tool_calls[].t_use_ms`, `t_result_ms`, `latency_ms` | receive time of the `tool_use` and of its `tool_result`, and the difference |
+| `timing.init_ms`, `first_tool_call_ms`, `result_ms` | receive time of `system/init`, of the first `tool_use` and of the last `result` event |
+| `timing.tool_wait_ms` | union of the main loop calls' `tool_use` → `tool_result` intervals (parallel calls overlap; subagent calls run inside their parent call) |
+| `timing.model_ms` | `result_ms - init_ms - tool_wait_ms`: model generation plus Claude Code overhead |
+| `timing.mcp_ready_ms`, `get_status_calls` | receive time of the first `get_status` result whose `readiness` is `READY` or `READY_STALE`, and how many `get_status` calls the run made |
+| `timing.unanswered_tool_calls` | main loop calls without a result (timeout, kill) |
+| `input_breakdown` | main loop input per API call, as in the Phase 0 report (below) |
+
+Receive times include pipe buffering, so they are upper bounds of when Claude Code wrote the line. Runs recorded before `stream-times.jsonl` existed get `timing: null`.
+
+`input_breakdown`: one main loop API call per `message.id` of the `assistant` events without `parent_tool_use_id`, `context_k = input + cache_creation + cache_read` of call k.
+
+| Field | Meaning |
+|---|---|
+| `context_per_call`, `calls`, `main_input` | `context_k`, their number and sum |
+| `instructions` | `context_1 × calls`: system prompt, tool definitions, skill and question, re-sent in every call |
+| `growth` | `Σ (context_{k+1} − context_k) × (calls after k)`: tool results and own replies re-sent in later calls (one bucket, because per-call `output_tokens` in the stream are partial) |
+| `other_models`, `other_model_input` | input of every other model in `modelUsage` (WebFetch page processing) |
+| `check_vs_result_usage` | `main_input` minus the `result` event's main loop input; 0 when they match |
+
 A value the stream does not give is `null` with its reason in `null_reasons`, never 0. Status: `success`, `empty_answer`, `error` (see `status_detail`), `timeout`, `instrumentation_error` (no `result` event).
+
+## Batches
+
+`run_batch.py` runs every (question, case, repetition) of a questions JSONL through `run_case.py`, one run at a time, in an order shuffled with a fixed seed:
+
+```bash
+python3 eval/run_batch.py <questions.tuning.jsonl> --ids T01,T05 --cases 1,2,3 --repetitions 3 --seed 20261208 \
+  --runs-root /private/tmp/doclens-eval/p3-1 \
+  --jar /absolute/path/to/mcp-server-0.3.0.jar --doclens-packs spring-boot-4.1.2 ...
+```
+
+Each question line needs `question_id` and `user_input` (the only text the agent gets); `project_version` becomes `--boot-version` (`null` → `none`, no build file) and `project_dependencies` become `--dependency`. Options `run_batch.py` does not know are passed to every `run_case.py` call (Case 3 MCP settings, `--timeout`, `--max-searches`, ...). Run ids are `<question_id>-c<case>-r<repetition>`.
+
+`<runs-root>/batch.json` records the seed, the order, the questions file sha256, the passed options and the environment (`sysctl machdep.cpu.brand_string hw.memsize hw.ncpu`, `sw_vers -productVersion`, `java -version`, `claude --version`, model, jar sha256 for Case 3). `batch.log` gets one line per run. The same command resumes an interrupted batch: runs with an `out/record.json` are skipped, a run dir without one is renamed to `<run_id>.incomplete-<time>` and run again, and the environment at each resume is appended to `resumed`. A different order, dataset or option set on an existing runs root stops the batch.
+
+The questions file stays outside the repository; pass its path.
 
 ## Questions and rubrics
 
