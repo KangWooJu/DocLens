@@ -234,6 +234,7 @@ def main(argv=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     out = run_dir / "out"
+    out.mkdir(parents=True, exist_ok=True)
     version = subprocess.run([args.claude, "--version"], env=env, capture_output=True, text=True, timeout=60)
     started_at = datetime.now(UTC).isoformat()
     wall_ms, timed_out, code = run(cmd, run_dir / "project", env, out, args.timeout)
