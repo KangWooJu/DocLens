@@ -37,6 +37,13 @@ class RunCaseTests(unittest.TestCase):
 
         self.assertNotIn("hooks", settings)
 
+    def test_boot_version_none_writes_no_build_file(self):
+        args = run_case.parse_args(["--case", "1", "--question", "q", "--boot-version", "none"])
+
+        files = run_case.prepare("1", args, RUN_DIR)
+
+        self.assertNotIn(RUN_DIR / "project" / "build.gradle.kts", files)
+
     def test_case_3_mcp_config_carries_names_only(self):
         args = run_case.parse_args(
             ["--case", "3", "--question", "q", "--jar", "/x/mcp.jar", "--doclens-s3-profile", "doclens-mcp"]

@@ -40,7 +40,7 @@ python3 eval/run_case.py --case 3 --question "..." \
 
 Add `--dry-run` to print the files and the command without writing or calling anything. The Case 3 settings can also come from `DOCLENS_MCP_JAR` and the server's own variables (`DOCLENS_S3_BUCKET`, `DOCLENS_S3_REGION`, `DOCLENS_S3_PROFILE`, `DOCLENS_PACKS`, `DOCLENS_CACHE`). Only names and paths go into `mcp.json`; the access key stays in `~/.aws`.
 
-Other options: `--model` (default `claude-sonnet-5-5`), `--timeout` seconds of wall time (default 600, enforced in Python; the whole process group is killed), `--max-budget-usd`, `--boot-version` (default `4.1.2`), `--repetition`, `--retry-of`, `--run-id`, `--runs-root`.
+Other options: `--model` (default `claude-sonnet-5-5`), `--timeout` seconds of wall time (default 600, enforced in Python; the whole process group is killed), `--max-budget-usd`, `--boot-version` (default `4.1.2`; `none` writes no build file, for questions that leave the version out on purpose), `--repetition`, `--retry-of`, `--run-id`, `--runs-root`.
 
 Each run gets a fresh directory, by default `/private/tmp/doclens-eval/runs/<run_id>`. It must be outside the home directory (the home has an `AGENTS.md` that would load as project instructions) and below no `CLAUDE.md` or `AGENTS.md`:
 

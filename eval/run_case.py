@@ -112,10 +112,12 @@ def prepare(case, args, run_dir):
     out = run_dir / "out"
     spec = CASES[case]
     files = {
-        project / "build.gradle.kts": BUILD_FILE.format(version=args.boot_version),
         project / ".claude" / "skills" / spec["skill"] / "SKILL.md": (spec["skill_dir"] / "SKILL.md").read_text(),
         project / ".claude" / "settings.json": json.dumps(settings(case, args, out), indent=2) + "\n",
     }
+    # No build file for questions that leave the version out on purpose
+    if args.boot_version != "none":
+        files[project / "build.gradle.kts"] = BUILD_FILE.format(version=args.boot_version)
     if case == "2":
         files[project / ".claude" / "hooks" / HOOK.name] = HOOK.read_text()
     if case == "3":
@@ -196,7 +198,11 @@ def parse_args(argv=None):
     parser.add_argument("--model", default="claude-sonnet-5-5")
     parser.add_argument("--timeout", type=int, default=600, help="wall time limit in seconds")
     parser.add_argument("--max-budget-usd", help="optional --max-budget-usd for claude (estimate based)")
-    parser.add_argument("--boot-version", default="4.1.2", help="version in the run's build.gradle.kts")
+    parser.add_argument(
+        "--boot-version",
+        default="4.1.2",
+        help="version in the run's build.gradle.kts, none for no build file",
+    )
     parser.add_argument("--max-searches", type=int, default=3, help="Case 2 WebSearch cap")
     parser.add_argument("--max-fetches", type=int, default=3, help="Case 2 WebFetch cap")
     parser.add_argument("--jar", default=os.environ.get("DOCLENS_MCP_JAR"), help="Case 3 MCP server jar")
