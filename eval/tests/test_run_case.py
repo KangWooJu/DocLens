@@ -37,6 +37,16 @@ class RunCaseTests(unittest.TestCase):
 
         self.assertNotIn("hooks", settings)
 
+    def test_dependencies_are_written_into_the_build_file(self):
+        args = run_case.parse_args(
+            ["--case", "1", "--question", "q", "--dependency", "spring-boot-starter-actuator"]
+        )
+
+        build = run_case.prepare("1", args, RUN_DIR)[RUN_DIR / "project" / "build.gradle.kts"]
+
+        self.assertIn('id("org.springframework.boot") version "4.1.2"', build)
+        self.assertIn('implementation("org.springframework.boot:spring-boot-starter-actuator")', build)
+
     def test_boot_version_none_writes_no_build_file(self):
         args = run_case.parse_args(["--case", "1", "--question", "q", "--boot-version", "none"])
 
