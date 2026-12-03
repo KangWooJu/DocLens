@@ -8,6 +8,7 @@ See eval/README.md for the one-time config dir setup.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -183,13 +185,35 @@ def child_env():
     return {**os.environ, "CLAUDE_CONFIG_DIR": str(config_dir), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
+def copy_lines(source, stream, times, started):
+    """Each stdout line unchanged into stream, its receive time in ms since process start into times"""
+    for number, line in enumerate(iter(source.readline, b""), start=1):
+        t_ms = round((time.monotonic() - started) * 1000)
+        stream.write(line)
+        stream.flush()
+        times.write(json.dumps({"line": number, "t_ms": t_ms}) + "\n")
+        times.flush()
+
+
 def run(cmd, cwd, env, out, timeout):
     """Wall time, timeout flag and exit code; the whole process group is killed on timeout"""
     started = time.monotonic()
-    with open(out / "stream.jsonl", "w") as stdout, open(out / "stderr.txt", "w") as stderr:
+    with (
+        open(out / "stream.jsonl", "wb") as stream,
+        open(out / "stream-times.jsonl", "w") as times,
+        open(out / "stderr.txt", "w") as stderr,
+    ):
         process = subprocess.Popen(
-            cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, start_new_session=True
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            start_new_session=True,
         )
+        reader = threading.Thread(target=copy_lines, args=(process.stdout, stream, times, started))
+        reader.start()
         try:
             code = process.wait(timeout)
             timed_out = False
@@ -201,6 +225,13 @@ def run(cmd, cwd, env, out, timeout):
                 os.killpg(process.pid, signal.SIGKILL)
                 code = process.wait()
             timed_out = True
+        # A leftover process of the group can hold stdout open after claude exits
+        reader.join(30)
+        if reader.is_alive():
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            reader.join()
+        process.stdout.close()
     return round((time.monotonic() - started) * 1000), timed_out, code
 
 
@@ -307,7 +338,12 @@ def main(argv=None):
         "wall_ms": wall_ms,
         "timed_out": timed_out,
         "exit_code": code,
-        "paths": {"run_dir": str(run_dir), "stream": str(out / "stream.jsonl"), "stderr": str(out / "stderr.txt")},
+        "paths": {
+            "run_dir": str(run_dir),
+            "stream": str(out / "stream.jsonl"),
+            "stream_times": str(out / "stream-times.jsonl"),
+            "stderr": str(out / "stderr.txt"),
+        },
         **summary,
     }
     (out / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
