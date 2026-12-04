@@ -4,6 +4,8 @@ Case 1: /web-research, WebSearch and WebFetch only
 Case 2: Case 1 plus the PreToolUse call cap hook
 Case 3: /spring-research with the DocLens MCP server
 
+Every case gets the same Stop hook that blocks a progress-note ending once (--no-final-answer-guard turns it off).
+
 See eval/README.md for the one-time config dir setup.
 """
 
@@ -26,6 +28,7 @@ from summarize import summarize
 
 REPO = Path(__file__).resolve().parents[1]
 HOOK = REPO / "eval" / "hooks" / "cap_web_calls.py"
+GUARD = REPO / "eval" / "hooks" / "final_answer_guard.py"
 DEFAULT_RUNS_ROOT = Path("/private/tmp/doclens-eval/runs")
 
 # Isolated Claude Code config dir with its own login, CLAUDE_CONFIG_DIR overrides it
@@ -115,10 +118,34 @@ def settings(case, args, out):
                 shlex.quote(str(hook)),
             ]
         )
-        config["hooks"] = {
-            "PreToolUse": [{"matcher": "WebSearch|WebFetch", "hooks": [{"type": "command", "command": command}]}]
-        }
+        config.setdefault("hooks", {})["PreToolUse"] = [
+            {"matcher": "WebSearch|WebFetch", "hooks": [{"type": "command", "command": command}]}
+        ]
+    if args.final_answer_guard:
+        guard = out.parent / "project" / ".claude" / "hooks" / GUARD.name
+        command = " ".join(
+            [
+                f"DOCLENS_EVAL_GUARD_DIR={shlex.quote(str(out / 'guard-state'))}",
+                f"DOCLENS_EVAL_GUARD_MIN_CHARS={args.guard_min_chars}",
+                f"DOCLENS_EVAL_GUARD_MAX_BLOCKS={args.guard_max_blocks}",
+                "python3",
+                shlex.quote(str(guard)),
+            ]
+        )
+        config.setdefault("hooks", {})["Stop"] = [{"hooks": [{"type": "command", "command": command}]}]
     return config
+
+
+def guard_state(out):
+    """Counts the final answer guard wrote for the run's session, None when it never ran"""
+    states = [json.loads(path.read_text()) for path in sorted((out / "guard-state").glob("*.json"))]
+    if not states:
+        return None
+    state = states[-1] if len(states) == 1 else {"sessions": states}
+    errors = out / "guard-state" / "errors.log"
+    if errors.exists():
+        state["error_log"] = errors.read_text().strip()
+    return state
 
 
 def mcp_config(args):
@@ -140,6 +167,8 @@ def prepare(case, args, run_dir):
         files[project / "build.gradle.kts"] = build_file(args.boot_version, args.dependency)
     if case == "2":
         files[project / ".claude" / "hooks" / HOOK.name] = HOOK.read_text()
+    if args.final_answer_guard:
+        files[project / ".claude" / "hooks" / GUARD.name] = GUARD.read_text()
     if case == "3":
         files[out / "mcp.json"] = json.dumps(mcp_config(args), indent=2) + "\n"
     return files
@@ -260,6 +289,19 @@ def parse_args(argv=None):
     )
     parser.add_argument("--max-searches", type=int, default=3, help="Case 2 WebSearch cap")
     parser.add_argument("--max-fetches", type=int, default=3, help="Case 2 WebFetch cap")
+    parser.add_argument(
+        "--no-final-answer-guard",
+        dest="final_answer_guard",
+        action="store_false",
+        help="no Stop hook against progress-note endings (runs before issue #132 had none)",
+    )
+    parser.add_argument(
+        "--guard-min-chars",
+        type=int,
+        default=400,
+        help="final messages shorter than this with no link count as progress notes",
+    )
+    parser.add_argument("--guard-max-blocks", type=int, default=1, help="guard blocks allowed per run")
     parser.add_argument("--jar", default=os.environ.get("DOCLENS_MCP_JAR"), help="Case 3 MCP server jar")
     for name in MCP_ENV:
         parser.add_argument(f"--{name.lower().replace('_', '-')}", default=os.environ.get(name))
@@ -319,6 +361,13 @@ def main(argv=None):
         "dependencies": args.dependency,
         "caps": {"WebSearch": args.max_searches, "WebFetch": args.max_fetches} if args.case == "2" else None,
         "hook_sha256": sha256(HOOK) if args.case == "2" else None,
+        "final_answer_guard": {
+            "min_chars": args.guard_min_chars,
+            "max_blocks": args.guard_max_blocks,
+            "sha256": sha256(GUARD),
+        }
+        if args.final_answer_guard
+        else None,
         "mcp": mcp_config(args) if args.case == "3" else None,
         "jar_sha256": sha256(args.jar) if args.case == "3" else None,
         "timeout_s": args.timeout,
@@ -345,6 +394,7 @@ def main(argv=None):
             "stderr": str(out / "stderr.txt"),
         },
         **summary,
+        "final_answer_guard": guard_state(out) if args.final_answer_guard else None,
     }
     (out / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({key: record[key] for key in ("run_id", "status", "wall_ms", "total_cost_usd_estimate")}))
