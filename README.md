@@ -210,7 +210,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 ## Use the Agent Skill
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build, confirm that exact version is installed without switching versions, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. It also tells the agent to say plainly when the Pack does not confirm something.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. It also tells the agent to say plainly when the Pack does not confirm something.
 
 It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
 

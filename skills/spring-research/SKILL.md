@@ -21,12 +21,14 @@ Claude Code lists the DocLens tools as `mcp__<server name>__<tool>`, for example
 
 ## Steps
 
+Steps 1, 2 and 3 do not depend on each other: make their calls together in your first turn. Later, send searches that do not depend on each other's results in the same turn too. Each extra turn sends the whole conversation to the model again.
+
 1. Call `get_status`. Read `results[0].attributes`.
    - `readiness` is `STARTING`, `CHECKING`, `DOWNLOADING` or `VERIFYING`: call `get_status` again at once, up to 5 times (these calls do not count toward the caps). Still not ready: tell the user the Pack is being installed and to ask again shortly, then stop.
    - `NOT_READY`: stop and report `updateStatus` and `errorCode` (often empty). Point the user to `<cache>/update-state.json` and `<cache>/logs/server.log` for the reason. Do not fall back to a web search on your own.
    - `READY_STALE`: continue, but open the answer with "Pack freshness not confirmed (last check: `lastConfirmedAt`, or never)".
 2. Find the Spring Boot version in the user's project: the `org.springframework.boot` plugin in `build.gradle(.kts)` or in `pluginManagement` of `settings.gradle(.kts)`, a property in `gradle.properties` (such as `springBootVersion=`), `platform("org.springframework.boot:spring-boot-dependencies:…")`, `spring-boot-starter-parent` or the Spring Boot BOM in `pom.xml`, or the version catalog (`gradle/libs.versions.toml`). If none is found, ask the user.
-3. Call `list_versions` with `project: "spring-boot"` (`list_projects` shows the project ids). If no result has that exact `attributes.exactVersion`, or the call returns `NOT_FOUND`, say the version is not installed and stop. Do not search other versions or rewrite anything.
+3. Call `list_versions` with `project: "spring-boot"` (`list_projects` shows the project ids). If it returned `NOT_READY` while step 1 was still waiting, call it again once `get_status` is ready. Then, if no result has that exact `attributes.exactVersion`, or the call returns `NOT_FOUND`, say the version is not installed and stop. Do not search other versions or rewrite anything.
 4. Call `search_docs` with `query`, `project`, `exactVersion` and, if needed, `maxContextTokens` (default 4096). Omit `includeSourcePointer` and `includeProvenance` (both default false); pass `true` only when the user needs file-level source pointers or provenance (source file URLs, block ids, checksum).
 5. When a hit needs its whole topic, call `get_document_section` with the same `project` and `exactVersion`, `buildId` set to the search's `resolved.buildId`, and `sectionId` set to the hit's `attributes.parentSectionId`, or to its `attributes.sectionId` when `parentSectionId` is null.
 6. A response with `truncated: true` may be read once more, never twice: repeat it with a higher `maxContextTokens` (at most 16384), or for `get_document_section` call again with `fromOrdinal` set to `nextFromOrdinal`. A `BUDGET_TOO_SMALL` error gives `minBudget`; retry once with that budget only if it fits the caps and `unservableAtHardCap` is false.
