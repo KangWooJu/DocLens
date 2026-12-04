@@ -16,6 +16,7 @@ If the line above is empty or still shows a placeholder, use the user's latest m
 - Never switch to a version other than the project's. A page for another version is not evidence for this one.
 - Prefer the official Spring Boot reference docs for the project's exact version over blogs, forums and answers sites.
 - Never repeat the same call with the same arguments.
+- Send calls that do not depend on each other's results in the same turn. Each extra turn sends the whole conversation to the model again.
 - A denied call (for example a call cap) is final: do not retry it or work around it. Answer with the evidence you have and say what you could not confirm.
 - Your last message is the complete answer. Never end the turn with a progress or status note such as "now writing the answer".
 

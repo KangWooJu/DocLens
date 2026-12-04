@@ -210,7 +210,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 ## Agent Skill 사용
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 `get_status`를 확인하고, Gradle이나 Maven 빌드 파일에서 Spring Boot 버전을 읽고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적도록 지시합니다.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적도록 지시합니다.
 
 `get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
 
