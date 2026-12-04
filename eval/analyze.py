@@ -70,6 +70,7 @@ def run_metrics(record, judges, retrieval):
         "tool_calls": len(calls),
         "tool_result_chars": sum(call.get("result_chars") or 0 for call in calls),
         "retrieval_hit_ratio": (retrieval or {}).get("hit_ratio"),
+        "final_answer_guard_blocks": (record.get("final_answer_guard") or {}).get("blocks"),
     }
     return row
 

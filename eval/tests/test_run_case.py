@@ -30,12 +30,27 @@ class RunCaseTests(unittest.TestCase):
         self.assertIn("DOCLENS_EVAL_MAX_SEARCHES=4", hook["hooks"][0]["command"])
         self.assertIn(RUN_DIR / "project" / ".claude" / "skills" / "web-research" / "SKILL.md", files)
 
-    def test_case_1_has_no_hook(self):
-        args = run_case.parse_args(["--case", "1", "--question", "q"])
+    def test_every_case_gets_the_final_answer_guard(self):
+        for case in ["1", "2", "3"]:
+            args = run_case.parse_args(["--case", case, "--question", "q", "--jar", "/x/mcp.jar", "--dry-run"])
 
-        settings = json.loads(run_case.prepare("1", args, RUN_DIR)[RUN_DIR / "project" / ".claude" / "settings.json"])
+            files = run_case.prepare(case, args, RUN_DIR)
+            settings = json.loads(files[RUN_DIR / "project" / ".claude" / "settings.json"])
+
+            command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
+            self.assertIn("DOCLENS_EVAL_GUARD_MIN_CHARS=400", command)
+            self.assertIn("DOCLENS_EVAL_GUARD_MAX_BLOCKS=1", command)
+            self.assertIn(RUN_DIR / "project" / ".claude" / "hooks" / "final_answer_guard.py", files)
+            self.assertEqual("PreToolUse" in settings["hooks"], case == "2")
+
+    def test_case_1_without_the_guard_has_no_hook(self):
+        args = run_case.parse_args(["--case", "1", "--question", "q", "--no-final-answer-guard"])
+
+        files = run_case.prepare("1", args, RUN_DIR)
+        settings = json.loads(files[RUN_DIR / "project" / ".claude" / "settings.json"])
 
         self.assertNotIn("hooks", settings)
+        self.assertNotIn(RUN_DIR / "project" / ".claude" / "hooks" / "final_answer_guard.py", files)
 
     def test_dependencies_are_written_into_the_build_file(self):
         args = run_case.parse_args(

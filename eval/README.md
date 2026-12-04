@@ -8,7 +8,7 @@ Runs one Spring Boot question through Claude Code headless (`claude -p`) in an i
 | 2 Capped research | `/web-research` | `WebSearch`, `WebFetch` | PreToolUse hook `eval/hooks/cap_web_calls.py` |
 | 3 DocLens | `/spring-research` (`skills/spring-research`) | DocLens MCP server | the skill's own caps |
 
-All cases also get `Skill`, plus `Read`, `Glob` and `Grep` for the version lookup in the run's `build.gradle.kts`. The answer contract is the same: the user's language, URL + heading path + version for every claim, and a plain statement when evidence is missing. The Case 2 caps come from the hook, not from the skill text.
+All cases also get `Skill`, plus `Read`, `Glob` and `Grep` for the version lookup in the run's `build.gradle.kts`, and the same Stop hook `eval/hooks/final_answer_guard.py` (below). The answer contract is the same: the user's language, URL + heading path + version for every claim, and a plain statement when evidence is missing. The Case 2 caps come from the hook, not from the skill text.
 
 ## One-time setup: an isolated config dir
 
@@ -50,15 +50,23 @@ Each run gets a fresh directory, by default `/private/tmp/doclens-eval/runs/<run
   .claude/skills/<skill>/SKILL.md
   .claude/settings.json               Read(~/**) denied; Case 2 adds the hook
   .claude/hooks/cap_web_calls.py      Case 2 only
+  .claude/hooks/final_answer_guard.py unless --no-final-answer-guard
 <run_id>/out/
   stream.jsonl  stream-times.jsonl  stderr.txt  answer.md  record.json
   mcp.json                            Case 3 only
   hook-state/<session_id>.json        Case 2 only, allowed and denied counts
+  guard-state/<session_id>.json       final answer guard counts
 ```
 
 The command uses `--setting-sources project`, `--strict-mcp-config`, `--output-format stream-json --verbose`, `--permission-mode dontAsk`, `--no-session-persistence`, `--tools` and `--allowedTools` per case, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. The prompt is `/<skill> <question>`.
 
 `python3 eval/summarize.py <stream.jsonl> --case <n>` rebuilds the summary part of a record.
+
+## Final answer guard
+
+In Phase 3, 6 of 120 runs ended the turn with a short progress note ("now writing the answer") instead of the answer, in Case 1 and Case 3 alike; a skill rule against it did not help. The Stop hook `final_answer_guard.py` reads the event's `last_assistant_message` (or, without it, the last main loop text of `transcript_path`). When that message is shorter than `--guard-min-chars` (default 400) characters and has no link (`http`), it blocks the stop with a fixed reason that asks for the complete answer; `--guard-max-blocks` (default 1) blocks per run. Claude Code passes the reason to the model as `Stop hook feedback`, the model answers again, and the last `result` holds that answer. All answers of the earlier runs were either at most 189 characters without a link (the six progress notes) or at least 800 characters, so the default threshold separates them.
+
+The record gets `configuration.final_answer_guard` (threshold, block limit, hook sha256) and `final_answer_guard` (`checks`, `blocks`, `unavailable`, `errors`, `last_chars`, `source`); `analyze.py` reports `final_answer_guard_blocks`, the rate of progress-note endings the guard caught. The guard fails open: a missing setting, a missing message or a crash lets the run stop as it would without it, counted in the state file or `guard-state/errors.log`. `--no-final-answer-guard` turns it off, to compare with runs from before issue #132.
 
 ## Measured and estimated values
 
