@@ -14,13 +14,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -51,6 +56,7 @@ import software.amazon.awssdk.services.s3.model.S3Object;
         PostgresTestConfiguration.class,
         S3MockTestConfiguration.class
 })
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("S3에 올린 collector readyRun 묶음의 processRequest로 Build와 Pack 업로드")
 class CollectedBuildTests {
 
@@ -224,6 +230,51 @@ class CollectedBuildTests {
                             ))
             );
         }
+    }
+
+    @Test
+    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 manifest 게시까지 순서대로 남김, 새 Pack은 adopted=false")
+    void logsStageTimings(CapturedOutput output) {
+
+        process(CollectedRunFixtures
+                .bundle());
+
+        List<String> stages = new ArrayList<>();
+        Matcher ends = Pattern
+                .compile("stage=(\\w+) buildId=\\S+ end ms=\\d+")
+                .matcher(output
+                        .getOut());
+
+        while (ends
+                .find()) {
+            if (!ends
+                    .group(1)
+                    .equals("ENGINE_INIT")) {
+                stages
+                        .add(ends
+                                .group(1));
+            }
+        }
+
+        assertEquals(
+                List
+                        .of(
+                                "VALIDATE_REQUEST",
+                                "START",
+                                "READ_SOURCES",
+                                "PARSE_CHUNK",
+                                "SEAL",
+                                "PACK_WRITE",
+                                "UPLOAD",
+                                "MARK_SUCCEEDED",
+                                "PRUNE",
+                                "MANIFEST"
+                        ),
+                stages
+        );
+        assertTrue(output
+                .getOut()
+                .contains("adopted=false"));
     }
 
     @Test
