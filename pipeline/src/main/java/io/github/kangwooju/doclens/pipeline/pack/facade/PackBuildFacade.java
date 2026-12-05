@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.writer.PackWriter;
 import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
+import io.github.kangwooju.doclens.pipeline.collected.dto.ObjectRef;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessRequest;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessingReceipt;
 import io.github.kangwooju.doclens.pipeline.collected.service.CollectedRunService;
@@ -45,14 +46,20 @@ import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredDocument;
 import io.github.kangwooju.doclens.pipeline.parse.exception.DocumentHoldException;
 import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 원본에서 Pack까지의 순서와 트랜잭션 범위
  * 같은 요청을 다시 보내면 산출물이 없는 문서부터 이어 감
+ * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class PackBuildFacade {
+
+    // Build 행이 생기기 전 단계 로그의 buildId 자리
+    private static final String NO_BUILD = "-";
 
     private final ProcessingConfigService processingConfigService;
     private final BuildService buildService;
@@ -83,6 +90,10 @@ public class PackBuildFacade {
                 );
 
         synchronized (lock) {
+            long started = stageStart(
+                    "VALIDATE_REQUEST",
+                    NO_BUILD
+            );
             BuildRequest request = collectedRunService
                     .requests(
                             processRequest
@@ -91,6 +102,14 @@ public class PackBuildFacade {
                                     .processingConfigHash()
                     )
                     .getFirst();
+            stageEnd(
+                    "VALIDATE_REQUEST",
+                    NO_BUILD,
+                    started,
+                    " docs=" + request
+                            .sources()
+                            .size()
+            );
             BuildResult result = build(
                     request,
                     processRequest
@@ -239,12 +258,26 @@ public class PackBuildFacade {
                         DocumentParseService.PARSER_POLICY_VERSION,
                         ChunkService.CHUNKER_POLICY_VERSION
                 );
+        long startStarted = stageStart(
+                "START",
+                NO_BUILD
+        );
         BuildState state = transactionExecutor
                 .write(() -> buildService
                         .start(
                                 request,
                                 config
                         ));
+        stageEnd(
+                "START",
+                state
+                        .build()
+                        .buildId(),
+                startStarted,
+                " pending=" + state
+                        .pending()
+                        .size()
+        );
 
         if (state
                 .build()
@@ -252,6 +285,9 @@ public class PackBuildFacade {
             return result(state);
         }
 
+        UUID buildId = state
+                .build()
+                .buildId();
         Map<String, SourceDocument> inputs = new HashMap<>();
         // 파싱 전에 읽은 원본, 남은 문서 차례에 다시 읽지 않도록 documentId로 찾음
         Map<String, SourceDocument> readDocuments = new HashMap<>();
@@ -260,12 +296,25 @@ public class PackBuildFacade {
                 .pending()
                 .isEmpty()) {
             List<SourceEntry> parseInputs = parseInputs(request);
+            long readStarted = stageStart(
+                    "READ_SOURCES",
+                    buildId
+            );
             List<SourceRead> reads = buildService
                     .readSources(
                             state
                                     .build(),
                             parseInputs
                     );
+            stageEnd(
+                    "READ_SOURCES",
+                    buildId,
+                    readStarted,
+                    " reads=" + parseInputs
+                            .size() + " pending=" + state
+                            .pending()
+                            .size()
+            );
 
             // 모두 읽은 뒤 입력 순서대로 판정, 먼저 나온 객체 없음 또는 hash 불일치가 결과
             for (int index = 0; index < parseInputs
@@ -304,6 +353,12 @@ public class PackBuildFacade {
                         );
             }
         }
+
+        long parseStarted = stageStart(
+                "PARSE_CHUNK",
+                buildId
+        );
+        int parsed = 0;
 
         for (SourceEntry source : state
                 .pending()) {
@@ -352,13 +407,28 @@ public class PackBuildFacade {
 
                         return null;
                     });
+            parsed++;
         }
 
+        stageEnd(
+                "PARSE_CHUNK",
+                buildId,
+                parseStarted,
+                " docs=" + parsed
+        );
+        long sealStarted = stageStart(
+                "SEAL",
+                buildId
+        );
         transactionExecutor
                 .write(() -> buildService
-                        .seal(state
-                                .build()
-                                .buildId()));
+                        .seal(buildId));
+        stageEnd(
+                "SEAL",
+                buildId,
+                sealStarted,
+                ""
+        );
 
         return result(state);
     }
@@ -408,22 +478,66 @@ public class PackBuildFacade {
             );
         }
 
-        PackRecord adopted = packExportService
+        UUID buildId = build
+                .buildId();
+        PackRecord pack = packExportService
                 .findPublished(target);
-        PackRecord pack = adopted != null ? adopted : packExportService
-                .publish(
-                        build,
-                        packExportService
-                                .write(target)
-                );
 
+        if (pack != null) {
+            stageEnd(
+                    "PACK_WRITE",
+                    buildId,
+                    System
+                            .nanoTime(),
+                    " bytes=" + pack
+                            .sizeBytes() + " adopted=true"
+            );
+        } else {
+            long writeStarted = stageStart(
+                    "PACK_WRITE",
+                    buildId
+            );
+            pack = packExportService
+                    .publish(
+                            build,
+                            packExportService
+                                    .write(target)
+                    );
+            stageEnd(
+                    "PACK_WRITE",
+                    buildId,
+                    writeStarted,
+                    " bytes=" + pack
+                            .sizeBytes() + " adopted=false"
+            );
+        }
+
+        long uploadStarted = stageStart(
+                "UPLOAD",
+                buildId
+        );
         packExportService
                 .upload(pack);
-
+        stageEnd(
+                "UPLOAD",
+                buildId,
+                uploadStarted,
+                ""
+        );
+        long markStarted = stageStart(
+                "MARK_SUCCEEDED",
+                buildId
+        );
         boolean marked = markSucceeded(
                 target,
                 pack,
                 expected
+        );
+        stageEnd(
+                "MARK_SUCCEEDED",
+                buildId,
+                markStarted,
+                ""
         );
         ExportTarget succeeded = transactionExecutor
                 .write(() -> buildService
@@ -442,9 +556,19 @@ public class PackBuildFacade {
             );
         }
 
+        long pruneStarted = stageStart(
+                "PRUNE",
+                buildId
+        );
         packExportService
                 .prune(succeeded
                         .build());
+        stageEnd(
+                "PRUNE",
+                buildId,
+                pruneStarted,
+                ""
+        );
 
         return result(build
                 .buildId());
@@ -544,6 +668,21 @@ public class PackBuildFacade {
             BuildRow published
     ) {
 
+        long started = stageStart(
+                "MANIFEST",
+                published
+                        .buildId()
+        );
+        ObjectRef manifest = publicationService
+                .ensureManifest(published);
+        stageEnd(
+                "MANIFEST",
+                published
+                        .buildId(),
+                started,
+                ""
+        );
+
         return new ProcessingReceipt(
                 request
                         .runInputSnapshotHash(),
@@ -565,8 +704,7 @@ public class PackBuildFacade {
                                         .buildId(),
                                 null
                         )),
-                publicationService
-                        .ensureManifest(published)
+                manifest
         );
     }
 
@@ -635,5 +773,41 @@ public class PackBuildFacade {
         return transactionExecutor
                 .write(() -> buildService
                         .result(buildId));
+    }
+
+    // 단계 시작 로그 뒤 시작 시각(ns)
+    private static long stageStart(
+            String stage,
+            Object buildId
+    ) {
+
+        log
+                .info(
+                        "stage={} buildId={} start",
+                        stage,
+                        buildId
+                );
+
+        return System
+                .nanoTime();
+    }
+
+    // 단계 끝 로그, 걸린 ms와 덧붙일 값(앞에 공백 포함, 없으면 빈 문자열)
+    private static void stageEnd(
+            String stage,
+            Object buildId,
+            long started,
+            String detail
+    ) {
+
+        log
+                .info(
+                        "stage={} buildId={} end ms={}{}",
+                        stage,
+                        buildId,
+                        (System
+                                .nanoTime() - started) / 1_000_000,
+                        detail
+                );
     }
 }
