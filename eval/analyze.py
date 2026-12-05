@@ -52,7 +52,9 @@ def run_metrics(record, judges, retrieval):
     """One row of metrics for a run; None where the value is missing"""
     graded = [judge for judge in judges if judge["status"] in ("ok", "no_answer")]
     row = {name: median_or_none([judge.get(field) for judge in graded]) for name, field in JUDGE_METRICS.items()}
-    row["completion"] = median_or_none([1.0 if judge.get("completion") == "answered" else 0.0 for judge in graded])
+    row["completion"] = median_or_none(
+        [1.0 if judge.get("completion") in ("answered", "clarified") else 0.0 for judge in graded]
+    )
     timing = record.get("timing") or {}
     main = record.get("main_loop_usage") or {}
     calls = record.get("tool_calls") or []

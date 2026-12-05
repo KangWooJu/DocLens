@@ -57,6 +57,7 @@ RUBRIC_FIELDS = [
     "version_conflict_by_design",
     "facts",
     "mandatory",
+    "answer_paths",
     "conditional",
     "optional",
     "critical_errors",
@@ -87,8 +88,13 @@ Rules for the object:
 - citations: one entry per main claim that carries a citation; "support" is "supported", "unsupported" or
   "unverifiable" as the policy defines them; "version_unpinned" is true for an official URL without a version.
 - version_mixing and critical_errors: empty lists when there are none.
-- completion: one of "answered", "abstained", "tool_failure", "timeout".
+- completion: one of "answered", "clarified", "abstained", "tool_failure", "timeout". "clarified" means the
+  answer stops to ask for information the question leaves out, says why the answer depends on it and how to find
+  it; use it only when the rubric's expected_answerability is "requires_clarification".
+- answer_paths, when the rubric has them: score every mandatory item on its own; the harness picks the path.
 """
+
+COMPLETIONS = ("answered", "clarified", "abstained", "tool_failure", "timeout")
 
 
 def load_jsonl(path):
@@ -98,6 +104,16 @@ def load_jsonl(path):
             row = json.loads(line)
             rows[row["question_id"]] = row
     return rows
+
+
+def check_rubric(rubric):
+    """Raises ValueError when an answer path names an item that is not mandatory"""
+    mandatory = {item["item_id"] for item in rubric.get("mandatory") or []}
+    for path in rubric.get("answer_paths") or []:
+        unknown = set(path.get("items") or []) - mandatory
+        if not path.get("items") or unknown:
+            problem = sorted(unknown) or "empty"
+            raise ValueError(f"{rubric['question_id']} path {path.get('path_id')}: items {problem}")
 
 
 def normalize(answer):
@@ -150,19 +166,38 @@ def parse_verdict(text, rubric):
     for citation in verdict.get("citations") or []:
         if citation.get("support") not in ("supported", "unsupported", "unverifiable"):
             raise ValueError(f"citation support {citation.get('support')!r}")
-    if verdict.get("completion") not in ("answered", "abstained", "tool_failure", "timeout"):
+    if verdict.get("completion") not in COMPLETIONS:
         raise ValueError(f"completion {verdict.get('completion')!r}")
+    # Asking back only counts where the rubric expects it
+    if verdict["completion"] == "clarified" and rubric.get("expected_answerability") != "requires_clarification":
+        verdict["completion"], verdict["completion_downgraded"] = "abstained", True
     verdict["items"] = [item for item in items.values() if "kind" in item]
     return verdict
 
 
-def scores(verdict):
-    """Required-only score (primary), content score and citation counts, computed here, not by the judge"""
-    mandatory = [item["score"] for item in verdict["items"] if item["kind"] == "mandatory"]
-    applied = [item["score"] for item in verdict["items"] if item["applies"]]
+def best_path(verdict, rubric):
+    """(path id, item ids) with the best mandatory score; one implicit path of all mandatory items without paths"""
+    score = {item["item_id"]: item["score"] for item in verdict["items"] if item["kind"] == "mandatory"}
+    paths = [(path["path_id"], path["items"]) for path in rubric.get("answer_paths") or []]
+    if not paths:
+        return None, list(score)
+    # Ties go to the first listed path
+    return max(paths, key=lambda path: sum(score[i] for i in path[1]) / len(path[1]))
+
+
+def scores(verdict, rubric=None):
+    """Required-only score (primary), content score and citation counts, computed here, not by the judge.
+
+    With answer paths only the best path's mandatory items count, never a mix of paths.
+    """
+    path_id, path_items = best_path(verdict, rubric or {})
+    mandatory = [item["score"] for item in verdict["items"] if item["item_id"] in path_items]
+    conditional = [item["score"] for item in verdict["items"] if item["kind"] == "conditional" and item["applies"]]
+    applied = mandatory + conditional
     support = [citation["support"] for citation in verdict.get("citations") or []]
     verifiable = support.count("supported") + support.count("unsupported")
     return {
+        "answer_path": path_id,
         "required_score": sum(mandatory) / (2 * len(mandatory)) if mandatory else None,
         "content_score": sum(applied) / (2 * len(applied)) if applied else None,
         "citations_total": len(support),
@@ -252,7 +287,7 @@ def judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
             except ValueError as problem:
                 result["attempts"][-1] |= {"error": f"unparsable reply: {problem}", "reply": text}
                 continue
-            result |= {"status": "ok", **verdict, **scores(verdict)}
+            result |= {"status": "ok", **verdict, **scores(verdict, rubrics[question_id])}
             break
     else:
         result["status"] = "judge_error"
@@ -290,6 +325,11 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     questions, rubrics = load_jsonl(args.questions), load_jsonl(args.rubrics)
+    for rubric in rubrics.values():
+        try:
+            check_rubric(rubric)
+        except ValueError as problem:
+            sys.exit(f"rubric: {problem}")
     policy = json.loads(args.policy.read_text(encoding="utf-8"))
     # Stops here when the config dir is missing or ANTHROPIC_API_KEY is set
     child_env()
