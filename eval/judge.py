@@ -112,7 +112,8 @@ def check_rubric(rubric):
     for path in rubric.get("answer_paths") or []:
         unknown = set(path.get("items") or []) - mandatory
         if not path.get("items") or unknown:
-            raise ValueError(f"{rubric['question_id']} path {path.get('path_id')}: items {sorted(unknown) or 'empty'}")
+            problem = sorted(unknown) or "empty"
+            raise ValueError(f"{rubric['question_id']} path {path.get('path_id')}: items {problem}")
 
 
 def normalize(answer):
@@ -191,7 +192,8 @@ def scores(verdict, rubric=None):
     """
     path_id, path_items = best_path(verdict, rubric or {})
     mandatory = [item["score"] for item in verdict["items"] if item["item_id"] in path_items]
-    applied = mandatory + [item["score"] for item in verdict["items"] if item["kind"] == "conditional" and item["applies"]]
+    conditional = [item["score"] for item in verdict["items"] if item["kind"] == "conditional" and item["applies"]]
+    applied = mandatory + conditional
     support = [citation["support"] for citation in verdict.get("citations") or []]
     verifiable = support.count("supported") + support.count("unsupported")
     return {
