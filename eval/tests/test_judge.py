@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from judge import build_prompt, normalize, parse_verdict, scores  # noqa: E402
+from judge import build_prompt, check_rubric, normalize, parse_verdict, scores  # noqa: E402
 
 RUBRIC = {
     "question_id": "X01",
@@ -122,6 +122,54 @@ class VerdictTests(unittest.TestCase):
         ]:
             with self.subTest(reply=reply[:40]), self.assertRaises(ValueError):
                 parse_verdict(reply, RUBRIC)
+
+
+# M1 explains why the version matters, M2 and M3 answer for an assumed version, M4 says how to find the version
+PATH_RUBRIC = {
+    "question_id": "X02",
+    "expected_answerability": "requires_clarification",
+    "mandatory": [{"item_id": f"M{n}"} for n in (1, 2, 3, 4)],
+    "answer_paths": [
+        {"path_id": "ask", "items": ["M1", "M4"]},
+        {"path_id": "assume", "items": ["M1", "M2", "M3"]},
+    ],
+}
+
+
+def path_verdict(m1, m2, m3, m4, completion="answered"):
+    items = [{"item_id": f"M{n}", "applies": True, "score": s} for n, s in zip((1, 2, 3, 4), (m1, m2, m3, m4))]
+    return parse_verdict(json.dumps(verdict(items=items, completion=completion)), PATH_RUBRIC)
+
+
+class AnswerPathTests(unittest.TestCase):
+    def test_best_path_counts_alone(self):
+        result = scores(path_verdict(2, 0, 0, 2, completion="clarified"), PATH_RUBRIC)
+
+        self.assertEqual((result["answer_path"], result["required_score"]), ("ask", 1.0))
+
+    def test_items_of_different_paths_never_mix(self):
+        # M2 from one path and M4 from the other would be 1.0 if mixed
+        result = scores(path_verdict(1, 2, 0, 2), PATH_RUBRIC)
+
+        self.assertEqual((result["answer_path"], result["required_score"]), ("ask", 0.75))
+
+    def test_without_paths_all_mandatory_items_count(self):
+        result = scores(path_verdict(2, 0, 0, 2), {"mandatory": PATH_RUBRIC["mandatory"]})
+
+        self.assertEqual((result["answer_path"], result["required_score"]), (None, 0.5))
+
+    def test_clarified_is_kept_only_where_the_rubric_expects_it(self):
+        kept = path_verdict(2, 0, 0, 2, completion="clarified")
+        downgraded = parse_verdict(json.dumps(verdict(completion="clarified")), RUBRIC)
+
+        self.assertEqual(kept["completion"], "clarified")
+        self.assertEqual((downgraded["completion"], downgraded["completion_downgraded"]), ("abstained", True))
+
+    def test_path_with_unknown_or_no_items_is_rejected(self):
+        for paths in ([{"path_id": "x", "items": ["M9"]}], [{"path_id": "x", "items": []}]):
+            with self.subTest(paths=paths), self.assertRaises(ValueError):
+                check_rubric(PATH_RUBRIC | {"answer_paths": paths})
+        check_rubric(PATH_RUBRIC)
 
 
 if __name__ == "__main__":
