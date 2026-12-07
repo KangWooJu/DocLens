@@ -1,0 +1,12 @@
+# Pipeline baseline bench override: fixed CPU, memory and JVM, a separate database and bucket
+# Used only by bench/pipeline/bench.py with -p doclens; the caller token is a throwaway value from the harness, never .env
+services:
+  pipeline:
+    env_file: !reset []
+    cpus: 4
+    mem_limit: 2g
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms1g -Xmx1g -XX:+UseG1GC -Xlog:gc*:file=/tmp/gc.log"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/doclens_bench
+      DOCLENS_S3_BUCKET: doclens-bench
+      DOCLENS_CALLER_TOKENS: ${BENCH_CALLER_TOKENS:?set by bench.py}
