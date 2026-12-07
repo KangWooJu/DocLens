@@ -398,7 +398,7 @@ def summarize(stream_path, expected=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("stream")
-    parser.add_argument("--case", choices=["1", "2", "3"], help="check the init event against this case")
+    parser.add_argument("--case", choices=["1", "2", "3", "4"], help="check the init event against this case")
     args = parser.parse_args()
     expected = None
     if args.case:

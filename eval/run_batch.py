@@ -92,7 +92,7 @@ def environment(args, env):
         "claude": command_output([args.claude, "--version"], env),
         "model": args.model,
         "jar": args.jar,
-        "jar_sha256": sha256(args.jar) if args.jar and "3" in args.cases else None,
+        "jar_sha256": sha256(args.jar) if args.jar and {"3", "4"} & set(args.cases) else None,
     }
 
 
@@ -105,15 +105,15 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--runs-root", type=Path, required=True)
     parser.add_argument("--model", default="claude-sonnet-5-5")
-    parser.add_argument("--jar", help="Case 3 MCP server jar, passed to run_case.py")
+    parser.add_argument("--jar", help="Case 3 and 4 MCP server jar, passed to run_case.py")
     parser.add_argument("--claude", default="claude")
     args, passthrough = parser.parse_known_args(argv)
     args.ids = [part.strip() for part in args.ids.split(",")] if args.ids else []
     args.cases = [part.strip() for part in args.cases.split(",")]
-    if not set(args.cases) <= {"1", "2", "3"}:
-        parser.error("--cases takes 1, 2 and 3")
-    if "3" in args.cases and not args.jar:
-        parser.error("Case 3 needs --jar")
+    if not set(args.cases) <= {"1", "2", "3", "4"}:
+        parser.error("--cases takes 1, 2, 3 and 4")
+    if {"3", "4"} & set(args.cases) and not args.jar:
+        parser.error("Cases 3 and 4 need --jar")
     if args.jar:
         args.jar = str(Path(args.jar).expanduser().resolve())
         passthrough += ["--jar", args.jar]

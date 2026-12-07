@@ -6,7 +6,8 @@ Runs one Spring Boot question through Claude Code headless (`claude -p`) in an i
 |---|---|---|---|
 | 1 Research | `/web-research` (`eval/skills/web-research`) | `WebSearch`, `WebFetch` | none |
 | 2 Capped research | `/web-research` | `WebSearch`, `WebFetch` | PreToolUse hook `eval/hooks/cap_web_calls.py` |
-| 3 DocLens | `/spring-research` (`skills/spring-research`) | DocLens MCP server | the skill's own caps |
+| 3 DocLens | `/spring-research` as frozen for P3-6 (`eval/skills/spring-research-p36`) | DocLens MCP server | the skill's own caps |
+| 4 DocLens + gap web | `/spring-research` (`skills/spring-research`) | DocLens MCP server, `WebSearch`, `WebFetch` on `raw.githubusercontent.com`, `github.com` and `docs.spring.io` only | the skill's own caps; the same hook caps web calls at 1 search and 2 fetches |
 
 All cases also get `Skill`, plus `Read`, `Glob` and `Grep` for the version lookup in the run's `build.gradle.kts`, and the same Stop hook `eval/hooks/final_answer_guard.py` (below). The answer contract is the same: the user's language, URL + heading path + version for every claim, and a plain statement when evidence is missing. The Case 2 caps come from the hook, not from the skill text.
 
@@ -49,12 +50,12 @@ Each run gets a fresh directory, by default `/private/tmp/doclens-eval/runs/<run
   build.gradle.kts                    Spring Boot version for the skills
   .claude/skills/<skill>/SKILL.md
   .claude/settings.json               Read(~/**) denied; Case 2 adds the hook
-  .claude/hooks/cap_web_calls.py      Case 2 only
+  .claude/hooks/cap_web_calls.py      Cases 2 and 4
   .claude/hooks/final_answer_guard.py unless --no-final-answer-guard
 <run_id>/out/
   stream.jsonl  stream-times.jsonl  stderr.txt  answer.md  record.json
-  mcp.json                            Case 3 only
-  hook-state/<session_id>.json        Case 2 only, allowed and denied counts
+  mcp.json                            Cases 3 and 4
+  hook-state/<session_id>.json        Cases 2 and 4, allowed and denied counts
   guard-state/<session_id>.json       final answer guard counts
 ```
 
@@ -146,13 +147,13 @@ python3 eval/analyze.py <runs-root> --seed 20261208
 - Parsing: the first `{` to the last `}` of the reply; every mandatory and conditional rubric item needs a score of 0, 1 or 2 (or `applies: false` for a conditional one). Completion is `answered`, `clarified`, `abstained`, `tool_failure` or `timeout`; `clarified` (the answer stops to ask for missing information, says why the answer depends on it and how to find it) is kept only when the rubric's `expected_answerability` is `requires_clarification`, otherwise it is recorded as `abstained` with `completion_downgraded`. A failed call or reply is retried once in a new session, then the pass is `judge_error` (a later call grades it again).
 - `--passes 2` grades every answer twice in separate sessions; all (run, pass) jobs are shuffled with `--seed`. `out/judge-<pass>.json` holds the item scores, citations (`supported` / `unsupported` / `unverifiable`, `version_unpinned`), version mixing, critical errors, completion, usage and cost estimate per attempt. Scores are computed by the harness: `required_score` (mandatory items only, the primary metric; with answer paths, the best path's items only, see below), `content_score` (mandatory plus applied conditional items), `citation_support_ratio` (supported over verifiable), `unverifiable_ratio`. A run that is not `success` or has no answer gets `no_answer` with score 0 and completion `timeout` or `tool_failure`, without a judge call.
 
-`retrieval.py` (Case 3 runs only, evaluator side): from the `search_docs` and `get_document_section` results in the stream it lists each call's returned `sectionId`, `documentId`, URL and heading path with their rank, and checks every rubric fact whose basis is a Pack section: hit when a returned result has the basis `section_id`, `document_hit` for the same document, first hit (call, rank), `hit_ratio`, `mandatory_hit_ratio` and each call's first hit rank. Facts without a Pack section basis (external or policy facts) are left out. Writes `out/retrieval.json`; the answering agent never sees it.
+`retrieval.py` (Case 3 and 4 runs only, evaluator side): from the `search_docs` and `get_document_section` results in the stream it lists each call's returned `sectionId`, `documentId`, URL and heading path with their rank, and checks every rubric fact whose basis is a Pack section: hit when a returned result has the basis `section_id`, `document_hit` for the same document, first hit (call, rank), `hit_ratio`, `mandatory_hit_ratio` and each call's first hit rank. Facts without a Pack section basis (external or policy facts) are left out. Writes `out/retrieval.json`; the answering agent never sees it.
 
 `analyze.py` writes `analysis.json` and `analysis.md` into the runs root:
 
 - Per run: judge values as the median over graded passes; completion 1 for `answered` or `clarified`, else 0; wall, first tool call, tool wait, model and MCP readiness seconds; main loop input (input + cache creation + cache read) and output tokens; total input over all models (page processing included); cost estimate; API calls; tool calls; tool result characters; retrieval hit ratio. Two counts from `answer.normalized.md`, code blocks removed, split into sentences at line breaks and sentence ends: `unverified_sentences` (says a claim was not confirmed or not found, or comes from general knowledge, memory or inference) and `deferral_sentences` (asks the user to check or review something, and the same sentence is about docs or an unverified claim, so checks of the user's own environment do not count). Both are pattern counts, lower is better, and are not judge scores.
 - Per question and case: mean over repetitions and coefficient of variation (sample standard deviation over mean). Per case: mean over questions, each question weighing the same, and the median CV.
-- Pairs 3v1, 3v2, 2v1 per metric over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.
+- Pairs 3v1, 3v2, 2v1, 4v1, 4v3 per metric (a pair is skipped when one of its cases has no runs) over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.
 - Judge agreement, pass 1 against pass 2: exact item agreement (same `applies` and score) and the mean absolute difference of `required_score`.
 
 ## Questions and rubrics

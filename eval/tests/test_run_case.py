@@ -31,7 +31,7 @@ class RunCaseTests(unittest.TestCase):
         self.assertIn(RUN_DIR / "project" / ".claude" / "skills" / "web-research" / "SKILL.md", files)
 
     def test_every_case_gets_the_final_answer_guard(self):
-        for case in ["1", "2", "3"]:
+        for case in ["1", "2", "3", "4"]:
             args = run_case.parse_args(["--case", case, "--question", "q", "--jar", "/x/mcp.jar", "--dry-run"])
 
             files = run_case.prepare(case, args, RUN_DIR)
@@ -41,7 +41,7 @@ class RunCaseTests(unittest.TestCase):
             self.assertIn("DOCLENS_EVAL_GUARD_MIN_CHARS=400", command)
             self.assertIn("DOCLENS_EVAL_GUARD_MAX_BLOCKS=1", command)
             self.assertIn(RUN_DIR / "project" / ".claude" / "hooks" / "final_answer_guard.py", files)
-            self.assertEqual("PreToolUse" in settings["hooks"], case == "2")
+            self.assertEqual("PreToolUse" in settings["hooks"], case in ("2", "4"))
 
     def test_case_1_without_the_guard_has_no_hook(self):
         args = run_case.parse_args(["--case", "1", "--question", "q", "--no-final-answer-guard"])
@@ -80,6 +80,36 @@ class RunCaseTests(unittest.TestCase):
         self.assertEqual(mcp["args"], ["-jar", "/x/mcp.jar"])
         self.assertEqual(mcp["env"]["DOCLENS_S3_PROFILE"], "doclens-mcp")
         self.assertIn("/spring-research q", run_case.command("3", args, RUN_DIR))
+
+    def test_case_4_adds_capped_official_web_to_the_current_skill(self):
+        args = run_case.parse_args(
+            ["--case", "4", "--question", "q", "--jar", "/x/mcp.jar", "--max-searches", "9", "--dry-run"]
+        )
+
+        cmd = run_case.command("4", args, RUN_DIR)
+        files = run_case.prepare("4", args, RUN_DIR)
+
+        allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
+        self.assertIn("WebFetch(domain:docs.spring.io)", allowed)
+        self.assertNotIn("WebFetch", allowed)
+        self.assertIn("--mcp-config", cmd)
+        command = json.loads(files[RUN_DIR / "project" / ".claude" / "settings.json"])["hooks"]["PreToolUse"][0]
+        self.assertIn("DOCLENS_EVAL_MAX_SEARCHES=1", command["hooks"][0]["command"])
+        self.assertIn("DOCLENS_EVAL_MAX_FETCHES=2", command["hooks"][0]["command"])
+        self.assertEqual(run_case.caps(args), {"WebSearch": 1, "WebFetch": 2})
+        skill = files[RUN_DIR / "project" / ".claude" / "skills" / "spring-research" / "SKILL.md"]
+        self.assertIn("Further lookups", skill)
+
+    def test_case_3_keeps_the_p3_6_frozen_skill(self):
+        args = run_case.parse_args(["--case", "3", "--question", "q", "--jar", "/x/mcp.jar", "--dry-run"])
+
+        skill = run_case.prepare("3", args, RUN_DIR)[RUN_DIR / "project" / ".claude" / "skills" / "spring-research" / "SKILL.md"]
+
+        self.assertEqual(
+            run_case.sha256(run_case.CASES["3"]["skill_dir"] / "SKILL.md"),
+            "7cb793f604426f873bc33c2faad621609c1afb978a4940f425f69446374655d2",
+        )
+        self.assertNotIn("Further lookups", skill)
 
     def test_run_dir_under_home_is_refused(self):
         with self.assertRaises(SystemExit):

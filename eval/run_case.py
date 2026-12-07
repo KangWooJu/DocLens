@@ -2,7 +2,8 @@
 
 Case 1: /web-research, WebSearch and WebFetch only
 Case 2: Case 1 plus the PreToolUse call cap hook
-Case 3: /spring-research with the DocLens MCP server
+Case 3: /spring-research with the DocLens MCP server (the P3-6 frozen skill)
+Case 4: Case 3 with the current skill, which may check unconfirmed claims on official web pages (1 search, 2 fetches)
 
 Every case gets the same Stop hook that blocks a progress-note ending once (--no-final-answer-guard turns it off).
 
@@ -76,12 +77,30 @@ CASES = {
     "3": {
         "method": "doclens-mcp",
         "skill": "spring-research",
-        "skill_dir": REPO / "skills" / "spring-research",
+        "skill_dir": REPO / "eval" / "skills" / "spring-research-p36",
         "tools": ["Skill", "Read", "Glob", "Grep"],
         "allowed": ["Skill", "mcp__doclens"],
         "mcp_servers": ["doclens"],
     },
+    "4": {
+        "method": "doclens-mcp-gap-web",
+        "skill": "spring-research",
+        "skill_dir": REPO / "skills" / "spring-research",
+        "tools": ["Skill", "Read", "Glob", "Grep", "WebSearch", "WebFetch"],
+        "allowed": [
+            "Skill",
+            "mcp__doclens",
+            "WebSearch",
+            "WebFetch(domain:raw.githubusercontent.com)",
+            "WebFetch(domain:github.com)",
+            "WebFetch(domain:docs.spring.io)",
+        ],
+        "mcp_servers": ["doclens"],
+    },
 }
+
+# Web call caps the cap hook enforces; Case 2 takes them from the command line
+GAP_WEB_CAPS = {"4": (1, 2)}
 
 # Server settings passed through to the MCP server; names and paths only, the key stays in ~/.aws
 MCP_ENV = ["DOCLENS_S3_BUCKET", "DOCLENS_S3_REGION", "DOCLENS_S3_PROFILE", "DOCLENS_PACKS", "DOCLENS_CACHE"]
@@ -107,13 +126,14 @@ def check_run_dir(run_dir):
 def settings(case, args, out):
     # Home holds the private questions, rubrics and credentials
     config = {"permissions": {"deny": ["Read(~/**)"]}}
-    if case == "2":
+    if case in ("2", "4"):
+        searches, fetches = GAP_WEB_CAPS.get(case, (args.max_searches, args.max_fetches))
         hook = out.parent / "project" / ".claude" / "hooks" / HOOK.name
         command = " ".join(
             [
                 f"DOCLENS_EVAL_CAP_DIR={shlex.quote(str(out / 'hook-state'))}",
-                f"DOCLENS_EVAL_MAX_SEARCHES={args.max_searches}",
-                f"DOCLENS_EVAL_MAX_FETCHES={args.max_fetches}",
+                f"DOCLENS_EVAL_MAX_SEARCHES={searches}",
+                f"DOCLENS_EVAL_MAX_FETCHES={fetches}",
                 "python3",
                 shlex.quote(str(hook)),
             ]
@@ -134,6 +154,14 @@ def settings(case, args, out):
         )
         config.setdefault("hooks", {})["Stop"] = [{"hooks": [{"type": "command", "command": command}]}]
     return config
+
+
+def caps(args):
+    """Web call caps the run's hook enforces, None for cases without the hook"""
+    if args.case not in ("2", "4"):
+        return None
+    searches, fetches = GAP_WEB_CAPS.get(args.case, (args.max_searches, args.max_fetches))
+    return {"WebSearch": searches, "WebFetch": fetches}
 
 
 def guard_state(out):
@@ -165,11 +193,11 @@ def prepare(case, args, run_dir):
     # No build file for questions that leave the version out on purpose
     if args.boot_version != "none":
         files[project / "build.gradle.kts"] = build_file(args.boot_version, args.dependency)
-    if case == "2":
+    if case in ("2", "4"):
         files[project / ".claude" / "hooks" / HOOK.name] = HOOK.read_text()
     if args.final_answer_guard:
         files[project / ".claude" / "hooks" / GUARD.name] = GUARD.read_text()
-    if case == "3":
+    if case in ("3", "4"):
         files[out / "mcp.json"] = json.dumps(mcp_config(args), indent=2) + "\n"
     return files
 
@@ -196,7 +224,7 @@ def command(case, args, run_dir):
         "--allowedTools",
         ",".join(spec["allowed"]),
     ]
-    if case == "3":
+    if case in ("3", "4"):
         cmd += ["--mcp-config", str(run_dir / "out" / "mcp.json")]
     if args.max_budget_usd:
         cmd += ["--max-budget-usd", args.max_budget_usd]
@@ -310,9 +338,9 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.dependency and args.boot_version == "none":
         parser.error("--dependency needs a build file; drop --boot-version none")
-    if args.case == "3":
+    if args.case in ("3", "4"):
         if not args.jar:
-            parser.error("Case 3 needs --jar or DOCLENS_MCP_JAR")
+            parser.error(f"Case {args.case} needs --jar or DOCLENS_MCP_JAR")
         args.jar = str(Path(args.jar).expanduser().resolve())
         if not args.dry_run and not Path(args.jar).is_file():
             parser.error(f"jar {args.jar} not found")
@@ -359,8 +387,8 @@ def main(argv=None):
         "skill_sha256": sha256(spec["skill_dir"] / "SKILL.md"),
         "boot_version": args.boot_version,
         "dependencies": args.dependency,
-        "caps": {"WebSearch": args.max_searches, "WebFetch": args.max_fetches} if args.case == "2" else None,
-        "hook_sha256": sha256(HOOK) if args.case == "2" else None,
+        "caps": caps(args),
+        "hook_sha256": sha256(HOOK) if args.case in ("2", "4") else None,
         "final_answer_guard": {
             "min_chars": args.guard_min_chars,
             "max_blocks": args.guard_max_blocks,
@@ -368,8 +396,8 @@ def main(argv=None):
         }
         if args.final_answer_guard
         else None,
-        "mcp": mcp_config(args) if args.case == "3" else None,
-        "jar_sha256": sha256(args.jar) if args.case == "3" else None,
+        "mcp": mcp_config(args) if args.case in ("3", "4") else None,
+        "jar_sha256": sha256(args.jar) if args.case in ("3", "4") else None,
         "timeout_s": args.timeout,
         "config_dir": env["CLAUDE_CONFIG_DIR"],
     }

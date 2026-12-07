@@ -1,4 +1,4 @@
-"""Case 3 retrieval diagnostic: did search_docs and get_document_section return the rubric facts' basis sections.
+"""Case 3 and 4 retrieval diagnostic: did search_docs and get_document_section return the rubric facts' basis sections.
 
 Usage: python3 eval/retrieval.py <runs-root> --rubrics <rubrics.jsonl>
 
@@ -101,7 +101,7 @@ def main(argv=None):
     rubrics = load_jsonl(args.rubrics)
     for record_path in sorted(args.runs_root.glob("*/out/record.json")):
         record = json.loads(record_path.read_text())
-        if record["case"] != "3":
+        if record["case"] not in ("3", "4"):
             continue
         report = diagnose(read_events(record_path.with_name("stream.jsonl")), rubrics[record["question_id"]])
         record_path.with_name("retrieval.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")

@@ -16,7 +16,7 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-PAIRS = [("3", "1"), ("3", "2"), ("2", "1")]
+PAIRS = [("3", "1"), ("3", "2"), ("2", "1"), ("4", "1"), ("4", "3")]
 
 # Metric name -> judge file field; per run the median over passes
 JUDGE_METRICS = {
