@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from analyze import analyze, bootstrap_ci, judge_agreement, wilcoxon_signed_rank  # noqa: E402
+from analyze import analyze, bootstrap_ci, hedge_counts, judge_agreement, wilcoxon_signed_rank  # noqa: E402
 
 
 def run(question, case, repetition, required, wall_s):
@@ -83,3 +83,26 @@ class AnalyzeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HedgeCountTests(unittest.TestCase):
+    def test_counts_unverified_and_deferral_sentences(self):
+        answer = (
+            "기본값은 30m입니다. 4.1.2 문서로는 확인하지 못했습니다.\n"
+            "이 값은 일반 지식에 따른 것입니다. 4.1.2 문서에서 직접 확인하세요.\n"
+            "- 확인할 점(공식 문서로 미확인): 프로필별 설정\n"
+            "```\n# 확인하지 못했습니다 inside code\n```\n"
+            "It could not confirm the default."
+        )
+
+        self.assertEqual(hedge_counts(answer), (4, 2))
+
+    def test_environment_checks_are_not_deferrals(self):
+        self.assertEqual(hedge_counts("운영 DB의 Quartz 테이블 구조를 확인하세요. 문서 원본을 따로 확인했습니다."), (0, 0))
+
+    def test_confirmed_statements_are_not_counted(self):
+        self.assertEqual(hedge_counts("공식 문서에서 확인했습니다. 버전 확인 방법은 아래와 같습니다."), (0, 0))
+
+    def test_missing_answer_gives_none(self):
+        self.assertEqual(hedge_counts(None), (None, None))
+

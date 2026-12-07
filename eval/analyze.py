@@ -11,6 +11,7 @@ Failed and timed out runs stay in with score 0 and completion 0 (judge status no
 import argparse
 import json
 import random
+import re
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -26,6 +27,37 @@ JUDGE_METRICS = {
     "version_mixing_count": "version_mixing_count",
     "critical_count": "critical_count",
 }
+
+
+# Sentence patterns for hedged and handed-back statements (P3-7 human review); counted outside code blocks
+UNVERIFIED = re.compile(
+    r"확인하지\s*(?:못|않|는\s*않)|확인되지\s*않|확인\s*못|미확인|찾지\s*못|나오지\s*않았|일반\s*지식|기억으로는|추론"
+    r"|not\s+(?:been\s+)?(?:confirmed|verified)|could\s*(?:not|n't)\s+(?:confirm|verify)",
+    re.IGNORECASE,
+)
+DEFERRAL = re.compile(
+    r"확인해\s*(?:보세요|주세요|두세요|야\s*합니다)|확인하세요|검토(?:하세요|해야|해\s*보세요)"
+    r"|(?:직접|따로|별도로)\s*(?:확인|검토)(?!했)|확인할\s*(?:점|것|항목)"
+)
+# A deferral counts only when the sentence is about docs or an unverified claim, not about the user's own environment
+DOCS = re.compile(r"문서|레퍼런스|릴리스\s*노트|공식|docs|documentation|reference", re.IGNORECASE)
+CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
+SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n")
+
+
+def hedge_counts(answer):
+    """Sentences that leave a claim unverified and sentences that hand a docs check back to the user"""
+    if answer is None:
+        return None, None
+    sentences = SENTENCE_END.split(CODE_BLOCK.sub("", answer))
+    return (
+        sum(bool(UNVERIFIED.search(sentence)) for sentence in sentences),
+        sum(
+            bool(DEFERRAL.search(sentence))
+            and bool(DOCS.search(sentence) or UNVERIFIED.search(sentence))
+            for sentence in sentences
+        ),
+    )
 
 
 def median_or_none(values):
@@ -48,7 +80,7 @@ def seconds(ms):
     return ms / 1000 if ms is not None else None
 
 
-def run_metrics(record, judges, retrieval):
+def run_metrics(record, judges, retrieval, answer=None):
     """One row of metrics for a run; None where the value is missing"""
     graded = [judge for judge in judges if judge["status"] in ("ok", "no_answer")]
     row = {name: median_or_none([judge.get(field) for judge in graded]) for name, field in JUDGE_METRICS.items()}
@@ -74,6 +106,7 @@ def run_metrics(record, judges, retrieval):
         "retrieval_hit_ratio": (retrieval or {}).get("hit_ratio"),
         "final_answer_guard_blocks": (record.get("final_answer_guard") or {}).get("blocks"),
     }
+    row["unverified_sentences"], row["deferral_sentences"] = hedge_counts(answer)
     return row
 
 
@@ -85,6 +118,8 @@ def load_runs(runs_root):
         judges = [json.loads(path.read_text()) for path in sorted(out.glob("judge-*.json"))]
         retrieval_path = out / "retrieval.json"
         retrieval = json.loads(retrieval_path.read_text()) if retrieval_path.is_file() else None
+        answer_path = out / "answer.normalized.md"
+        answer = answer_path.read_text() if answer_path.is_file() else None
         runs.append(
             {
                 "run_id": record["run_id"],
@@ -93,7 +128,7 @@ def load_runs(runs_root):
                 "repetition": record.get("repetition"),
                 "status": record["status"],
                 "judge_passes": [judge["status"] for judge in judges],
-                "metrics": run_metrics(record, judges, retrieval),
+                "metrics": run_metrics(record, judges, retrieval, answer),
                 "judges": judges,
             }
         )
