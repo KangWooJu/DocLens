@@ -299,6 +299,9 @@ class Bench:
 
     def db_state(self):
         rows = {t: int(self.db.one(f"select count(*) from pipeline.{t}")) for t in TABLES}
+        rows["chunks"] = int(self.db.one(
+            "select coalesce(sum(jsonb_array_length(s->'chunks')), 0) from pipeline.document_artifacts, "
+            "jsonb_array_elements(pack_document_json::jsonb->'sections') s") or 0)
         b = self.db.q("select build_id, status, coalesce(publication_sequence::text, ''), coalesce(pack_logical_sha256, '') "
                       "from pipeline.builds order by created_at")
         return rows, [dict(zip(("buildId", "status", "publicationSequence", "packLogicalSha256"), r.split("|"))) for r in b]
