@@ -85,6 +85,9 @@ jobs:
       # Stdlib only; no claude call
       - run: uv run --no-project --python 3.13 python -m unittest discover -s eval/tests -v
 
+      # Pipeline bench analysis helpers, stdlib only; no Docker
+      - run: uv run --no-project --python 3.13 python -m unittest discover -s bench/pipeline -v
+
   e2e:
     name: Collected build end to end
     runs-on: ubuntu-latest
