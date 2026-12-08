@@ -291,6 +291,17 @@ public class HandoffService {
                             delivery
                                     .detail()
                     );
+        } else {
+            log
+                    .info(
+                            "run {} handoff attempt {} will retry: {}",
+                            run
+                                    .runId(),
+                            run
+                                    .attemptCount(),
+                            delivery
+                                    .detail()
+                    );
         }
 
         return handoffRunRepository
