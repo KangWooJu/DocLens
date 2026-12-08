@@ -1065,6 +1065,253 @@ class McpStdioProcessTests {
                         .resolve("native")));
     }
 
+    @Test
+    @DisplayName("G5 두 프로세스 갱신: A가 n 응답 중 B가 자기 프로세스에서 n+1 설치, A는 계속 n, A 재시작 뒤 기본 검색은 n+1만, buildId=n 지정은 n")
+    void servesTheOldBuildWhileAnotherProcessInstalls() throws Exception {
+
+        Publications.Published first = Publications
+                .build(1);
+        Publications.Published second = Publications
+                .build(2);
+
+        try (FakeS3 s3 = new FakeS3()) {
+            Map<String, String> environment = updateEnvironment(s3);
+            Publications
+                    .serve(
+                            s3,
+                            first
+                    );
+            process = start(
+                    environment,
+                    List
+                            .of(),
+                    null
+            );
+            BufferedReader stdoutA = reader(process);
+            OutputStream stdinA = process
+                    .getOutputStream();
+
+            initialize(
+                    stdinA,
+                    stdoutA
+            );
+            awaitPublished(
+                    stdinA,
+                    stdoutA
+            );
+            assertSearch(
+                    search(
+                            stdinA,
+                            stdoutA,
+                            null
+                    ),
+                    first
+            );
+
+            Publications
+                    .serve(
+                            s3,
+                            second
+                    );
+            Process other = start(
+                    environment,
+                    List
+                            .of(),
+                    null
+            );
+
+            try {
+                BufferedReader stdoutB = reader(other);
+                OutputStream stdinB = other
+                        .getOutputStream();
+
+                initialize(
+                        stdinB,
+                        stdoutB
+                );
+                awaitPublished(
+                        stdinB,
+                        stdoutB
+                );
+                assertSearch(
+                        search(
+                                stdinB,
+                                stdoutB,
+                                null
+                        ),
+                        second
+                );
+                stdinB
+                        .close();
+                assertTrue(other
+                        .waitFor(
+                                RESPONSE_TIMEOUT_SECONDS,
+                                TimeUnit.SECONDS
+                        ));
+            } finally {
+                other
+                        .destroyForcibly();
+            }
+
+            assertTrue(Files
+                    .isRegularFile(cacheRoot
+                            .resolve(second
+                                    .objectKey())));
+            assertSearch(
+                    search(
+                            stdinA,
+                            stdoutA,
+                            null
+                    ),
+                    first
+            );
+            stdinA
+                    .close();
+            assertTrue(process
+                    .waitFor(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    ));
+
+            process = start(
+                    environment,
+                    List
+                            .of(),
+                    null
+            );
+            BufferedReader stdoutRestarted = reader(process);
+            OutputStream stdinRestarted = process
+                    .getOutputStream();
+
+            initialize(
+                    stdinRestarted,
+                    stdoutRestarted
+            );
+            awaitPublished(
+                    stdinRestarted,
+                    stdoutRestarted
+            );
+            assertSearch(
+                    search(
+                            stdinRestarted,
+                            stdoutRestarted,
+                            null
+                    ),
+                    second
+            );
+            assertSearch(
+                    search(
+                            stdinRestarted,
+                            stdoutRestarted,
+                            first
+                                    .buildId()
+                    ),
+                    first
+            );
+            stdinRestarted
+                    .close();
+            assertTrue(process
+                    .waitFor(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    ));
+        }
+    }
+
+    // 가짜 S3에서 시험 Pack을 갱신하는 서버 환경 변수
+    private static Map<String, String> updateEnvironment(FakeS3 s3) {
+
+        return Map
+                .of(
+                        "DOCLENS_S3_BUCKET",
+                        FakeS3.BUCKET,
+                        "DOCLENS_S3_REGION",
+                        "us-east-1",
+                        "DOCLENS_S3_PROFILE",
+                        FakeS3.PROFILE,
+                        "DOCLENS_S3_ENDPOINT",
+                        s3
+                                .endpoint(),
+                        "DOCLENS_PACKS",
+                        Publications.PACK_ID,
+                        "AWS_SHARED_CREDENTIALS_FILE",
+                        s3
+                                .credentialsFile()
+                                .toString(),
+                        "AWS_CONFIG_FILE",
+                        s3
+                                .configFile()
+                                .toString()
+                );
+    }
+
+    // 서버 프로세스 stdout reader
+    private static BufferedReader reader(Process server) {
+
+        return new BufferedReader(new InputStreamReader(
+                server
+                        .getInputStream(),
+                StandardCharsets.UTF_8
+        ));
+    }
+
+    // 시험 Pack의 publication 검색 결과, buildId가 null이면 지정하지 않음
+    private JsonNode search(
+            OutputStream stdin,
+            BufferedReader stdout,
+            String buildId
+    ) throws Exception {
+
+        return request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":\"search\",\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"search_docs\",\"arguments\":{\"query\":\"publication\","
+                        + "\"project\":\"spring-boot\",\"exactVersion\":\"4.0.0\""
+                        + (buildId == null ? "" : ",\"buildId\":\"" + buildId + "\"")
+                        + ",\"includeProvenance\":true}}}"
+        )
+                .at("/result/structuredContent");
+    }
+
+    // 검색 결과가 모두 그 발행의 Build와 내용
+    private static void assertSearch(
+            JsonNode search,
+            Publications.Published published
+    ) {
+
+        assertEquals(
+                published
+                        .buildId(),
+                search
+                        .at("/resolved/buildId")
+                        .asString(),
+                search
+                        .toString()
+        );
+        assertFalse(search
+                .at("/results")
+                .isEmpty());
+
+        for (JsonNode result : search
+                .at("/results")) {
+            assertEquals(
+                    "Spring Boot overview publication " + published
+                            .sequence(),
+                    result
+                            .at("/text")
+                            .asString()
+            );
+            assertEquals(
+                    published
+                            .buildId(),
+                    result
+                            .at("/citation/buildId")
+                            .asString()
+            );
+        }
+    }
+
     // 작업 디렉터리와 그 부모에 갱신 설정을 바꾸고 기동을 깨는 설정 파일과 .env
     private static void writeHostileConfiguration(
             Path project,

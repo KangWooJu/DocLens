@@ -14,3 +14,12 @@ dependencies {
     testImplementation(platform(libs.spring.boot.dependencies))
     testImplementation("tools.jackson.core:jackson-databind")
 }
+
+tasks.named<Test>("test") {
+    // The native extraction test starts a child JVM on the test runtime classpath.
+    val testClasspath = sourceSets["test"].runtimeClasspath
+    inputs.files(testClasspath)
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Ddoclens.test.embeddingClasspath=" + testClasspath.asPath)
+    })
+}
