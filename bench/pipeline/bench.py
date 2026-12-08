@@ -108,7 +108,9 @@ class Psql:
 
     def __init__(self, db=DB):
         self.p = subprocess.Popen(
-            ["docker", "exec", "-i", PG, "psql", "-U", "doclens", "-d", db, "-AtqX", "-v", "ON_ERROR_STOP=1"],
+            # NOTICE lines arrive on stderr out of order with the stdout marker, so keep only warnings and errors
+            ["docker", "exec", "-i", "-e", "PGOPTIONS=-c client_min_messages=warning", PG,
+             "psql", "-U", "doclens", "-d", db, "-AtqX", "-v", "ON_ERROR_STOP=1"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
         )
 
