@@ -88,6 +88,9 @@ jobs:
       # Pipeline bench analysis helpers, stdlib only; no Docker
       - run: uv run --no-project --python 3.13 python -m unittest discover -s bench/pipeline -v
 
+      # Retrieval bench metrics and query set helpers, stdlib only; no server
+      - run: uv run --no-project --python 3.13 python -m unittest discover -s bench/retrieval -v
+
   e2e:
     name: Collected build end to end
     runs-on: ubuntu-latest
