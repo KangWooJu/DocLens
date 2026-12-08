@@ -278,7 +278,8 @@ class SearchServiceTests {
                         snapshot,
                         pack,
                         query,
-                        documentTypes
+                        documentTypes,
+                        null
                 );
     }
 }

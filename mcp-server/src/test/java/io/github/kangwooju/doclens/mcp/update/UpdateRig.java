@@ -8,6 +8,10 @@ import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
 import io.github.kangwooju.doclens.mcp.pack.policy.VersionOrderPolicy;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore;
+import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
+import io.github.kangwooju.doclens.mcp.search.service.QueryEmbeddingService;
+import io.github.kangwooju.doclens.mcp.search.store.PackVectorStore;
+import io.github.kangwooju.doclens.mcp.search.type.SearchMode;
 import io.github.kangwooju.doclens.mcp.update.dto.UpdateProperties;
 import io.github.kangwooju.doclens.mcp.update.facade.PackUpdateFacade;
 import io.github.kangwooju.doclens.mcp.update.handler.S3ManifestHandler;
@@ -26,12 +30,45 @@ public final class UpdateRig implements AutoCloseable {
 
     private final PackUpdateFacade packUpdateFacade;
 
-    /** 캐시 루트와 설정, 저장소 대역(null이면 실제), 검색 쪽과 함께 쓰는 Pack 서비스(null이면 새로) */
+    /** 캐시 루트와 설정, 저장소 대역(null이면 실제), 검색 쪽과 함께 쓰는 Pack 서비스(null이면 새로), BM25 검색 */
     public UpdateRig(
             Path cacheRoot,
             UpdateProperties properties,
             PackInstallStore packInstallStore,
             InstalledPackService installedPackService
+    ) {
+
+        this(
+                cacheRoot,
+                properties,
+                packInstallStore,
+                installedPackService,
+                new QueryEmbeddingService(
+                        SearchFixtures
+                                .properties(
+                                        cacheRoot,
+                                        SearchMode.BM25,
+                                        cacheRoot
+                                                .resolve("models")
+                                ),
+                        new PackVectorStore(SearchFixtures
+                                .properties(
+                                        cacheRoot,
+                                        SearchMode.BM25,
+                                        cacheRoot
+                                                .resolve("models")
+                                ))
+                )
+        );
+    }
+
+    /** 캐시 루트와 설정, 저장소 대역(null이면 실제), Pack 서비스(null이면 새로), 공개 전 적재할 검색 서비스 */
+    public UpdateRig(
+            Path cacheRoot,
+            UpdateProperties properties,
+            PackInstallStore packInstallStore,
+            InstalledPackService installedPackService,
+            QueryEmbeddingService queryEmbeddingService
     ) {
 
         CacheDirectory cacheDirectory = new CacheDirectory(cacheRoot);
@@ -62,7 +99,8 @@ public final class UpdateRig implements AutoCloseable {
                                 store
                         )
                 ),
-                properties
+                properties,
+                queryEmbeddingService
         );
     }
 

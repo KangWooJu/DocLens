@@ -18,6 +18,7 @@ import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.policy.VersionOrderPolicy;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore;
+import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
 import io.github.kangwooju.doclens.mcp.status.dto.StatusAttributes;
 
 @DisplayName("서버 상태 Facade")
@@ -53,7 +54,10 @@ class StatusFacadeTests {
                             "test",
                             "2025-06-18"
                     ),
-                    service
+                    service,
+                    SearchFixtures
+                            .unpublished(cacheRoot)
+                            .queryEmbeddingService()
             );
             StatusAttributes before = facade
                     .status()

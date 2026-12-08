@@ -14,11 +14,13 @@ import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkHit;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchPage;
+import io.github.kangwooju.doclens.mcp.search.dto.SearchPlan;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchRequest;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionHit;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionPage;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionRequest;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionResult;
+import io.github.kangwooju.doclens.mcp.search.service.QueryEmbeddingService;
 import io.github.kangwooju.doclens.mcp.search.service.SearchService;
 import lombok.RequiredArgsConstructor;
 
@@ -31,7 +33,12 @@ public class SearchFacade {
 
     private final SearchService searchService;
 
-    /** 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개 전이나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND */
+    private final QueryEmbeddingService queryEmbeddingService;
+
+    /**
+     * 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개 전이나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND
+     * 검색 방식은 DOCLENS_SEARCH_MODE와 그 Pack의 벡터 상태로 정함
+     */
     public SearchPage search(SearchRequest request) {
 
         InstalledPack pack = pack(
@@ -42,6 +49,12 @@ public class SearchFacade {
                 request
                         .buildId()
         );
+        SearchPlan plan = queryEmbeddingService
+                .plan(
+                        pack,
+                        request
+                                .query()
+                );
         List<ChunkHit> hits = searchService
                 .candidates(
                         installedPackService
@@ -50,7 +63,9 @@ public class SearchFacade {
                         request
                                 .query(),
                         request
-                                .documentTypes()
+                                .documentTypes(),
+                        plan
+                                .vectorQuery()
                 );
         int count = Math
                 .min(
@@ -78,7 +93,9 @@ public class SearchFacade {
                         .readiness(),
                 ResolvedPack
                         .from(pack),
-                results
+                results,
+                plan
+                        .retrieval()
         );
     }
 

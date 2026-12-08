@@ -54,7 +54,29 @@ public class ToolResponses {
                 results,
                 requestedBudget,
                 truncated,
-                count -> null
+                count -> null,
+                null
+        );
+    }
+
+    /** 검색 방식(null이면 빼고)을 함께 담은 성공 응답, 예산 계산은 retrieval까지 포함한 응답 전체 기준 */
+    public CallToolResult success(
+            Readiness readiness,
+            Object resolved,
+            List<?> results,
+            int requestedBudget,
+            boolean truncated,
+            Object retrieval
+    ) {
+
+        return success(
+                readiness,
+                resolved,
+                results,
+                requestedBudget,
+                truncated,
+                count -> null,
+                retrieval
         );
     }
 
@@ -76,7 +98,8 @@ public class ToolResponses {
                 results,
                 requestedBudget,
                 false,
-                nextFromOrdinal
+                nextFromOrdinal,
+                null
         );
     }
 
@@ -162,7 +185,8 @@ public class ToolResponses {
             List<?> results,
             int requestedBudget,
             boolean truncated,
-            IntFunction<Integer> nextFromOrdinal
+            IntFunction<Integer> nextFromOrdinal,
+            Object retrieval
     ) {
 
         int total = results
@@ -179,7 +203,8 @@ public class ToolResponses {
                         requestedBudget,
                         truncated || count < total,
                         nextFromOrdinal
-                                .apply(count)
+                                .apply(count),
+                        retrieval
                 );
 
         for (int count = total; count > 0; count--) {

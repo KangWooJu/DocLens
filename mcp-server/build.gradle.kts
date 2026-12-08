@@ -8,6 +8,7 @@ springBoot {
 
 dependencies {
     implementation(project(":knowledge-core"))
+    implementation(project(":embedding-onnx"))
     implementation("org.springframework.boot:spring-boot-starter")
     implementation(libs.mcp.core)
     implementation(libs.mcp.json.jackson3)
@@ -27,6 +28,7 @@ dependencies {
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(testFixtures(project(":knowledge-core")))
+    testImplementation(testFixtures(project(":embedding-onnx")))
     testImplementation(libs.archunit.junit5)
 }
 

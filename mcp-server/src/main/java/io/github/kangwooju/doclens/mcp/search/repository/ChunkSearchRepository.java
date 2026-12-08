@@ -6,7 +6,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.stereotype.Repository;
 
@@ -20,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * Pack 하나의 청크 후보 검색 SQL
  * BM25 결과와 식별자 일치 결과를 합친 뒤 식별자 일치, bm25 점수, chunkId 순 정렬
+ * 벡터로만 찾은 청크는 rowid로 같은 칸을 읽음
  */
 @Repository
 @RequiredArgsConstructor
@@ -74,6 +78,63 @@ public class ChunkSearchRepository {
                 }
 
                 return hits;
+            }
+        }
+    }
+
+    /** rowid 목록의 청크 행(검색 SQL과 같은 칸, 점수 없음, 식별자 불일치), 받은 rowid 순서, 없는 rowid는 빠짐 */
+    public List<ChunkHit> findByRowids(
+            Connection connection,
+            List<Long> rowids
+    ) throws SQLException {
+
+        if (rowids
+                .isEmpty()) {
+            return List
+                    .of();
+        }
+
+        String sql = "SELECT c.rowid AS chunk_rowid, c.chunk_id, c.document_id, c.section_id, c.content,"
+                + " s.parent_section_id, d.url, d.applicability, d.exact_version, s.anchor, s.heading_path,"
+                + " d.source_map_json AS document_source_map, c.source_map_json AS chunk_source_map,"
+                + " NULL AS score, 0 AS exact_match"
+                + " FROM chunks c"
+                + " JOIN documents d ON d.document_id = c.document_id"
+                + " JOIN sections s ON s.section_id = c.section_id"
+                + " WHERE c.rowid IN (" + placeholders(rowids
+                        .size()) + ")";
+
+        try (PreparedStatement statement = connection
+                .prepareStatement(sql)) {
+            for (int index = 0; index < rowids
+                    .size(); index++) {
+                statement
+                        .setLong(
+                                index + 1,
+                                rowids
+                                        .get(index)
+                        );
+            }
+
+            try (ResultSet rows = statement
+                    .executeQuery()) {
+                Map<Long, ChunkHit> byRowid = new HashMap<>();
+
+                while (rows
+                        .next()) {
+                    byRowid
+                            .put(
+                                    rows
+                                            .getLong("chunk_rowid"),
+                                    hit(rows)
+                            );
+                }
+
+                return rowids
+                        .stream()
+                        .map(byRowid::get)
+                        .filter(Objects::nonNull)
+                        .toList();
             }
         }
     }
@@ -179,7 +240,10 @@ public class ChunkSearchRepository {
                         ),
                 lexicalScore,
                 rows
-                        .getBoolean("exact_match")
+                        .getBoolean("exact_match"),
+                null,
+                null,
+                "BM25"
         );
     }
 

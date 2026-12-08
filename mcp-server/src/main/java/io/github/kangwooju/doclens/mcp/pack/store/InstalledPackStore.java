@@ -20,7 +20,9 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
+import io.github.kangwooju.doclens.core.pack.dto.PackEmbedding;
 import io.github.kangwooju.doclens.core.pack.dto.PackInfo;
+import io.github.kangwooju.doclens.core.pack.dto.PackVectors;
 import io.github.kangwooju.doclens.core.pack.exception.PackValidationException;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.core.pack.support.PackFiles;
@@ -136,6 +138,28 @@ public class InstalledPackStore {
                 PackReader.Query<T> query
         ) throws SQLException {
 
+            return reader(pack)
+                    .query(query);
+        }
+
+        /** 설치 Pack 하나의 embedding 메타 요약, 벡터 없는 Pack이면 null */
+        public PackEmbedding embedding(InstalledPack pack) {
+
+            return reader(pack)
+                    .info()
+                    .embedding();
+        }
+
+        /** 설치 Pack 하나의 벡터 전체, 벡터 없는 Pack이면 IllegalStateException */
+        public PackVectors vectors(InstalledPack pack) throws SQLException {
+
+            return reader(pack)
+                    .vectors();
+        }
+
+        // 설치 Pack 하나의 Reader, 없으면 IllegalArgumentException
+        private PackReader reader(InstalledPack pack) {
+
             PackReader reader = readers
                     .get(pack);
 
@@ -144,8 +168,7 @@ public class InstalledPackStore {
                         .packId());
             }
 
-            return reader
-                    .query(query);
+            return reader;
         }
 
         /** 열어 둔 Reader 모두 닫기 */
