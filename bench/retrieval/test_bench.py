@@ -1,5 +1,6 @@
 """Checks of the retrieval bench metrics, qrels and query set; synthetic data only, no server"""
 
+import argparse
 import json
 import sqlite3
 import tempfile
@@ -90,10 +91,10 @@ class CompareTests(unittest.TestCase):
 
     @staticmethod
     def fake_run(values):
-        """Synthetic run: key -> (question_id, set, value)"""
+        """Synthetic run: key -> (question_id, set, value); en and agent rows are English"""
         return {"queries": [
-            {"key": k, "question_id": qid, "set": s, "qtype": "other", "lang": "ko", "category": "A",
-             "metrics": {"ndcg@10": v}}
+            {"key": k, "question_id": qid, "set": s, "qtype": "other", "lang": "ko" if s == "orig" else "en",
+             "category": "A", "metrics": {"ndcg@10": v}}
             for k, (qid, s, v) in values.items()
         ]}
 
@@ -119,8 +120,18 @@ class CompareTests(unittest.TestCase):
         self.assertAlmostEqual(result["ko-en effect"]["mean_difference"], 0.5 - 0.1)
 
     def test_question_means_weigh_each_question_once(self):
-        rows = [{"question_id": "X1", "metrics": {"m": 1.0}}] * 3 + [{"question_id": "X2", "metrics": {"m": 0.0}}]
+        rows = [{"question_id": "X1", "set": "agent", "metrics": {"m": 1.0}}] * 3 + [
+            {"question_id": "X2", "set": "agent", "metrics": {"m": 0.0}}]
         self.assertEqual(sorted(bench.question_means(rows, "m")), [0.0, 1.0])
+
+    def test_lang_en_weighs_the_q_en_query_and_the_agent_block_equally(self):
+        base = self.fake_run({"e": ("X1", "en", 0.0), "a1": ("X1", "agent", 0.0), "a2": ("X1", "agent", 0.0),
+                              "a3": ("X1", "agent", 0.0), "k": ("X1", "orig", 0.0)})
+        other = self.fake_run({"e": ("X1", "en", 0.4), "a1": ("X1", "agent", 1.0), "a2": ("X1", "agent", 0.0),
+                               "a3": ("X1", "agent", 0.2), "k": ("X1", "orig", 0.9)})
+        result = bench.compare(base, other, "ndcg@10", 1)
+        self.assertAlmostEqual(result["lang/en"]["mean_difference"], (0.4 + 0.4) / 2)
+        self.assertNotIn("orig", {r["set"] for r in other["queries"] if "lang/en" in bench.group_names(r)})
 
 
 class SplitTests(unittest.TestCase):
@@ -161,13 +172,79 @@ class SplitTests(unittest.TestCase):
 
 
 class RankIdentityTests(unittest.TestCase):
-    def test_rank_identity_compares_the_shorter_prefix_and_lists_mismatches(self):
+    def test_rank_identity_allows_a_shorter_list_only_when_it_was_truncated(self):
         def run(rankings):
-            return {"queries": [{"key": k, "result": {"chunks": v}} for k, v in rankings.items()]}
+            return {"queries": [{"key": k, "result": {"chunks": v, "truncated": t}} for k, (v, t) in rankings.items()]}
 
-        base = run({"q1": ["a", "b", "c"], "q2": ["a", "b"], "q3": ["x"]})
-        other = run({"q1": ["a", "b"], "q2": ["b", "a"], "q4": ["y"]})
-        self.assertEqual(bench.rank_identity(base, other), {"queries": 2, "mismatches": 1, "mismatched_keys": ["q2"]})
+        base = run({"cut": (["a", "b", "c"], False), "short": (["a", "b", "c"], False), "order": (["a", "b"], False),
+                    "only-base": (["x"], False)})
+        other = run({"cut": (["a", "b"], True), "short": (["a", "b"], False), "order": (["b", "a"], False),
+                     "only-other": (["y"], False)})
+        self.assertEqual(bench.rank_identity(base, other),
+                         {"queries": 3, "mismatches": 2, "mismatched_keys": ["order", "short"]})
+
+
+class StatusTests(unittest.TestCase):
+    @staticmethod
+    def args(**kwargs):
+        defaults = {"expect_build": "b1", "expect_mode": "bm25", "expect_model_key": None, "expect_pack_sha": None,
+                    "require_retrieval": False, "cache": "."}
+        return argparse.Namespace(**{**defaults, **kwargs})
+
+    def test_v040_status_vouches_only_for_bm25(self):
+        status = {"installedBuilds": [{"buildId": "b1"}]}
+        bench.check_status(status, self.args())
+        with self.assertRaises(RuntimeError):
+            bench.check_status(status, self.args(expect_mode="hybrid"))
+        with self.assertRaises(RuntimeError):
+            bench.check_status(status, self.args(expect_model_key="m1"))
+
+    def test_search_status_must_report_the_expected_mode_and_model_for_the_build(self):
+        status = {"installedBuilds": [{"buildId": "b1"}],
+                  "search": {"modeRequested": "hybrid", "modelKey": "m1",
+                             "packs": [{"buildId": "b1", "modeEffective": "hybrid", "modelKey": "m1"}]}}
+        bench.check_status(status, self.args(expect_mode="hybrid", expect_model_key="m1"))
+        with self.assertRaises(RuntimeError):
+            bench.check_status(status, self.args(expect_mode="bm25"))
+        with self.assertRaises(RuntimeError):
+            bench.check_status(status, self.args(expect_mode="hybrid", expect_model_key="m2"))
+
+    def test_pack_sha_must_match_every_pack_in_the_cache(self):
+        with tempfile.TemporaryDirectory() as cache:
+            pack = Path(cache, "packs", "p", "b1", "x.pack")
+            pack.parent.mkdir(parents=True)
+            pack.write_bytes(b"pack")
+            good = bench.hashlib.sha256(b"pack").hexdigest()
+            bench.check_status({"installedBuilds": [{"buildId": "b1"}]}, self.args(cache=cache, expect_pack_sha=good))
+            with self.assertRaises(RuntimeError):
+                bench.check_status({"installedBuilds": [{"buildId": "b1"}]}, self.args(cache=cache, expect_pack_sha="0"))
+
+    def test_missing_retrieval_object_is_unknown_and_fails_only_when_required(self):
+        class FakeServer:
+            def tool(self, name, arguments):
+                return {"structuredContent": {"results": [], "resolved": {"buildId": "b1"}}}, 1.0
+
+        args = self.args(expect_mode="hybrid", project="p", version="v", top_k=5, max_context_tokens=10)
+        outcome, _ = bench.search(FakeServer(), "q", args, {})
+        self.assertEqual(outcome["used"], "unknown")
+        with self.assertRaises(RuntimeError):
+            bench.search(FakeServer(), "q", self.args(require_retrieval=True, project="p", version="v", top_k=5,
+                                                      max_context_tokens=10), {})
+
+
+class EnglishRowsTests(unittest.TestCase):
+    def test_english_rows_copy_the_orig_row_with_the_translation(self):
+        rows = [{"key": "orig:T01:x", "set": "orig", "question_id": "T01", "lang": "ko", "query": "포트 바꾸기",
+                 "qrels": {"s": 2}, "split": "T", "identifier": False},
+                {"key": "agent:T01:y", "set": "agent", "question_id": "T01", "lang": "en", "query": "port"}]
+        out = bench.english_rows(rows, [{"question_id": "T01", "query": "change server.port"}], {"server.port"})
+        self.assertEqual(len(out), 1)
+        self.assertEqual((out[0]["set"], out[0]["lang"], out[0]["qrels"], out[0]["identifier"]), ("en", "en", {"s": 2}, True))
+        self.assertTrue(out[0]["key"].startswith("en:T01:"))
+        with self.assertRaises(SystemExit):
+            bench.english_rows(rows, [], set())
+        with self.assertRaises(SystemExit):
+            bench.english_rows(rows, [{"question_id": "T01", "query": "포트"}], set())
 
 
 class QuerySetTests(unittest.TestCase):
