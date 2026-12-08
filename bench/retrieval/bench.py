@@ -3,6 +3,7 @@
 Commands:
   queries  build a query set (original questions and the queries agents sent) with qrels from rubric files
   split    split a query set into select (T and D questions) and final (F questions) files, flag identifier queries
+  en       Q-en rows: the orig rows of a split file with English translations (set and lang en)
   run      start one mcp-server jar over stdio, send every query, write rankings, metrics and timings
   compare  paired comparison of two runs on the same query set, with questions as the unit
   ranks    rank identity of two runs: chunk order of each query over the shorter list
@@ -18,10 +19,12 @@ import os
 import platform
 import random
 import re
+import signal
 import sqlite3
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -139,6 +142,31 @@ def cmd_queries(args):
     for row in rows:
         counts[f"{row['set']}/{row['qtype']}/{row['lang']}"] = counts.get(f"{row['set']}/{row['qtype']}/{row['lang']}", 0) + 1
     print(json.dumps({"queries": len(rows), "by_set_type_lang": counts, "no_qrels": skipped}, indent=2))
+
+
+def english_rows(rows, translations, identifiers):
+    """Q-en rows: each orig row with its translated query, set and lang en, flagged like split does"""
+    english = {t["question_id"]: t["query"] for t in translations}
+    originals = [row for row in rows if row["set"] == "orig"]
+    missing = sorted({row["question_id"] for row in originals} ^ english.keys())
+    if missing:
+        raise SystemExit(f"translations and orig questions differ: {missing}")
+    if any(HANGUL.search(query) for query in english.values()):
+        raise SystemExit("a translation still holds Hangul")
+    out = []
+    for row in originals:
+        query = english[row["question_id"]]
+        base = {k: v for k, v in row.items() if k not in ("split", "identifier")}
+        out.append({**base, "key": f"en:{row['question_id']}:{hashlib.sha256(query.encode()).hexdigest()[:12]}",
+                    "set": "en", "lang": "en", "query": query})
+    return split_rows(out, identifiers)
+
+
+def cmd_en(args):
+    rows = english_rows(load_jsonl(args.queries), load_jsonl(args.translations), pack_identifiers(args.pack))
+    args.out.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+    print(json.dumps({"path": str(args.out), "sha256": hashlib.sha256(args.out.read_bytes()).hexdigest(),
+                      "rows": len(rows), "identifier": sum(r["identifier"] for r in rows)}, indent=2))
 
 
 # Java String.strip() whitespace (Character.isWhitespace) and Pattern "\\s+" (ASCII only), so the port splits like the server
@@ -261,18 +289,24 @@ def percentile(values, q):
     return ordered[min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))] if ordered else None
 
 
-def question_means(rows, metric, value=lambda row, metric: row["metrics"][metric]):
-    """Mean per question, so questions with many agent queries weigh the same as the others"""
+def per_question(pairs):
+    """(row, value) pairs to one value per question: mean within each set first, then the sets weigh equally.
+    In lang/en a question's Q-en query and its block of agent queries count half each"""
     by_question = {}
-    for row in rows:
-        by_question.setdefault(row["question_id"], []).append(value(row, metric))
-    return [statistics.fmean(values) for values in by_question.values()]
+    for row, value in pairs:
+        by_question.setdefault(row["question_id"], {}).setdefault(row["set"], []).append(value)
+    return {qid: statistics.fmean(statistics.fmean(v) for v in sets.values()) for qid, sets in by_question.items()}
+
+
+def question_means(rows, metric):
+    return list(per_question((row, row["metrics"][metric]) for row in rows).values())
 
 
 def group_names(row):
-    """Report groups of a query row: all, its set, and the set crossed with type, language, category and identifier"""
+    """Report groups of a query row: all, its set, the set crossed with type, language, category and identifier,
+    and lang/<lang> across sets (lang/en holds Q-en and Q-agent)"""
     names = ["all", row["set"], f"{row['set']}/{row['qtype']}", f"{row['set']}/{row['lang']}",
-             f"{row['set']}/{row['category']}"]
+             f"{row['set']}/{row['category']}", f"lang/{row['lang']}"]
     if row.get("identifier"):
         names.append(f"{row['set']}/identifier-query")
     return names
@@ -312,10 +346,24 @@ class Server:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("DOCLENS_", "AWS_"))}
         env.update(extra_env or {})
         env["DOCLENS_CACHE"] = str(cache)
+        command = [java, *jvm_args, "-jar", str(jar)]
+        # macOS /usr/bin/time -l reports the JVM's max RSS on exit; ps samples stay as a second reading
+        self.timed = sys.platform == "darwin" and Path("/usr/bin/time").exists()
+        self.time_log = tempfile.TemporaryFile("w+") if self.timed else subprocess.DEVNULL
         self.process = subprocess.Popen(
-            [java, *jvm_args, "-jar", str(jar)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env=env, text=True, cwd=str(cache),
+            ["/usr/bin/time", "-l", *command] if self.timed else command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=self.time_log, env=env, text=True, cwd=str(cache),
         )
+        self.pid = self.process.pid
+        if self.timed:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                child = subprocess.run(["pgrep", "-P", str(self.process.pid)], capture_output=True, text=True).stdout.split()
+                if child:
+                    self.pid = int(child[0])
+                    break
+                time.sleep(0.05)
+        self.time_rss_max_bytes = None
         self.next_id = 0
         self.rss_max_kb = 0
         self._stop = threading.Event()
@@ -358,22 +406,30 @@ class Server:
 
     def heap_used_kb(self):
         """Heap used after a full GC"""
-        subprocess.run(["jcmd", str(self.process.pid), "GC.run"], capture_output=True, text=True)
-        out = subprocess.run(["jcmd", str(self.process.pid), "GC.heap_info"], capture_output=True, text=True).stdout
+        subprocess.run(["jcmd", str(self.pid), "GC.run"], capture_output=True, text=True)
+        out = subprocess.run(["jcmd", str(self.pid), "GC.heap_info"], capture_output=True, text=True).stdout
         match = re.search(r"used (\d+)K", out)
         return int(match.group(1)) if match else None
 
     def _sample_rss(self):
         while not self._stop.is_set() and self.process.poll() is None:
-            out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.process.pid)], capture_output=True, text=True)
+            out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.pid)], capture_output=True, text=True)
             if out.stdout.strip():
                 self.rss_max_kb = max(self.rss_max_kb, int(out.stdout.split()[0]))
             self._stop.wait(0.2)
 
     def close(self):
         self._stop.set()
-        self.process.kill()
+        if self.timed and self.pid != self.process.pid:
+            os.kill(self.pid, signal.SIGKILL)
+        else:
+            self.process.kill()
         self.process.wait()
+        if self.timed:
+            self.time_log.seek(0)
+            match = re.search(r"(\d+)\s+maximum resident set size", self.time_log.read())
+            self.time_rss_max_bytes = int(match.group(1)) if match else None
+            self.time_log.close()
 
 
 def search(server, query, args, extra):
@@ -384,9 +440,11 @@ def search(server, query, args, extra):
     if result.get("isError"):
         raise RuntimeError(f"search_docs failed: {content}")
     results = content.get("results") or []
-    # v0.4.0 responses carry no retrieval object and always answer with BM25
-    used = (content.get("retrieval") or {}).get("used", "bm25")
-    if used != args.expect_mode:
+    # no retrieval object (v0.4.0, or includeProvenance=false): the mode is unknown here and get_status vouches for it
+    used = (content.get("retrieval") or {}).get("used")
+    if used is None and args.require_retrieval:
+        raise RuntimeError(f"search response has no retrieval object but --require-retrieval was given: {query!r}")
+    if used is not None and used != args.expect_mode:
         raise RuntimeError(f"search answered with {used}, expected {args.expect_mode}: {query!r}")
     build = (content.get("resolved") or {}).get("buildId")
     if args.expect_build and build != args.expect_build:
@@ -397,7 +455,7 @@ def search(server, query, args, extra):
         "returned": len(results),
         "truncated": bool(content.get("truncated")),
         "build": build,
-        "used": used,
+        "used": used or "unknown",
     }, millis
 
 
@@ -406,12 +464,31 @@ def check_status(attributes, args):
     builds = [b.get("buildId") for b in attributes.get("installedBuilds") or []]
     if args.expect_build and builds != [args.expect_build]:
         raise RuntimeError(f"cache serves builds {builds}, expected only {args.expect_build}")
+    search = attributes.get("search")
+    packs = [p for p in (search or {}).get("packs") or [] if not args.expect_build or p.get("buildId") == args.expect_build]
+    if search is None:
+        # v0.4.0 has no search attributes and answers with BM25 only
+        if args.expect_mode != "bm25":
+            raise RuntimeError(f"get_status has no search attributes, cannot vouch for mode {args.expect_mode}")
+    else:
+        if not packs:
+            raise RuntimeError(f"get_status search.packs has no entry for build {args.expect_build}")
+        modes = {p.get("modeEffective") for p in packs}
+        if modes != {args.expect_mode}:
+            raise RuntimeError(f"get_status search.packs modeEffective {modes}, expected {args.expect_mode}")
     if args.expect_model_key:
-        model = (attributes.get("embedding") or {}).get("modelKey")
-        if model is None:
-            raise RuntimeError("get_status has no embedding.modelKey but --expect-model-key was given")
-        if model != args.expect_model_key:
-            raise RuntimeError(f"server model {model}, expected {args.expect_model_key}")
+        keys = {(search or {}).get("modelKey")} | {p.get("modelKey") for p in packs}
+        if search is None or keys != {args.expect_model_key}:
+            raise RuntimeError(f"get_status search modelKey {keys if search else 'missing'}, expected {args.expect_model_key}")
+    if args.expect_pack_sha:
+        shas = set(pack_files(args.cache).values())
+        if shas != {args.expect_pack_sha}:
+            raise RuntimeError(f"cache Pack sha256 {shas}, expected only {args.expect_pack_sha}")
+
+
+def pack_files(cache):
+    return {str(p.relative_to(cache)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(Path(cache).glob("packs/*/*/*.pack"))}
 
 
 def environment(args, attributes):
@@ -422,7 +499,6 @@ def environment(args, attributes):
         except OSError:
             return None
 
-    pack = next(Path(args.cache).glob("packs/*/*/*.pack"), None)
     return {
         "jar": str(args.jar),
         "jar_sha256": hashlib.sha256(Path(args.jar).read_bytes()).hexdigest(),
@@ -430,8 +506,8 @@ def environment(args, attributes):
         "installed_builds": attributes.get("installedBuilds"),
         "capabilities": attributes.get("capabilities"),
         "server_env": dict(a.split("=", 1) for a in args.env),
-        "pack_files": {str(p.relative_to(args.cache)): hashlib.sha256(p.read_bytes()).hexdigest()
-                       for p in sorted(Path(args.cache).glob("packs/*/*/*.pack"))} if pack else {},
+        "pack_files": pack_files(args.cache),
+        "search_status": attributes.get("search"),
         "java_version": text([args.java, "-version"]),
         "platform": platform.platform(),
         "cpu": text(["sysctl", "-n", "machdep.cpu.brand_string"]) or platform.processor(),
@@ -488,6 +564,7 @@ def cmd_run(args):
         rss_max = server.rss_max_kb
     finally:
         server.close()
+    time_rss = server.time_rss_max_bytes
     for row in rows:
         row["result"] = rankings[row["key"]]
         row["metrics"] = query_metrics(row["result"]["sections"], row["qrels"])
@@ -510,6 +587,7 @@ def cmd_run(args):
                        "max": max(timings)},
         "heap_used_kb": {"before": heap_before, "after": heap_after},
         "rss_max_kb": rss_max,
+        "time_max_rss_bytes": time_rss,
         "ranking_mismatches_across_reps": mismatches,
         "truncated_calls": sum(r["result"]["truncated"] for r in rows),
         "truncated_calls_by_set": {s: sum(r["result"]["truncated"] for r in rows if r["set"] == s)
@@ -563,13 +641,13 @@ def compare(base, other, metric, seed):
     The ko-en group is d_ko - d_en per question when both the orig and en sets are present"""
     a = {q["key"]: q for q in base["queries"]}
     b = {q["key"]: q for q in other["queries"]}
-    questions = {}
+    pairs = {}
     for key in sorted(a.keys() & b.keys()):
         row = a[key]
         diff = b[key]["metrics"][metric] - row["metrics"][metric]
         for name in group_names(row):
-            questions.setdefault(name, {}).setdefault(row["question_id"], []).append(diff)
-    groups = {name: {qid: statistics.fmean(v) for qid, v in by_question.items()} for name, by_question in questions.items()}
+            pairs.setdefault(name, []).append((row, diff))
+    groups = {name: per_question(members) for name, members in pairs.items()}
     if "orig" in groups and "en" in groups:
         shared = sorted(groups["orig"].keys() & groups["en"].keys())
         groups["ko-en effect"] = {qid: groups["orig"][qid] - groups["en"][qid] for qid in shared}
@@ -584,11 +662,19 @@ def compare(base, other, metric, seed):
 
 
 def rank_identity(base, other):
-    """Chunk order of the same query in two runs, compared over the shorter list; keys whose order differs"""
-    a = {q["key"]: q["result"]["chunks"] for q in base["queries"]}
-    b = {q["key"]: q["result"]["chunks"] for q in other["queries"]}
+    """Chunk order of the same query in two runs over the shorter list; lengths may differ only when the shorter was truncated"""
+    a = {q["key"]: q["result"] for q in base["queries"]}
+    b = {q["key"]: q["result"] for q in other["queries"]}
     shared = sorted(a.keys() & b.keys())
-    mismatches = [key for key in shared if a[key][:min(len(a[key]), len(b[key]))] != b[key][:min(len(a[key]), len(b[key]))]]
+
+    def same(x, y):
+        short, long_ = sorted((x, y), key=lambda r: len(r["chunks"]))
+        if short["chunks"] != long_["chunks"][:len(short["chunks"])]:
+            return False
+        # a shorter list is allowed only when the server cut it at the budget
+        return len(short["chunks"]) == len(long_["chunks"]) or bool(short.get("truncated"))
+
+    mismatches = [key for key in shared if not same(a[key], b[key])]
     return {"queries": len(shared), "mismatches": len(mismatches), "mismatched_keys": mismatches}
 
 
@@ -627,13 +713,20 @@ def parse_args(argv=None):
     s.add_argument("--pack", type=Path, required=True, help="Pack whose identifiers table flags identifier queries")
     s.add_argument("--out-dir", type=Path, required=True)
     s.add_argument("--stem", default="queries")
+    e = sub.add_parser("en")
+    e.add_argument("queries", type=Path, help="split file whose orig rows get translated")
+    e.add_argument("--translations", type=Path, required=True, help="jsonl of question_id and English query")
+    e.add_argument("--pack", type=Path, required=True)
+    e.add_argument("--out", type=Path, required=True)
     r = sub.add_parser("run")
     r.add_argument("queries", type=Path, nargs="+")
     r.add_argument("--split", type=lambda v: v.split(","), default=list(SELECT_SPLITS), help="question splits, e.g. T,D")
     r.add_argument("--allow-final", action="store_true", help="run sealed final questions (after the freeze decision)")
-    r.add_argument("--expect-mode", default="bm25", help="retrieval.used every search must report")
+    r.add_argument("--expect-mode", default="bm25", help="mode every search and get_status search.packs must report")
     r.add_argument("--expect-build", help="the only buildId the cache may serve")
-    r.add_argument("--expect-model-key", help="embedding.modelKey get_status must report")
+    r.add_argument("--expect-model-key", help="search.modelKey (and the Pack's) get_status must report")
+    r.add_argument("--expect-pack-sha", help="sha256 every Pack file in the cache must have")
+    r.add_argument("--require-retrieval", action="store_true", help="fail when a search response has no retrieval object")
     r.add_argument("--env", action="append", default=[], help="extra server environment KEY=VALUE")
     r.add_argument("--jvm-arg", action="append", default=[], help="JVM argument before -jar, recorded in results")
     r.add_argument("--block", help="ABAB block label, recorded in results and the run directory name")
@@ -663,7 +756,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    {"queries": cmd_queries, "split": cmd_split, "run": cmd_run, "compare": cmd_compare, "ranks": cmd_ranks}[args.command](args)
+    {"queries": cmd_queries, "split": cmd_split, "en": cmd_en, "run": cmd_run, "compare": cmd_compare, "ranks": cmd_ranks}[args.command](args)
 
 
 if __name__ == "__main__":
