@@ -70,7 +70,7 @@ Cautions:
 3. Account: paid plan, root MFA, a daily MFA admin identity. Record credit balance and whether a Lightsail free trial applies.
 4. Local rehearsals, all required:
    - **VM2 memory**: in an `ubuntu:24.04` container with `openjdk-21-jre-headless`, `--memory=1g --cpus=2` and no swap, run the scheduler with the unit's JVM flags and a concurrent `collect-now` JVM with the R8 flags; record both `VmHWM` values, the container `memory.stat` `anon` peak and the lowest free memory. Over 850 MiB in total: try `-Xmx96m` for the command JVM and `-XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m` for both first.
-   - **Database**: `bootstrap.sql` plus [Migrate](#migrate) (same arguments, `migrate.env` pool size 2) against a `postgres:17` container with the deploy commit's `pipeline.jar`, twice (the second run reports "up to date").
+   - **Database**: `bootstrap.sql` plus [Migrate](#migrate) (same arguments, `migrate.env` pool size 2) against a `pgvector/pgvector:0.8.7-pg17-trixie` container (the compose image) with the deploy commit's `pipeline.jar`, twice (the second run reports "up to date").
    - **TLS**: `collector api --ssl-certfile/--ssl-keyfile`, the pipeline SSL bundle, the scheduler SSL bundle (including one `collect-now` with the bundle set), and `verify-full` from psycopg and pgjdbc, with certificates from `tls/*.cnf`.
    - **Hardened units**: if a Linux host with systemd is at hand, start the four units there once and pass the hardened-unit check; otherwise the check happens on the VMs (R4 to R6).
 
@@ -331,7 +331,7 @@ Check: `openssl x509 -in /etc/doclens/tls/$n.crt -noout -pubkey | cmp - <(sudo o
    ```bash
    # VM3 ubuntu
    sudo apt install -y postgresql-common && sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-   sudo apt install -y postgresql-17 openjdk-21-jre-headless
+   sudo apt install -y postgresql-17 postgresql-17-pgvector openjdk-21-jre-headless
    sudo apt-mark hold openjdk-21-jre-headless
    ```
 
@@ -634,7 +634,7 @@ Upgrade gates: VM3 to 4 GB if `anon` peak > 700 MiB, `MemAvailable` minimum < 50
 ```bash
 # PC
 TS=<the backup's TS>; D=~/doclens-ops/backup
-docker run -d --name doclens-drill --network none --tmpfs /var/lib/postgresql/data -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+docker run -d --name doclens-drill --network none --tmpfs /var/lib/postgresql/data -e POSTGRES_HOST_AUTH_METHOD=trust pgvector/pgvector:0.8.7-pg17-trixie
 until docker exec doclens-drill pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done   # TCP: skips the init-time server
 docker exec -i doclens-drill psql -X -v ON_ERROR_STOP=1 -U postgres < deploy/aws/postgres/bootstrap.sql
 docker cp "$D/doclens-$TS.dump" doclens-drill:/tmp/doclens.dump

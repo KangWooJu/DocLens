@@ -153,6 +153,8 @@ Docker와 Compose가 필요합니다. `.env.example`을 `.env`로 복사해 coll
    docker compose run --rm scheduler --spring.profiles.active=command collect-now <label>
    ```
 
+postgres 서비스는 pgvector가 들어간 PostgreSQL 17(`pgvector/pgvector:0.8.7-pg17-trixie`, `postgres:17`과 같은 Debian 기반)입니다. 기존 `postgres-data` 볼륨을 그대로 열고, `docker compose up -d postgres`가 새 이미지로 컨테이너를 다시 만듭니다.
+
 pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/build/libs`의 jar를 그대로 실행합니다. 스택이 도는 동안 jar를 다시 빌드하지 말고, 먼저 `docker compose --profile app --profile worker down`으로 내립니다.
 
 로컬 스택은 평문 HTTP로 통신합니다. 그 밖의 환경에서 `collector api`는 인증서와 키를 주면 HTTPS로 응답하고(`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), collector는 `DOCLENS_S3_REGION` 지역으로 S3 요청에 서명합니다(설정하지 않으면 `us-east-1`).

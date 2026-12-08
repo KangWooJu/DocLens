@@ -153,6 +153,8 @@ Requires Docker with Compose. Copy `.env.example` to `.env` and fill in the coll
    docker compose run --rm scheduler --spring.profiles.active=command collect-now <label>
    ```
 
+The postgres service runs PostgreSQL 17 with pgvector (`pgvector/pgvector:0.8.7-pg17-trixie`, same Debian base as `postgres:17`), so an existing `postgres-data` volume opens unchanged; `docker compose up -d postgres` recreates the container on the new image.
+
 The pipeline and scheduler containers run the jars in `pipeline/build/libs` and `scheduler-server/build/libs`. Do not rebuild them while the stack runs; stop it first with `docker compose --profile app --profile worker down`.
 
 The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when given a certificate and key (`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), and the collector signs S3 requests for `DOCLENS_S3_REGION` (unset means `us-east-1`).
