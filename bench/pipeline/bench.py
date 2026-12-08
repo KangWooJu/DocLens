@@ -408,7 +408,8 @@ class Bench:
         poster = threading.Thread(target=lambda: first.update(zip(("ms", "http", "receipt"), self.post(data))))
         poster.start()
         hit, lock = {}, None
-        deadline = time.monotonic() + 300
+        # EMBED on CPU takes minutes, so the kill points wait longer with a model
+        deadline = time.monotonic() + (1200 if self.model_dir else 300)
         if point == "k1":
             while time.monotonic() < deadline:
                 n = int(self.db.one("select count(*) from pipeline.document_artifacts") or 0) if self.schema_ready() else 0
