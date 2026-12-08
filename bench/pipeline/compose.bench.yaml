@@ -1,5 +1,5 @@
 # Pipeline baseline bench override: fixed CPU, memory and JVM, a separate database and bucket
-# Used only by bench/pipeline/bench.py with -p doclens; the caller token is a throwaway value from the harness, never .env
+# Used only by bench/pipeline/bench.py with -p doclens or an isolated doclens-p5det* project; the caller token is a throwaway value from the harness, never .env
 services:
   pipeline:
     env_file: !reset []

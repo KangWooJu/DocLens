@@ -1,0 +1,12 @@
+# Isolated bench project (bench.py isolated up --project doclens-p5det*): other host ports, so it runs next to the dev project
+# ports: !override needs Docker Compose 2.24.4 or later; volumes get the project name prefix because compose.yaml sets no name:
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${BENCH_PG_PORT:-15432}:5432"
+  s3mock:
+    ports: !override
+      - "127.0.0.1:${BENCH_S3_PORT:-19090}:9090"
+  pipeline:
+    ports: !override
+      - "127.0.0.1:${BENCH_APP_PORT:-18080}:8080"
