@@ -74,6 +74,20 @@ jobs:
 
       - run: uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py
 
+  eval:
+    name: Eval harness tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      # Stdlib only; no claude call
+      - run: uv run --no-project --python 3.13 python -m unittest discover -s eval/tests -v
+
+      # Pipeline bench analysis helpers, stdlib only; no Docker
+      - run: uv run --no-project --python 3.13 python -m unittest discover -s bench/pipeline -v
+
   e2e:
     name: Collected build end to end
     runs-on: ubuntu-latest

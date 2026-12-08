@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +31,7 @@ import io.github.kangwooju.doclens.mcp.search.dto.SectionResult;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("get_document_section Tool")
@@ -38,6 +40,10 @@ class GetDocumentSectionToolTests {
     private static final int SECTION_BYTES = 1500;
 
     private static final int PARTIAL_BUDGET = 1500;
+
+    private static final JsonMapper JSON = JsonMapper
+            .builder()
+            .build();
 
     private final ToolResponses toolResponses = new ToolResponses(new JacksonMcpJsonMapper(JsonMapper
             .builder()
@@ -395,6 +401,124 @@ class GetDocumentSectionToolTests {
     }
 
     @Test
+    @DisplayName("includeProvenance 없으면 모든 절의 출처 상세 필드가 빠진 인용과 청크 JSON")
+    void omitsProvenanceByDefault() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            JsonNode results = JSON
+                    .valueToTree(success(call(
+                            tool(search),
+                            compactArguments(Budget.MAX)
+                    )))
+                    .get("results");
+
+            assertEquals(
+                    4,
+                    results
+                            .size()
+            );
+
+            for (JsonNode section : results) {
+                assertEquals(
+                        Set
+                                .of(
+                                        "url",
+                                        "headingPath",
+                                        "anchor",
+                                        "exactVersion",
+                                        "applicability",
+                                        "sourcePointer"
+                                ),
+                        names(section
+                                .get("citation"))
+                );
+                assertEquals(
+                        Set
+                                .of(
+                                        "documentId",
+                                        "sectionId",
+                                        "parentSectionId",
+                                        "ordinal"
+                                ),
+                        names(section
+                                .get("attributes"))
+                );
+
+                for (JsonNode chunk : section
+                        .get("chunks")) {
+                    assertEquals(
+                            Set
+                                    .of("text"),
+                            names(chunk)
+                    );
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("출처 상세를 빼도 빠진 첫 절의 nextFromOrdinal")
+    void continuesCompactSections() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            ToolSuccess partial = success(call(
+                    tool(search),
+                    compactArguments(PARTIAL_BUDGET)
+            ));
+            int kept = partial
+                    .results()
+                    .size();
+
+            assertTrue(partial
+                    .truncated());
+            assertTrue(kept > 0 && kept < 4);
+            assertEquals(
+                    kept,
+                    partial
+                            .nextFromOrdinal()
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("boolean 아닌 includeProvenance의 INVALID_INPUT")
+    void rejectsNonBooleanProvenance() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            GetDocumentSectionTool tool = tool(search);
+
+            for (Object flag : new Object[] {"true", 1, "false"}) {
+                Map<String, Object> arguments = arguments(
+                        "big",
+                        Budget.DEFAULT,
+                        null
+                );
+                arguments
+                        .put(
+                                "includeProvenance",
+                                flag
+                        );
+                CallToolResult result = call(
+                        tool,
+                        arguments
+                );
+
+                assertTrue(result
+                        .isError());
+                assertEquals(
+                        ToolErrorCode.INVALID_INPUT,
+                        ((ToolError) result
+                                .structuredContent())
+                                .code()
+                );
+            }
+        }
+    }
+
+    @Test
     @DisplayName("읽기 전용 Tool 정의와 필수 인자")
     void declaresReadOnlyTool() {
 
@@ -458,7 +582,7 @@ class GetDocumentSectionToolTests {
                 );
     }
 
-    // 기본 프로젝트와 버전, 키 절, 예산, 이어 읽기 위치의 인자
+    // 기본 프로젝트와 버전, 키 절, 예산, 이어 읽기 위치, 출처 상세를 켠 인자
     private static Map<String, Object> arguments(
             String key,
             int maxContextTokens,
@@ -487,6 +611,11 @@ class GetDocumentSectionToolTests {
                         "maxContextTokens",
                         maxContextTokens
                 );
+        arguments
+                .put(
+                        "includeProvenance",
+                        true
+                );
 
         if (fromOrdinal != null) {
             arguments
@@ -495,6 +624,20 @@ class GetDocumentSectionToolTests {
                             fromOrdinal
                     );
         }
+
+        return arguments;
+    }
+
+    // big 절과 예산, includeProvenance 없는 인자
+    private static Map<String, Object> compactArguments(int maxContextTokens) {
+
+        Map<String, Object> arguments = arguments(
+                "big",
+                maxContextTokens,
+                null
+        );
+        arguments
+                .remove("includeProvenance");
 
         return arguments;
     }
@@ -517,5 +660,13 @@ class GetDocumentSectionToolTests {
                 .stream()
                 .map(SectionResult.class::cast)
                 .toList();
+    }
+
+    // JSON 객체의 필드 이름 집합
+    private static Set<String> names(JsonNode node) {
+
+        return Set
+                .copyOf(node
+                        .propertyNames());
     }
 }

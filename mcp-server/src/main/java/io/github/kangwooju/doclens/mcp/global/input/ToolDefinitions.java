@@ -73,6 +73,12 @@ public final class ToolDefinitions {
         );
     }
 
+    /** includeProvenance 입력 schema, includeSourcePointer와 같은 기본 false boolean */
+    public static Map<String, Object> provenanceProperty() {
+
+        return sourcePointerProperty();
+    }
+
     /** includeSourcePointer 입력 schema, 기본 false */
     public static Map<String, Object> sourcePointerProperty() {
 

@@ -73,4 +73,18 @@ public record ChunkResult(
                 attributes
         );
     }
+
+    /** 인용과 속성의 출처 상세를 뺀 결과 */
+    public CompactChunkResult withoutProvenance() {
+
+        return new CompactChunkResult(
+                kind,
+                id,
+                text,
+                citation
+                        .withoutProvenance(),
+                attributes
+                        .withoutProvenance()
+        );
+    }
 }

@@ -1313,6 +1313,10 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         // 엔진 생성과 확장, WARN 이상 로그 수집기 등록
         private Engine() {
 
+            log
+                    .info("stage=ENGINE_INIT buildId=- start");
+            long started = System
+                    .nanoTime();
             asciidoctor = Asciidoctor.Factory
                     .create();
             asciidoctor
@@ -1336,6 +1340,12 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                                                     .getMessage());
                         }
                     });
+            log
+                    .info(
+                            "stage=ENGINE_INIT buildId=- end ms={}",
+                            (System
+                                    .nanoTime() - started) / 1_000_000
+                    );
         }
 
         // 엔진과 상태를 쓰는 확장에 호출 상태 꽂기, null이면 비움

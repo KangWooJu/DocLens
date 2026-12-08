@@ -51,6 +51,7 @@ public class SearchDocsTool implements McpToolEndpoint {
             .of(
                     ToolArguments.MAX_CONTEXT_TOKENS,
                     ToolArguments.INCLUDE_SOURCE_POINTER,
+                    ToolArguments.INCLUDE_PROVENANCE,
                     QUERY,
                     PROJECT,
                     EXACT_VERSION,
@@ -91,6 +92,8 @@ public class SearchDocsTool implements McpToolEndpoint {
                 .maxContextTokens(safeArguments);
         boolean includeSourcePointer = ToolArguments
                 .includeSourcePointer(safeArguments);
+        boolean includeProvenance = ToolArguments
+                .includeProvenance(safeArguments);
         SearchPage page = searchFacade
                 .search(request(safeArguments));
         List<ChunkResult> results = includeSourcePointer
@@ -101,6 +104,12 @@ public class SearchDocsTool implements McpToolEndpoint {
                         .stream()
                         .map(ChunkResult::withoutSourcePointer)
                         .toList();
+        List<?> shown = includeProvenance
+                ? results
+                : results
+                        .stream()
+                        .map(ChunkResult::withoutProvenance)
+                        .toList();
 
         return toolResponses
                 .success(
@@ -108,7 +117,7 @@ public class SearchDocsTool implements McpToolEndpoint {
                                 .readiness(),
                         page
                                 .resolved(),
-                        results,
+                        shown,
                         budget,
                         false
                 );
@@ -189,7 +198,10 @@ public class SearchDocsTool implements McpToolEndpoint {
                         "BM25 search in one installed Pack (exact project version). "
                                 + "Chunks whose identifiers exactly match the query or one of its words come first. "
                                 + "Results carry citations from the Pack. "
-                                + "citation.sourcePointer is empty unless includeSourcePointer is true.",
+                                + "citation.sourcePointer is empty unless includeSourcePointer is true. "
+                                + "Unless includeProvenance is true, results omit citation sourceUrl, originalUrl, finalUrl, "
+                                + "packId, buildId, checksum and blockIds and attributes chunkId, scores and retrievalMode; "
+                                + "resolved carries the Pack's buildId.",
                         Map
                                 .of(
                                         ToolArguments.MAX_CONTEXT_TOKENS,
@@ -198,6 +210,9 @@ public class SearchDocsTool implements McpToolEndpoint {
                                         ToolArguments.INCLUDE_SOURCE_POINTER,
                                         ToolDefinitions
                                                 .sourcePointerProperty(),
+                                        ToolArguments.INCLUDE_PROVENANCE,
+                                        ToolDefinitions
+                                                .provenanceProperty(),
                                         QUERY,
                                         ToolDefinitions
                                                 .textProperty(MAX_QUERY_BYTES),
