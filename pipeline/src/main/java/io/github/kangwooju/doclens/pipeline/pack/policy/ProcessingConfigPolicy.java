@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.type.VariantGroupType;
+import io.github.kangwooju.doclens.pipeline.pack.dto.EmbeddingProfile;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfigInputs;
 import io.github.kangwooju.doclens.pipeline.parse.dto.AsciidocRules;
@@ -39,11 +40,33 @@ public class ProcessingConfigPolicy {
     /** Pack 메타 생성자, 버전을 넣지 않아 다른 프로세스가 내보내도 같은 값 */
     public static final String CREATED_BY = "doclens-pipeline";
 
-    /** 입력값의 canonical preimage와 그 SHA-256 */
+    /** 임베딩이 꺼진 입력값의 canonical preimage와 그 SHA-256 */
     public ProcessingConfig create(ProcessingConfigInputs inputs) {
 
+        return create(
+                inputs,
+                null
+        );
+    }
+
+    /** 입력값의 canonical preimage와 그 SHA-256, 임베딩 profile이 있을 때만 embedding 블록 */
+    public ProcessingConfig create(
+            ProcessingConfigInputs inputs,
+            EmbeddingProfile embedding
+    ) {
+
+        Map<String, Object> root = preimage(inputs);
+
+        if (embedding != null) {
+            root
+                    .put(
+                            "embedding",
+                            embedding(embedding)
+                    );
+        }
+
         String preimage = CanonicalJson
-                .write(preimage(inputs));
+                .write(root);
 
         return new ProcessingConfig(
                 CanonicalJson
@@ -233,6 +256,48 @@ public class ProcessingConfigPolicy {
                 );
 
         return root;
+    }
+
+    // 임베딩 블록, modelKey가 계약 전체(파일 hash, 접두어, pooling, 잘림)를 고정하고 묶음 크기는 벡터 bytes를 바꿈
+    private static Map<String, Object> embedding(EmbeddingProfile profile) {
+
+        Map<String, Object> embedding = new HashMap<>();
+        embedding
+                .put(
+                        "modelKey",
+                        profile
+                                .contract()
+                                .modelKey()
+                );
+        embedding
+                .put(
+                        "model",
+                        profile
+                                .contract()
+                                .model()
+                );
+        embedding
+                .put(
+                        "revision",
+                        profile
+                                .contract()
+                                .revision()
+                );
+        embedding
+                .put(
+                        "dimension",
+                        profile
+                                .contract()
+                                .dimension()
+                );
+        embedding
+                .put(
+                        "batchSize",
+                        profile
+                                .batchSize()
+                );
+
+        return embedding;
     }
 
     // 프로필 하나의 preimage, fixtureHashes 제외

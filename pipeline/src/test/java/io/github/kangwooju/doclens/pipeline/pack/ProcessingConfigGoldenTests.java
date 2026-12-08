@@ -1,7 +1,9 @@
 package io.github.kangwooju.doclens.pipeline.pack;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,13 +12,26 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.kangwooju.doclens.core.embedding.TextEmbedder;
+import io.github.kangwooju.doclens.core.embedding.dto.Embedding;
+import io.github.kangwooju.doclens.core.embedding.dto.EmbeddingContract;
+import io.github.kangwooju.doclens.core.embedding.fixture.FakeTextEmbedder;
+import io.github.kangwooju.doclens.core.embedding.type.EmbeddingRole;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
+import io.github.kangwooju.doclens.embedding.onnx.EmbeddingContracts;
+import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
 import io.github.kangwooju.doclens.pipeline.pack.converter.PackDocumentConverter;
+import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
+import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
+import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
 import io.github.kangwooju.doclens.pipeline.parse.converter.StructuredDocumentConverter;
+import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
+import io.github.kangwooju.doclens.pipeline.parse.store.ParserProfileStore;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,6 +44,9 @@ import tools.jackson.databind.json.JsonMapper;
 class ProcessingConfigGoldenTests {
 
     private static final String GOLDEN = "pipeline/src/test/resources/golden/processing-outputs.jsonl";
+
+    // 현재 정책 버전, 배포 임베딩 계약, 묶음 16의 처리 설정 hash
+    private static final String ENABLED_HASH = "sha256:b130d79412d862f080a1b7fcd3a6466fd4ec46078e28b39d1f59496c17f3ab1c";
 
     private static final JsonMapper JSON = JsonMapper
             .builder()
@@ -61,6 +79,47 @@ class ProcessingConfigGoldenTests {
                     "output changed without a processing configuration change: bump the parser or chunker policy version, then add the new line to " + GOLDEN
             );
         }
+    }
+
+    @Test
+    @DisplayName("임베딩 켜짐 처리 설정 hash는 배포 계약과 묶음 16으로 고정, 꺼짐 hash와 다르고 가짜 계약 modelKey는 실제와 다름")
+    void pinsEmbeddingConfigHash() {
+
+        EmbeddingContract contract = EmbeddingContracts
+                .multilingualE5Small();
+        ProcessingConfig enabled = new ProcessingConfigService(
+                new ParserProfileStore(),
+                new ProcessingConfigPolicy(),
+                Optional
+                        .of(new ContractOnlyEmbedder(contract)),
+                16
+        )
+                .current(
+                        DocumentParseService.PARSER_POLICY_VERSION,
+                        ChunkService.CHUNKER_POLICY_VERSION
+                );
+
+        assertEquals(
+                ENABLED_HASH,
+                enabled
+                        .hash()
+        );
+        assertNotEquals(
+                BuildFixtures
+                        .currentHash(),
+                enabled
+                        .hash()
+        );
+        assertTrue(enabled
+                .preimageJson()
+                .contains("\"modelKey\":\"" + contract
+                        .modelKey() + "\""));
+        assertNotEquals(
+                contract
+                        .modelKey(),
+                FakeTextEmbedder.CONTRACT
+                        .modelKey()
+        );
     }
 
     // fixture 하나의 현재 출력 줄
@@ -142,6 +201,20 @@ class ProcessingConfigGoldenTests {
                     .toList();
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
+        }
+    }
+
+    // 계약만 돌려주는 임베딩, 처리 설정 hash 계산에는 모델 파일이 필요 없음
+    private record ContractOnlyEmbedder(EmbeddingContract contract) implements TextEmbedder {
+
+        /** 추론은 쓰지 않음 */
+        @Override
+        public List<Embedding> embed(
+                List<String> texts,
+                EmbeddingRole role
+        ) {
+
+            throw new UnsupportedOperationException("contract only");
         }
     }
 }

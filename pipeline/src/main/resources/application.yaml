@@ -37,6 +37,16 @@ doclens:
     object-store: ${DOCLENS_OBJECT_STORE:local}
     # Concurrent object reads for the inputs read before parsing a Build, at least 1
     read-concurrency: ${DOCLENS_READ_CONCURRENCY:16}
+    # EMBED stage between PARSE_CHUNK and SEAL; off keeps the processing config hash, jobKey and Pack unchanged
+    embedding:
+      enabled: ${DOCLENS_EMBEDDING_ENABLED:false}
+      # Folder with onnx/model.onnx and tokenizer.json of the contract revision, checked by SHA-256 at startup
+      model-dir: ${DOCLENS_EMBEDDING_MODEL_DIR:}
+      # ONNX Runtime and DJL native libraries are extracted here, never into the system temp folder
+      cache-dir: ${DOCLENS_EMBEDDING_CACHE_DIR:${doclens.pipeline.object-root}/.cache}
+      threads: ${DOCLENS_EMBEDDING_THREADS:4}
+      # Chunks per inference batch inside one document; part of the processing config hash
+      batch-size: ${DOCLENS_EMBEDDING_BATCH_SIZE:16}
     # S3 compatible store, used only when object-store is s3 (defaults match the local S3Mock)
     s3:
       endpoint: ${DOCLENS_S3_ENDPOINT:http://localhost:9090}

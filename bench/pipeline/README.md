@@ -17,6 +17,7 @@ python3 bench/pipeline/bench.py run warm -n 10    # one container; one primed an
 python3 bench/pipeline/bench.py run k1 -n 10      # kill when 45 documents are stored, restart, send again
 python3 bench/pipeline/bench.py run k2 -n 10      # kill while the temporary Pack file exists
 python3 bench/pipeline/bench.py run k3 -n 10      # hold the builds row lock, kill after the upload and before publication
+python3 bench/pipeline/bench.py run ke -n 3 --model-dir DIR  # EMBED on, kill when half of the DONE documents have vectors
 python3 bench/pipeline/bench.py summary           # median, IQR, CV and order-statistic CI per scenario
 ```
 
@@ -27,6 +28,7 @@ Options for comparing two jars on the same day:
 - `--jar-dir DIR`: mount `DIR/pipeline.jar` instead of `pipeline/build/libs`; `meta.jar_sha256` records which jar ran.
 - `--warm-discard N`: discard N warm Builds after the priming cold Build (default 1).
 - `--reference FILE`: compare `same_pack` with this file instead of `<out>/reference.json`, so two output directories can share one reference.
+- `--model-dir DIR`: turn the EMBED stage on with the model folder `DIR` (`onnx/model.onnx`, `tokenizer.json`), mounted read-only through `compose.bench-embed.yaml` (memory limit 3 GB); works with every scenario. `EMBED_INIT`, like `ENGINE_INIT`, is left out of unstaged time and lost work, and `rows.chunk_vectors` is added when the table exists.
 - A `batch` schema (Spring Batch JobRepository of an experiment jar) is dropped on cold starts and truncated on warm starts when it exists, and its six table row counts and `batch_bytes` are added to `rows`.
 
 ## Check

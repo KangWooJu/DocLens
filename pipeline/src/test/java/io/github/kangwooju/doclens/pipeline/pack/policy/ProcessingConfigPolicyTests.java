@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.pipeline.pack.policy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,8 +15,10 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.kangwooju.doclens.core.embedding.fixture.FakeTextEmbedder;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.type.VariantGroupType;
+import io.github.kangwooju.doclens.pipeline.pack.dto.EmbeddingProfile;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfigInputs;
 import io.github.kangwooju.doclens.pipeline.parse.dto.AsciidocRules;
@@ -373,6 +376,56 @@ class ProcessingConfigPolicyTests {
                         PROFILE
                                 .groupTypes()
                 )))
+        );
+    }
+
+    @Test
+    @DisplayName("임베딩 profile이 없으면 기존 hash 그대로, 있으면 embedding 블록, 계약이나 묶음 크기가 바뀌면 다른 hash")
+    void addsEmbeddingOnlyWhenEnabled() {
+
+        ProcessingConfig off = policy
+                .create(inputs(PROFILE));
+        ProcessingConfig on = policy
+                .create(
+                        inputs(PROFILE),
+                        new EmbeddingProfile(
+                                FakeTextEmbedder.CONTRACT,
+                                16
+                        )
+                );
+
+        assertEquals(
+                off,
+                policy
+                        .create(
+                                inputs(PROFILE),
+                                null
+                        )
+        );
+        assertFalse(off
+                .preimageJson()
+                .contains("embedding"));
+        assertTrue(on
+                .preimageJson()
+                .contains("\"embedding\":{\"batchSize\":16,"));
+        assertNotEquals(
+                off
+                        .hash(),
+                on
+                        .hash()
+        );
+        assertNotEquals(
+                on
+                        .hash(),
+                policy
+                        .create(
+                                inputs(PROFILE),
+                                new EmbeddingProfile(
+                                        FakeTextEmbedder.CONTRACT,
+                                        8
+                                )
+                        )
+                        .hash()
         );
     }
 

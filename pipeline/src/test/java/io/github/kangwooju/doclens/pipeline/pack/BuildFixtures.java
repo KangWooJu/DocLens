@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.pipeline.pack;
 
 import java.util.List;
+import java.util.Optional;
 
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
@@ -38,7 +39,10 @@ public final class BuildFixtures {
 
         return new ProcessingConfigService(
                 new ParserProfileStore(),
-                new ProcessingConfigPolicy()
+                new ProcessingConfigPolicy(),
+                Optional
+                        .empty(),
+                16
         );
     }
 
