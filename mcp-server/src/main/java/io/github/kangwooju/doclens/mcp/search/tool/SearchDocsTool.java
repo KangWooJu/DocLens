@@ -15,6 +15,7 @@ import io.github.kangwooju.doclens.mcp.global.response.exception.InvalidToolInpu
 import io.github.kangwooju.doclens.mcp.global.response.exception.ToolFailureException;
 import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
+import io.github.kangwooju.doclens.mcp.search.dto.Retrieval;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchPage;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchRequest;
 import io.github.kangwooju.doclens.mcp.search.facade.SearchFacade;
@@ -80,7 +81,7 @@ public class SearchDocsTool implements McpToolEndpoint {
                 .build();
     }
 
-    // 인자 검사 뒤 검색과 예산 확인 응답
+    // 인자 검사 뒤 검색과 예산 확인 응답, 검색 방식은 출처 상세를 요청했거나 요청과 다르게 답했을 때만 알림
     private CallToolResult call(Map<String, Object> arguments) {
 
         Map<String, Object> safeArguments = ToolArguments
@@ -111,6 +112,9 @@ public class SearchDocsTool implements McpToolEndpoint {
                         .map(ChunkResult::withoutProvenance)
                         .toList();
 
+        Retrieval retrieval = page
+                .retrieval();
+
         return toolResponses
                 .success(
                         page
@@ -119,7 +123,13 @@ public class SearchDocsTool implements McpToolEndpoint {
                                 .resolved(),
                         shown,
                         budget,
-                        false
+                        false,
+                        retrieval != null && (includeProvenance || !retrieval
+                                .used()
+                                .equals(retrieval
+                                        .requested()))
+                                                ? retrieval
+                                                : null
                 );
     }
 

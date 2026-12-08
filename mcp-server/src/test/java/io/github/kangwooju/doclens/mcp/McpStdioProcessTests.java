@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +31,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
+import io.github.kangwooju.doclens.embedding.onnx.OnnxTextEmbedder;
+import io.github.kangwooju.doclens.embedding.onnx.fixture.TinyE5Fixture;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
+import io.github.kangwooju.doclens.mcp.search.SearchConfiguration;
 import io.github.kangwooju.doclens.mcp.update.FakeS3;
 import io.github.kangwooju.doclens.mcp.update.Publications;
 import tools.jackson.databind.JsonNode;
@@ -889,6 +893,176 @@ class McpStdioProcessTests {
                                 .startsWith("sqlite-")),
                 "only the SQLite native library may be extracted outside the cache"
         );
+    }
+
+    @Test
+    @DisplayName("hybrid 모드 자식 JVM: 작은 ONNX 적재 뒤 공개, stdout 모든 줄 JSON-RPC, search와 retrieval, 캐시 밖 ORT, DJL, JNA 파일 없음")
+    void servesHybridSearchOverStdio() throws Exception {
+
+        Path home = Files
+                .createDirectories(sandbox
+                        .resolve("home"));
+        Path tmp = Files
+                .createDirectories(sandbox
+                        .resolve("tmp"));
+        Path modelDir = TinyE5Fixture
+                .install(sandbox
+                        .resolve("model"));
+        Path contract = sandbox
+                .resolve("contract.json");
+
+        try (InputStream input = TinyE5Fixture
+                .resource("contract.json")) {
+            Files
+                    .copy(
+                            input,
+                            contract
+                    );
+        }
+
+        try (OnnxTextEmbedder embedder = OnnxTextEmbedder
+                .open(
+                        TinyE5Fixture
+                                .contract(),
+                        modelDir,
+                        sandbox
+                                .resolve("test-native"),
+                        1
+                )) {
+            PackInstalls
+                    .install(
+                            cacheRoot,
+                            TestPacks
+                                    .builder()
+                                    .document("overview")
+                                    .chunk("Spring Boot overview")
+                                    .chunk("Spring data access")
+                                    .embedder(embedder)
+                    );
+        }
+
+        process = start(
+                Map
+                        .of(
+                                "DOCLENS_SEARCH_MODE",
+                                "hybrid",
+                                "DOCLENS_MODEL_DIR",
+                                modelDir
+                                        .toString(),
+                                "HOME",
+                                home
+                                        .toString()
+                        ),
+                List
+                        .of(
+                                "-Duser.home=" + home,
+                                "-Djava.io.tmpdir=" + tmp,
+                                "-D" + SearchConfiguration.CONTRACT_PROPERTY + "=" + contract
+                        ),
+                null
+        );
+        BufferedReader stdout = new BufferedReader(new InputStreamReader(
+                process
+                        .getInputStream(),
+                StandardCharsets.UTF_8
+        ));
+        OutputStream stdin = process
+                .getOutputStream();
+
+        initialize(
+                stdin,
+                stdout
+        );
+        awaitPublished(
+                stdin,
+                stdout
+        );
+
+        JsonNode status = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"get_status\",\"arguments\":{}}}"
+        )
+                .at("/result/structuredContent/results/0/attributes");
+
+        assertEquals(
+                "hybrid",
+                status
+                        .at("/search/packs/0/modeEffective")
+                        .asString()
+        );
+        assertEquals(
+                TinyE5Fixture
+                        .contract()
+                        .modelKey(),
+                status
+                        .at("/search/modelKey")
+                        .asString()
+        );
+
+        JsonNode search = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"search_docs\",\"arguments\":{\"query\":\"spring\",\"project\":\""
+                        + TestPacks.PROJECT + "\",\"exactVersion\":\"" + TestPacks.VERSION
+                        + "\",\"includeProvenance\":true}}}"
+        )
+                .at("/result/structuredContent");
+
+        assertEquals(
+                "hybrid",
+                search
+                        .at("/retrieval/used")
+                        .asString()
+        );
+        assertEquals(
+                2,
+                search
+                        .at("/results")
+                        .size()
+        );
+
+        stdin
+                .close();
+        assertTrue(process
+                .waitFor(
+                        RESPONSE_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS
+                ));
+
+        String rest;
+
+        while ((rest = stdout
+                .readLine()) != null) {
+            stdoutLines
+                    .add(rest);
+        }
+
+        for (String line : stdoutLines) {
+            assertEquals(
+                    "2.0",
+                    JSON
+                            .readTree(line)
+                            .at("/jsonrpc")
+                            .asString(),
+                    "stdout line must be JSON-RPC"
+            );
+        }
+
+        assertTrue(entries(home)
+                .isEmpty());
+        assertTrue(
+                entries(tmp)
+                        .stream()
+                        .allMatch(name -> name
+                                .startsWith("sqlite-")),
+                "only the SQLite native library may be extracted outside the cache"
+        );
+        assertTrue(Files
+                .isDirectory(cacheRoot
+                        .resolve("native")));
     }
 
     // 작업 디렉터리와 그 부모에 갱신 설정을 바꾸고 기동을 깨는 설정 파일과 .env

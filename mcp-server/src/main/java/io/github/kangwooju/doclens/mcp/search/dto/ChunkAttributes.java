@@ -1,6 +1,6 @@
 package io.github.kangwooju.doclens.mcp.search.dto;
 
-/** CHUNK 결과 속성, 뿌리 절의 parentSectionId는 null, 지금은 BM25만 써서 vectorScore와 rrfScore는 null */
+/** CHUNK 결과 속성, 뿌리 절의 parentSectionId는 null, vectorScore와 rrfScore는 그 점수를 쓰지 않은 검색이면 null */
 public record ChunkAttributes(
         String documentId,
         String sectionId,

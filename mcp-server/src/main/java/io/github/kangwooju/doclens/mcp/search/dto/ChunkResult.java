@@ -52,11 +52,14 @@ public record ChunkResult(
                         rank,
                         hit
                                 .lexicalScore(),
-                        null,
-                        null,
+                        hit
+                                .vectorScore(),
+                        hit
+                                .rrfScore(),
                         hit
                                 .exactIdentifierMatch(),
-                        "BM25"
+                        hit
+                                .retrievalMode()
                 )
         );
     }
