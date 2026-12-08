@@ -17,7 +17,9 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -59,6 +61,13 @@ public class PackExportService {
     private static final Pattern PACK_FILE = Pattern
             .compile("[0-9a-f]{64}\\.pack");
 
+    private static final Pattern TEMPORARY_FILE = Pattern
+            .compile("\\..+\\.pack\\.tmp");
+
+    // 이 프로세스가 쓰는 중인 임시 Pack, 정리에서 뺌
+    private final Set<Path> writing = ConcurrentHashMap
+            .newKeySet();
+
     private final TransactionExecutor transactionExecutor;
     private final BuildRepository buildRepository;
     private final LocalObjectStore localObjectStore;
@@ -97,6 +106,8 @@ public class PackExportService {
                         .randomUUID() + ".pack.tmp");
 
         createDirectories(directory);
+        writing
+                .add(temporary);
 
         try (PackWriter writer = PackWriter
                 .create(
@@ -115,6 +126,11 @@ public class PackExportService {
 
             return writer
                     .finish();
+        } catch (RuntimeException exception) {
+            writing
+                    .remove(temporary);
+
+            throw exception;
         }
     }
 
@@ -154,6 +170,10 @@ public class PackExportService {
             }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
+        } finally {
+            writing
+                    .remove(written
+                            .path());
         }
 
         syncDirectory(target
@@ -170,7 +190,7 @@ public class PackExportService {
         );
     }
 
-    /** 기록된 checksum 이름이 아닌 게시 Pack 삭제, 여러 번 불러도 같음 */
+    /** 기록된 checksum 이름이 아닌 게시 Pack과 이 프로세스가 쓰는 중이 아닌 임시 Pack 삭제, 여러 번 불러도 같음 */
     public void prune(BuildRow build) {
 
         String recorded = hex(build
@@ -182,12 +202,17 @@ public class PackExportService {
                     .getFileName()
                     .toString()
                     .equals(recorded)) {
-                try {
-                    Files
-                            .deleteIfExists(file);
-                } catch (IOException exception) {
-                    throw new UncheckedIOException(exception);
-                }
+                delete(file);
+            }
+        }
+
+        for (Path file : files(
+                build,
+                TEMPORARY_FILE
+        )) {
+            if (!writing
+                    .contains(file)) {
+                delete(file);
             }
         }
     }
@@ -441,6 +466,18 @@ public class PackExportService {
     // Build 디렉터리의 게시 Pack 파일, 이름 순
     private List<Path> packFiles(BuildRow build) {
 
+        return files(
+                build,
+                PACK_FILE
+        );
+    }
+
+    // Build 디렉터리에서 이름이 맞는 파일, 이름순
+    private List<Path> files(
+            BuildRow build,
+            Pattern name
+    ) {
+
         Path directory = directory(build);
 
         if (!Files
@@ -452,13 +489,24 @@ public class PackExportService {
         try (Stream<Path> files = Files
                 .list(directory)) {
             return files
-                    .filter(file -> PACK_FILE
+                    .filter(file -> name
                             .matcher(file
                                     .getFileName()
                                     .toString())
                             .matches())
                     .sorted()
                     .toList();
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    // 파일 하나 삭제, 이미 없으면 그대로
+    private static void delete(Path file) {
+
+        try {
+            Files
+                    .deleteIfExists(file);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
