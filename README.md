@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.3.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.4.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official Spring docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the Spring project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> DocLens is in early development. `v0.3.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs. The local MCP server installs the newest Pack from S3 at startup and searches it, and the `spring-research` Agent Skill guides Claude Code through it. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
+> DocLens is in early development. `v0.4.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs. The local MCP server installs the newest Pack from S3 at startup and searches it, and the `spring-research` Agent Skill guides Claude Code through it. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
 
 ## Why
 
@@ -91,7 +91,9 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
 | | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02; gap web step in [`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | MCP: compact search results (`includeProvenance` default `false`) | Done ([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | Agent evaluation harness ([`eval/`](eval/README.md)) and pipeline bench ([`bench/pipeline/`](bench/pipeline/README.md)) | Done ([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 
 ## Repository layout
 
@@ -157,11 +159,11 @@ The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when 
 
 ## Use the MCP server
 
-Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.3.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
+Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.4.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/mcp-server-0.3.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/mcp-server-0.4.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
@@ -199,26 +201,26 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.3.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.4.0.jar
    ```
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
    `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
    Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`.
-   Both tools also take `includeProvenance` (boolean, default `false`). Unless it is `true`, each result leaves out the fields (absent, not null) `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId` and `checksum`; `search_docs` results also leave out `attributes.chunkId` (same as the result `id`), `lexicalScore`, `vectorScore`, `rrfScore` and `retrievalMode`, and `get_document_section` chunks leave out `chunkId`. The top-level `resolved` block still names the Pack, Build and checksum. With `true` the output is the same as before. `schemaVersion` stays `1`; this changes the default output of servers built after `v0.3.0`.
+   Both tools also take `includeProvenance` (boolean, default `false`). Unless it is `true`, each result leaves out the fields (absent, not null) `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId` and `checksum`; `search_docs` results also leave out `attributes.chunkId` (same as the result `id`), `lexicalScore`, `vectorScore`, `rrfScore` and `retrievalMode`, and `get_document_section` chunks leave out `chunkId`. The top-level `resolved` block still names the Pack, Build and checksum. With `true` the output is the same as before. `schemaVersion` stays `1`; this changes the default output from `v0.4.0` on.
    `budget.estimatedTokens` and `truncated` cover the whole JSON-RPC response line, citations included. `truncated: true` on `search_docs` means some of the `topK` hits did not fit the budget. On the `spring-boot` `4.1.2` Pack, five queries at the default budget returned 4 to 5 results instead of 2 to 3 (one query stayed at 2), and the same five results at budget 16,384 took 30 to 40% fewer characters ([#130](https://github.com/KangWooJu/DocLens/issues/130)).
 
 ## Use the Agent Skill
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. When the Pack does not confirm a claim, the agent drops it if the answer does not depend on it, checks it on the web if the conclusion or fix depends on it (at most 1 `WebSearch` and 2 `WebFetch`, official sources only: the Spring Boot source on GitHub at the project's version tag first, then the docs.spring.io page of that version), and lists whatever is still open in a short "Further lookups" list at the end (what, version, where, how the answer changes). It never tells the user to check something themselves. The `v0.3.0` release asset is the earlier skill without this web step.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. When the Pack does not confirm a claim, the agent drops it if the answer does not depend on it, checks it on the web if the conclusion or fix depends on it (at most 1 `WebSearch` and 2 `WebFetch`, official sources only: the Spring Boot source on GitHub at the project's version tag first, then the docs.spring.io page of that version), and lists whatever is still open in a short "Further lookups" list at the end (what, version, where, how the answer changes). It never tells the user to check something themselves. The skill in `v0.3.0` is the earlier one without this web step.
 
 It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
 
-Install it from the [`v0.3.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), or copy the file from this repository to the same path:
+Install it from the [`v0.4.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), or copy the file from this repository to the same path:
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/spring-research-SKILL.md
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
