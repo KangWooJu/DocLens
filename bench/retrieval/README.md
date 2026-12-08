@@ -14,17 +14,45 @@ python3 bench/retrieval/bench.py queries \
 - Qrels per question, by section: 2 for a section in the basis of a mandatory item or of a fact that item uses, 1 for any other Pack basis (facts, conditional and optional items). Questions without a Pack basis are left out and listed.
 - Labels: `category` A to H from the question, `qtype` (`identifier` for B, `symptom` for G, `other`), `lang` (`ko` when the query has Hangul).
 
+## Split
+
+```bash
+python3 bench/retrieval/bench.py split QUERIES.jsonl --pack PACK_FILE --out-dir DIR [--stem queries]
+```
+
+- Writes `DIR/<stem>.select.jsonl` (T and D questions, used for decisions) and `DIR/<stem>.final.jsonl` (F questions, sealed) and prints their sha256.
+- Each row gets `split` (first letter of the question id) and `identifier`: true when the whole query or one of its whitespace-separated words is in the Pack `identifiers` table, the same candidates mcp-server `SearchTermsConverter` sends to the exact-identifier lookup.
+- The port follows the Java whitespace rules (`String.strip()`, ASCII-only `\s+`); `test_identifier_candidates_match_the_java_converter_tests` holds the cases of `SearchTermsConverterTests`.
+- Also writes `DIR/<stem>.identifiers.jsonl` (question id, key, split and the Pack identifiers each query hits), the frozen identifier query list.
+- The rule is the server rule, so it is broad: common words such as `metrics`, `properties` or a version number are also Pack identifiers, and most natural-language queries get the flag. Read the `identifier-query` group as "the server would run an exact lookup", not as "the query names an API".
+
 ## Run and compare
 
 ```bash
-python3 bench/retrieval/bench.py run QUERIES.jsonl --jar mcp-server.jar --cache CACHE_DIR --label bm25
+python3 bench/retrieval/bench.py run QUERIES.select.jsonl [QEN.select.jsonl] --jar mcp-server.jar --cache CACHE_DIR --label bm25 \
+  [--expect-build BUILD_ID] [--expect-mode bm25] [--env DOCLENS_SEARCH_MODE=hybrid] [--jvm-arg=-Xmx512m] [--block 1]
 python3 bench/retrieval/bench.py compare RUN_DIR_A RUN_DIR_B
+python3 bench/retrieval/bench.py ranks RUN_DIR_A RUN_DIR_B
 ```
 
-- `search_docs` gets `topK` 20 and `maxContextTokens` 16384 (results past the budget are dropped by the server; `truncated_calls` counts them). Add arguments with `--arg KEY=JSON`, for example `--arg 'mode="hybrid"'`.
-- A section counts once, at its best rank. Metrics: nDCG@10 (gain 2^grade - 1), Recall@5, Recall@20, MRR@10. Means come per query and question-equal (each question's queries averaged first), each with a seeded bootstrap 95% CI.
-- Timing: 20 warm-up calls, then 3 repetitions in seeded shuffled order; p50 and p95 per call. Heap used from `jcmd GC.heap_info` before and after, process RSS sampled every 0.2 s. Rankings must be the same in every repetition (`ranking_mismatches_across_reps`).
-- `compare` pairs queries by key and reports the mean difference, bootstrap CI and a two-sided sign-flip randomization p (10,000 permutations), per query and per question.
+- Only the T and D splits run by default (`--split`). A file that mixes select and final questions is refused, and final questions need `--allow-final`, used only after the freeze decision is logged.
+- `search_docs` gets `topK` 10 and `maxContextTokens` 16384 (results past the budget are dropped by the server; `truncated_calls` counts them). Add arguments with `--arg KEY=JSON` and server environment with `--env KEY=VALUE`; every other `DOCLENS_` and `AWS_` variable is removed. JVM arguments go before `-jar` with `--jvm-arg=VALUE` (the `=` keeps argparse from reading the value as an option) and are recorded in `jvm_args`.
+- Budget-free auxiliary run (hit@5 under the default budget): `--top-k 5 --max-context-tokens 4096 --arg includeProvenance=false`.
+- Checks before and during the run: the cache must serve only `--expect-build`, `get_status` must report `--expect-model-key` (fails when the field is missing), and every search must report `retrieval.used` equal to `--expect-mode`. Responses without a `retrieval` object (v0.4.0) count as `bm25`.
+- A section counts once, at its best rank. Metrics: nDCG@10 (gain 2^grade - 1, primary), Recall@10, MRR@10, hit@5 (a grade 2 section in the top 5). Means come per query and question-equal (each question's queries averaged first), each with a seeded bootstrap 95% CI.
+- Cold start: `cold_start_ms.ready` (process start to a ready `get_status`) and `cold_start_ms.first_search` (first search after ready, before warm-up).
+- Timing: 20 warm-up calls, then 3 repetitions in seeded shuffled order; p50 and p95 per call. Heap used from `jcmd GC.heap_info` after `GC.run`, before and after, process RSS sampled every 0.2 s. Rankings must be the same in every repetition (`ranking_mismatches_across_reps`).
+- `compare` pairs queries by key, averages the differences within each question, and tests with the question as the unit: mean difference, two-sided bootstrap 95% CI, one-sided 95% lower bound (for non-inferiority margins) and a two-sided sign-flip randomization p, all with 10,000 resamples and seed 20261209. When a run holds both `orig` and `en` rows, the `ko-en effect` group is d_ko - d_en per question.
+
+- `ranks` compares the chunk order of each shared query over the shorter of the two lists and exits 1 on any mismatch.
+- ABAB order: run the conditions in turn with `--block`, which goes into the results and the run directory name, for example
+
+```bash
+for block in 1 2; do
+  python3 bench/retrieval/bench.py run Q.select.jsonl --jar A.jar --cache CACHE_A --label a --block $block
+  python3 bench/retrieval/bench.py run Q.select.jsonl --jar B.jar --cache CACHE_B --label b --block $block
+done
+```
 
 ## Check
 
