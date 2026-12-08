@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 
 import java.io.IOException;
 import java.net.URI;
@@ -19,9 +22,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +41,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import io.github.kangwooju.doclens.pipeline.collected.service.CollectedRunService;
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
 import io.github.kangwooju.doclens.pipeline.pack.facade.PackBuildFacade;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
@@ -82,6 +90,9 @@ class ProcessRequestTests {
 
     @Autowired
     private PackBuildFacade facade;
+
+    @MockitoSpyBean
+    private CollectedRunService collectedRunService;
 
     private Bundle bundle;
 
@@ -320,58 +331,114 @@ class ProcessRequestTests {
     }
 
     @Test
-    @DisplayName("같은 본문을 두 스레드가 함께 보내도 Build 하나, Pack 하나, 둘 다 같은 200 receipt")
-    void replaysConcurrentRequests() throws Exception {
+    @DisplayName("같은 readyRun을 처리 중일 때 온 요청은 기다리지 않고 503 재시도 가능, 끝난 뒤 재전송은 같은 200 receipt, Build·Pack·발행 하나")
+    void rejectsInFlightRequestWithoutWaiting() throws Exception {
 
         String body = body(0);
-        List<HttpResponse<String>> responses;
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean firstCall = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (firstCall
+                    .getAndSet(false)) {
+                entered
+                        .countDown();
+                release
+                        .await();
+            }
+
+            return invocation
+                    .callRealMethod();
+        })
+                .when(collectedRunService)
+                .requests(
+                        any(JsonNode.class),
+                        anyString()
+                );
 
         try (ExecutorService executor = Executors
-                .newFixedThreadPool(2)) {
-            List<Future<HttpResponse<String>>> futures = executor
-                    .invokeAll(List
-                            .of(
-                                    () -> post(
-                                            SCHEDULER_TOKEN,
-                                            body
-                                    ),
-                                    () -> post(
-                                            SCHEDULER_TOKEN,
-                                            body
-                                    )
-                            ));
-            responses = List
-                    .of(
-                            futures
-                                    .get(0)
-                                    .get(),
-                            futures
-                                    .get(1)
-                                    .get()
-                    );
-        }
+                .newSingleThreadExecutor()) {
+            Future<HttpResponse<String>> first = executor
+                    .submit(() -> post(
+                            SCHEDULER_TOKEN,
+                            body
+                    ));
+            assertTrue(entered
+                    .await(
+                            30,
+                            TimeUnit.SECONDS
+                    ));
 
-        for (HttpResponse<String> response : responses) {
+            long started = System
+                    .nanoTime();
+            HttpResponse<String> inFlight = post(
+                    SCHEDULER_TOKEN,
+                    body
+            );
+            long elapsedMillis = TimeUnit.NANOSECONDS
+                    .toMillis(System
+                            .nanoTime() - started);
+            JsonNode error = error(
+                    inFlight,
+                    503,
+                    "INPUT_INCOMPLETE",
+                    true
+            );
+            assertTrue(
+                    elapsedMillis < 1000,
+                    "in-flight reply took " + elapsedMillis + " ms"
+            );
+            assertTrue(error
+                    .get("message")
+                    .stringValue()
+                    .contains("being processed by an earlier request"));
+
+            release
+                    .countDown();
+            HttpResponse<String> firstResponse = first
+                    .get(
+                            60,
+                            TimeUnit.SECONDS
+                    );
             assertEquals(
                     200,
-                    response
-                            .statusCode()
+                    firstResponse
+                            .statusCode(),
+                    firstResponse
+                            .body()
             );
+
+            HttpResponse<String> resend = post(
+                    SCHEDULER_TOKEN,
+                    body
+            );
+            assertEquals(
+                    200,
+                    resend
+                            .statusCode(),
+                    resend
+                            .body()
+            );
+            assertEquals(
+                    JSON
+                            .readTree(firstResponse
+                                    .body()),
+                    JSON
+                            .readTree(resend
+                                    .body())
+            );
+        } finally {
+            release
+                    .countDown();
         }
 
-        assertEquals(
-                JSON
-                        .readTree(responses
-                                .get(0)
-                                .body()),
-                JSON
-                        .readTree(responses
-                                .get(1)
-                                .body())
-        );
         assertEquals(
                 1,
                 buildCount()
+        );
+        assertEquals(
+                1,
+                manifestCount()
         );
         packFile();
     }
