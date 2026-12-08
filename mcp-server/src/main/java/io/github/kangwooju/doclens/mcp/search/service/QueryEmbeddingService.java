@@ -70,7 +70,9 @@ public class QueryEmbeddingService implements AutoCloseable {
         try {
             long started = System
                     .nanoTime();
-            SearchFallback modelFailure = load();
+            SearchFallback modelFailure = hasVectors(snapshot)
+                    ? load()
+                    : SearchFallback.PACK_HAS_NO_VECTORS;
             long loadMs = (System
                     .nanoTime() - started) / 1_000_000;
             Map<InstalledPack, PackSearch> packs = new LinkedHashMap<>();
@@ -191,14 +193,16 @@ public class QueryEmbeddingService implements AutoCloseable {
         );
     }
 
-    /** get_status search 칸, BM25 요청이면 null */
+    /** get_status search 칸, BM25 요청이거나 준비한 Pack이 없으면(설치 전) null */
     public SearchStatus status() {
 
         SearchState state = packVectorStore
                 .state();
 
         if (state
-                .requested() == SearchMode.BM25) {
+                .requested() == SearchMode.BM25 || state
+                        .packs()
+                        .isEmpty()) {
             return null;
         }
 
@@ -306,6 +310,16 @@ public class QueryEmbeddingService implements AutoCloseable {
 
             return SearchFallback.MODEL_UNAVAILABLE;
         }
+    }
+
+    // 벡터 Pack 존재 여부, 하나도 없으면 모델 적재(hash 검사와 네이티브 적재)를 건너뜀
+    private static boolean hasVectors(PackSnapshot snapshot) {
+
+        return snapshot
+                .installed()
+                .stream()
+                .anyMatch(pack -> snapshot
+                        .embedding(pack) != null);
     }
 
     // Pack 하나의 검색 방식, 벡터 Pack이고 모델과 계약이 같으면 벡터를 올림

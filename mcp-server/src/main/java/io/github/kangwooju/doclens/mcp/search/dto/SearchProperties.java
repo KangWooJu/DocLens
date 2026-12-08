@@ -9,6 +9,7 @@ import io.github.kangwooju.doclens.mcp.search.type.SearchMode;
 
 /**
  * 검색 방식 설정, 프로세스 환경 변수 DOCLENS_SEARCH_MODE, DOCLENS_MODEL_DIR에서만 읽음
+ * DOCLENS_SEARCH_MODE가 없으면 HYBRID(Phase 4 측정 채택, 정본 43.128)
  * invalidMode는 읽지 못한 DOCLENS_SEARCH_MODE 값(정상이면 null), 그때 mode는 BM25
  */
 public record SearchProperties(
@@ -43,9 +44,11 @@ public record SearchProperties(
         );
 
         return new SearchProperties(
-                mode == null
-                        ? SearchMode.BM25
-                        : mode,
+                mode != null
+                        ? mode
+                        : modeValue == null
+                                ? SearchMode.HYBRID
+                                : SearchMode.BM25,
                 modeValue != null && mode == null
                         ? modeValue
                         : null,
