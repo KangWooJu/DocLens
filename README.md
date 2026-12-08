@@ -210,7 +210,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 ## Use the Agent Skill
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. It also tells the agent to say plainly when the Pack does not confirm something.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. When the Pack does not confirm a claim, the agent drops it if the answer does not depend on it, checks it on the web if the conclusion or fix depends on it (at most 1 `WebSearch` and 2 `WebFetch`, official sources only: the Spring Boot source on GitHub at the project's version tag first, then the docs.spring.io page of that version), and lists whatever is still open in a short "Further lookups" list at the end (what, version, where, how the answer changes). It never tells the user to check something themselves. The `v0.3.0` release asset is the earlier skill without this web step.
 
 It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
 
@@ -223,7 +223,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
 
-Run it in Claude Code as `/spring-research <question>`. Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for a last line with the call counts and the estimated tokens.
+Run it in Claude Code as `/spring-research <question>`. Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for two last lines: the DocLens call counts and estimated tokens, then `Web: <s>/1 search, <f>/2 fetch`. The web caps are instructions only; Claude Code does not enforce them unless you add a hook.
 
 ## Deploy to AWS
 

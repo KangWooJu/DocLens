@@ -210,7 +210,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 ## Agent Skill 사용
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack에서 확인되지 않는 내용은 확인되지 않았다고 적도록 지시합니다.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack으로 확인되지 않는 주장은 답이 기대지 않으면 빼고, 결론이나 해결책이 기대면 웹으로 확인하며(질문당 `WebSearch` 1회, `WebFetch` 2회, 공식 출처만: 프로젝트 버전 태그의 Spring Boot GitHub 원본을 먼저, 다음으로 그 버전의 docs.spring.io 페이지), 그래도 남은 것은 답 끝의 짧은 "Further lookups" 목록(찾을 대상, 버전, 위치, 결과가 다르면 답이 어떻게 바뀌는지)에 적도록 지시합니다. 사용자에게 직접 확인하라는 문장은 쓰지 않도록 지시합니다. `v0.3.0` 릴리스 파일은 이 웹 단계가 없는 이전 Skill입니다.
 
 `get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
 
@@ -223,7 +223,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
 
-Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 줄에 호출 수와 추정 토큰 합을 적도록 지시합니다.
+Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 두 줄에 DocLens 호출 수와 추정 토큰 합, 그리고 `Web: <s>/1 search, <f>/2 fetch`를 적도록 지시합니다. 웹 상한은 지시일 뿐이며, hook을 따로 두지 않으면 Claude Code가 강제하지 않습니다.
 
 ## AWS 배포
 
