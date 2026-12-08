@@ -90,7 +90,7 @@ class IngestTests {
     void clean() throws IOException {
 
         jdbcClient
-                .sql("TRUNCATE pipeline.builds CASCADE")
+                .sql("TRUNCATE pipeline.builds, batch.batch_job_instance CASCADE")
                 .update();
 
         try (Stream<Path> files = Files

@@ -17,8 +17,20 @@ spring:
         # PG05 initial limits: statement 10s, idle in transaction 15s, snapshot 300s (needs PostgreSQL 17)
         options: "-c statement_timeout=10s -c idle_in_transaction_session_timeout=15s -c transaction_timeout=300s"
   flyway:
-    schemas: pipeline
+    # pipeline tables and the Spring Batch JobRepository (batch schema), history in pipeline
+    schemas: pipeline,batch
     default-schema: pipeline
+    locations: classpath:db/migration,classpath:db/batch-migration
+  batch:
+    job:
+      # Builds start only from the processing request, never at startup
+      enabled: false
+    jdbc:
+      # JobRepository tables and sequences in the batch schema, created by Flyway V900
+      table-prefix: batch.BATCH_
+      initialize-schema: never
+      # Default SERIALIZABLE conflicts when two Builds create JobInstances at once, the job_key lock already serializes one instance
+      isolation-level-for-create: read-committed
 
 management:
   endpoints:

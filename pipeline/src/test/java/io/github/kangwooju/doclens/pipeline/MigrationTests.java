@@ -48,7 +48,7 @@ class MigrationTests {
     void clean() {
 
         jdbcClient
-                .sql("TRUNCATE pipeline.builds CASCADE")
+                .sql("TRUNCATE pipeline.builds, batch.batch_job_instance CASCADE")
                 .update();
     }
 

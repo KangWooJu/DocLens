@@ -89,7 +89,7 @@ class CollectedBuildTests {
     void truncate() {
 
         jdbcClient
-                .sql("TRUNCATE pipeline.builds CASCADE")
+                .sql("TRUNCATE pipeline.builds, batch.batch_job_instance CASCADE")
                 .update();
 
         for (S3Object object : s3Client

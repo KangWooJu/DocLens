@@ -100,7 +100,7 @@ class KillAndExportTests {
     void clean() throws IOException {
 
         jdbcClient
-                .sql("TRUNCATE pipeline.builds CASCADE")
+                .sql("TRUNCATE pipeline.builds, batch.batch_job_instance CASCADE")
                 .update();
         deleteUnder(objectRoot);
     }
@@ -119,7 +119,7 @@ class KillAndExportTests {
         String direct = directLogicalSha(reference);
 
         jdbcClient
-                .sql("TRUNCATE pipeline.builds CASCADE")
+                .sql("TRUNCATE pipeline.builds, batch.batch_job_instance CASCADE")
                 .update();
         deleteUnder(objectRoot);
         writeAllRaw();
@@ -201,7 +201,7 @@ class KillAndExportTests {
                                 .sources()));
 
         jdbcClient
-                .sql("TRUNCATE pipeline.builds CASCADE")
+                .sql("TRUNCATE pipeline.builds, batch.batch_job_instance CASCADE")
                 .update();
         deleteUnder(objectRoot);
 

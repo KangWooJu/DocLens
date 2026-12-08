@@ -228,7 +228,7 @@ class ArchitectureTests {
     }
 
     @Test
-    @DisplayName("A7 TransactionTemplate, PlatformTransactionManager 직접 사용 금지, global의 TransactionExecutor만 예외")
+    @DisplayName("A7 TransactionTemplate, PlatformTransactionManager 직접 사용 금지, global의 TransactionExecutor와 batch의 chunk Step 설정만 예외")
     void noDirectTransactionApis() {
 
         check(noClasses()
@@ -236,10 +236,40 @@ class ArchitectureTests {
                 .resideOutsideOfPackage("..global.transaction..")
                 .should()
                 .dependOnClassesThat()
-                .haveFullyQualifiedName("org.springframework.transaction.support.TransactionTemplate")
-                .orShould()
+                .haveFullyQualifiedName("org.springframework.transaction.support.TransactionTemplate"));
+        check(noClasses()
+                .that()
+                .resideOutsideOfPackages(
+                        "..global.transaction..",
+                        "..pack.batch.."
+                )
+                .should()
                 .dependOnClassesThat()
                 .haveFullyQualifiedName("org.springframework.transaction.PlatformTransactionManager"));
+    }
+
+    @Test
+    @DisplayName("A11 batch는 Facade, Controller에 의존 금지, batch와 Facade 밖 클래스는 batch에 의존 금지")
+    void batchStaysBetweenFacadeAndServices() {
+
+        check(noClasses()
+                .that()
+                .resideInAPackage("..pack.batch..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(
+                        "..facade..",
+                        "..controller.."
+                ));
+        check(noClasses()
+                .that()
+                .resideOutsideOfPackages(
+                        "..pack.batch..",
+                        "..pack.facade.."
+                )
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("..pack.batch.."));
     }
 
     @Test

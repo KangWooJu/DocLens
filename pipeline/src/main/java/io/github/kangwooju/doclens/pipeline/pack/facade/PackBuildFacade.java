@@ -1,5 +1,8 @@
 package io.github.kangwooju.doclens.pipeline.pack.facade;
 
+import static io.github.kangwooju.doclens.pipeline.pack.helper.StageLogHelper.stageEnd;
+import static io.github.kangwooju.doclens.pipeline.pack.helper.StageLogHelper.stageStart;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,10 +12,21 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-import org.springframework.dao.DuplicateKeyException;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.job.Job;
+import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.job.parameters.InvalidJobParametersException;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.job.parameters.JobParametersBuilder;
+import org.springframework.batch.core.launch.JobExecutionAlreadyRunningException;
+import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
+import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.launch.JobRestartException;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.FatalStepExecutionException;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.stereotype.Component;
 
-import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.writer.PackWriter;
 import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ObjectRef;
@@ -20,6 +34,10 @@ import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessRequest;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessingReceipt;
 import io.github.kangwooju.doclens.pipeline.collected.service.CollectedRunService;
 import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecutor;
+import io.github.kangwooju.doclens.pipeline.pack.batch.BuildJobConfig;
+import io.github.kangwooju.doclens.pipeline.pack.batch.BuildRunRegistry;
+import io.github.kangwooju.doclens.pipeline.pack.batch.BuildWork;
+import io.github.kangwooju.doclens.pipeline.pack.batch.BuildRunRegistry.BuildRun;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
@@ -42,18 +60,14 @@ import io.github.kangwooju.doclens.pipeline.pack.service.PublicationService;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.pack.type.SourceReadOutcome;
 import io.github.kangwooju.doclens.pipeline.parse.dto.SourceDocument;
-import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredDocument;
-import io.github.kangwooju.doclens.pipeline.parse.exception.DocumentHoldException;
 import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 /**
  * 원본에서 Pack까지의 순서와 트랜잭션 범위
  * 같은 요청을 다시 보내면 산출물이 없는 문서부터 이어 감
  * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class PackBuildFacade {
@@ -64,14 +78,21 @@ public class PackBuildFacade {
     private final ProcessingConfigService processingConfigService;
     private final BuildService buildService;
     private final PackExportService packExportService;
-    private final DocumentParseService documentParseService;
-    private final ChunkService chunkService;
     private final TransactionExecutor transactionExecutor;
     private final CollectedRunService collectedRunService;
     private final PublicationService publicationService;
+    private final BuildWork buildWork;
+    private final BuildRunRegistry buildRunRegistry;
+    private final JobOperator jobOperator;
+    private final JobRepository jobRepository;
+    private final Job documentBuild;
 
     // readyRun마다 처리 하나, 인스턴스 하나 기준이고 항목이 readyRun마다 하나라 하루 하나씩 늘어남, 인스턴스가 둘이 되면 PostgreSQL advisory lock
     private final ConcurrentMap<String, Object> inFlight = new ConcurrentHashMap<>();
+
+    // job_key마다 Job 실행 하나, 같은 JobInstance의 동시 start 경쟁을 JVM 안에서 없앰(인스턴스 하나 기준)
+    // ponytail: 항목이 Build마다 하나라 계속 늘어남, 인스턴스가 둘이 되거나 Build가 많아지면 PostgreSQL advisory lock
+    private final ConcurrentMap<String, Object> jobLocks = new ConcurrentHashMap<>();
 
     /**
      * contracts processRequest 하나를 요청 스레드에서 Build, Export, 발행까지 처리하고 receipt 반환
@@ -174,21 +195,232 @@ public class PackBuildFacade {
             Long expected
     ) {
 
-        BuildResult ingested = ingest(request);
+        ProcessingConfig config = processingConfigService
+                .requireMatching(
+                        request
+                                .processingConfigHash(),
+                        DocumentParseService.PARSER_POLICY_VERSION,
+                        ChunkService.CHUNKER_POLICY_VERSION
+                );
+        // A처럼 START 시작 로그 뒤 요청 검증, 잘못된 요청은 같은 로그와 예외
+        long startStarted = stageStart(
+                "START",
+                NO_BUILD
+        );
+        String jobKey = buildService
+                .jobKey(
+                        request,
+                        config
+                );
+        Object lock = jobLocks
+                .computeIfAbsent(
+                        jobKey,
+                        key -> new Object()
+                );
 
-        if (ingested
-                .status() == BuildStatus.SEALED || ingested
-                        .status() == BuildStatus.SUCCEEDED) {
-            return export(
-                    ingested
+        synchronized (lock) {
+            BuildState state = transactionExecutor
+                    .write(() -> buildService
+                            .start(
+                                    request,
+                                    config
+                            ));
+            stageEnd(
+                    "START",
+                    state
+                            .build()
                             .buildId(),
-                    expected
+                    startStarted,
+                    " pending=" + state
+                            .pending()
+                            .size()
             );
-        }
 
-        return ingested;
+            return switch (state
+                    .build()
+                    .status()) {
+                case RUNNING, SEALED -> runJob(
+                        jobKey,
+                        new BuildRun(
+                                request,
+                                state,
+                                expected
+                        )
+                );
+                case SUCCEEDED -> succeeded(state
+                        .build()
+                        .buildId());
+                case NEEDS_REVIEW, FAILED -> result(state);
+            };
+        }
     }
 
+    // 죽은 실행 정리 뒤 documentBuild Job을 요청 스레드에서 동기 실행, 끝난 뒤 Build 상태가 결과
+    private BuildResult runJob(
+            String jobKey,
+            BuildRun run
+    ) {
+
+        UUID buildId = run
+                .state()
+                .build()
+                .buildId();
+        JobParametersBuilder parameters = new JobParametersBuilder()
+                .addString(
+                        BuildJobConfig.JOB_KEY,
+                        jobKey
+                );
+
+        if (run
+                .expected() != null) {
+            parameters
+                    .addLong(
+                            BuildJobConfig.EXPECTED,
+                            run
+                                    .expected(),
+                            false
+                    );
+        }
+
+        JobParameters jobParameters = parameters
+                .toJobParameters();
+        recoverStale(
+                buildId,
+                jobParameters
+        );
+        buildRunRegistry
+                .put(
+                        jobKey,
+                        run
+                );
+
+        try {
+            rethrowFailure(jobOperator
+                    .start(
+                            documentBuild,
+                            jobParameters
+                    ));
+        } catch (JobInstanceAlreadyCompleteException exception) {
+            BuildResult current = result(buildId);
+
+            if (current
+                    .status() == BuildStatus.SUCCEEDED) {
+                return succeeded(buildId);
+            }
+
+            return current;
+        } catch (JobExecutionAlreadyRunningException exception) {
+            throw new BuildPendingException(buildId
+                    .toString());
+        } catch (JobRestartException | InvalidJobParametersException exception) {
+            throw new IllegalStateException(
+                    "cannot start build job " + jobKey,
+                    exception
+            );
+        } finally {
+            buildRunRegistry
+                    .remove(jobKey);
+        }
+
+        return result(buildId);
+    }
+
+    // 실행 중 상태로 남은 마지막 실행은 죽은 프로세스의 것, job_key 잠금 안이라 이 JVM에서 돌 수 없음(인스턴스 하나 기준)
+    private void recoverStale(
+            UUID buildId,
+            JobParameters jobParameters
+    ) {
+
+        JobExecution last = jobRepository
+                .getLastJobExecution(
+                        BuildJobConfig.JOB_NAME,
+                        jobParameters
+                );
+
+        if (last == null || !last
+                .isRunning()) {
+            return;
+        }
+
+        long recoverStarted = stageStart(
+                "RECOVER",
+                buildId
+        );
+        jobOperator
+                .recover(last);
+        stageEnd(
+                "RECOVER",
+                buildId,
+                recoverStarted,
+                " recovered=1"
+        );
+    }
+
+    // 실패한 실행의 첫 Step 예외를 그대로, chunk Step이 감싼 FatalStepExecutionException은 원인으로
+    private static void rethrowFailure(JobExecution execution) {
+
+        if (execution
+                .getStatus() != BatchStatus.FAILED) {
+            return;
+        }
+
+        List<Throwable> failures = new ArrayList<>();
+
+        for (StepExecution step : execution
+                .getStepExecutions()) {
+            failures
+                    .addAll(step
+                            .getFailureExceptions());
+        }
+
+        failures
+                .addAll(execution
+                        .getFailureExceptions());
+
+        if (failures
+                .isEmpty()) {
+            return;
+        }
+
+        Throwable failure = failures
+                .getFirst();
+
+        while (failure instanceof FatalStepExecutionException && failure
+                .getCause() != null) {
+            failure = failure
+                    .getCause();
+        }
+
+        if (failure instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+
+        if (failure instanceof Error error) {
+            throw error;
+        }
+
+        throw new IllegalStateException(
+                "build job failed",
+                failure
+        );
+    }
+
+    // 이미 성공한 Build, 게시 객체 확인과 정리 뒤 기존 결과
+    private BuildResult succeeded(UUID buildId) {
+
+        BuildRow build = transactionExecutor
+                .write(() -> buildService
+                        .exportTarget(buildId))
+                .build();
+        packExportService
+                .verifyRecorded(build);
+        packExportService
+                .prune(build);
+
+        return result(buildId);
+    }
+
+    // compare:a-only begin, 기존 시험이 직접 부르는 A 경로(ingest, export), B jar의 Build 경로에서는 쓰지 않음
     /**
      * 봉인된 Build를 원본 없이 PostgreSQL만 읽어 Pack으로 게시
      * RUNNING은 그대로 반환, 보류, 실패, 없는 Build는 BuildNotExportableException, 성공한 Build는 게시 객체 확인과 정리 뒤 기존 결과
@@ -295,7 +527,8 @@ public class PackBuildFacade {
         if (!state
                 .pending()
                 .isEmpty()) {
-            List<SourceEntry> parseInputs = parseInputs(request);
+            List<SourceEntry> parseInputs = buildWork
+                    .parseInputs(request);
             long readStarted = stageStart(
                     "READ_SOURCES",
                     buildId
@@ -388,10 +621,11 @@ public class PackBuildFacade {
                 );
             }
 
-            ArtifactRow artifact = artifact(
-                    read,
-                    inputs
-            );
+            ArtifactRow artifact = buildWork
+                    .artifact(
+                            read,
+                            inputs
+                    );
 
             transactionExecutor
                     .write(() -> {
@@ -431,31 +665,6 @@ public class PackBuildFacade {
         );
 
         return result(state);
-    }
-
-    // 파싱 전에 모두 읽어 두는 입력, include 전부와 AsciiDoc으로 변환하는 원본 전부
-    private List<SourceEntry> parseInputs(BuildRequest request) {
-
-        List<SourceEntry> inputs = new ArrayList<>(request
-                .includes());
-
-        for (SourceEntry source : request
-                .sources()) {
-            if (documentParseService
-                    .convertsAsciidoc(
-                            request
-                                    .project(),
-                            source
-                                    .documentType(),
-                            source
-                                    .finalUrl()
-                    )) {
-                inputs
-                        .add(source);
-            }
-        }
-
-        return inputs;
     }
 
     // 봉인된 Build의 Pack 채택 또는 작성, 게시, 업로드, SUCCEEDED 기록, 정리
@@ -528,11 +737,12 @@ public class PackBuildFacade {
                 "MARK_SUCCEEDED",
                 buildId
         );
-        boolean marked = markSucceeded(
-                target,
-                pack,
-                expected
-        );
+        boolean marked = buildWork
+                .markSucceeded(
+                        target,
+                        pack,
+                        expected
+                );
         stageEnd(
                 "MARK_SUCCEEDED",
                 buildId,
@@ -574,58 +784,7 @@ public class PackBuildFacade {
                 .buildId());
     }
 
-    // SUCCEEDED 기록, expected가 null이면 같은 번호를 먼저 받은 다른 Build와의 경합으로 보고 한 번 다시
-    private boolean markSucceeded(
-            ExportTarget target,
-            PackRecord pack,
-            Long expected
-    ) {
-
-        try {
-            return markSucceededOnce(
-                    target,
-                    pack,
-                    expected
-            );
-        } catch (DuplicateKeyException exception) {
-            if (expected != null) {
-                throw new PublicationConflictException(
-                        target
-                                .build()
-                                .buildId()
-                                .toString(),
-                        expected
-                );
-            }
-
-            return markSucceededOnce(
-                    target,
-                    pack,
-                    null
-            );
-        }
-    }
-
-    // SUCCEEDED 기록 트랜잭션 하나, 바뀌었으면 true
-    private boolean markSucceededOnce(
-            ExportTarget target,
-            PackRecord pack,
-            Long expected
-    ) {
-
-        return transactionExecutor
-                .write(() -> buildService
-                        .markSucceeded(
-                                target
-                                        .build()
-                                        .buildId(),
-                                pack,
-                                target
-                                        .chunkReceipt()
-                                        .itemCount(),
-                                expected
-                        ));
-    }
+    // compare:a-only end
 
     // SUCCEEDED Build의 행, 그 밖 상태는 결과별 예외
     private BuildRow published(BuildResult result) {
@@ -708,6 +867,7 @@ public class PackBuildFacade {
         );
     }
 
+    // compare:a-only begin
     // 원본 bytes가 rawSha256과 달라 Build 실패 기록 뒤 현재 상태
     private BuildResult fail(
             BuildState state,
@@ -716,13 +876,12 @@ public class PackBuildFacade {
 
         transactionExecutor
                 .write(() -> {
-                    buildService
+                    buildWork
                             .fail(
                                     state
                                             .build()
                                             .buildId(),
-                                    "raw bytes do not match rawSha256 for " + source
-                                            .documentId()
+                                    source
                             );
 
                     return null;
@@ -731,33 +890,7 @@ public class PackBuildFacade {
         return result(state);
     }
 
-    // 원본 하나의 PARSE와 CHUNK 산출물, 보류면 보류 행, CPU 작업이라 트랜잭션 밖
-    private ArtifactRow artifact(
-            SourceRead read,
-            Map<String, SourceDocument> inputs
-    ) {
-
-        try {
-            StructuredDocument structured = documentParseService
-                    .parse(
-                            read
-                                    .document(),
-                            inputs
-                    );
-            PackDocument packDocument = chunkService
-                    .chunk(structured);
-
-            return buildService
-                    .prepareArtifact(
-                            structured,
-                            packDocument
-                    );
-        } catch (DocumentHoldException exception) {
-            return buildService
-                    .prepareHeld(exception
-                            .reason());
-        }
-    }
+    // compare:a-only end
 
     // 시작 결과의 현재 Build 상태
     private BuildResult result(BuildState state) {
@@ -773,41 +906,5 @@ public class PackBuildFacade {
         return transactionExecutor
                 .write(() -> buildService
                         .result(buildId));
-    }
-
-    // 단계 시작 로그 뒤 시작 시각(ns)
-    private static long stageStart(
-            String stage,
-            Object buildId
-    ) {
-
-        log
-                .info(
-                        "stage={} buildId={} start",
-                        stage,
-                        buildId
-                );
-
-        return System
-                .nanoTime();
-    }
-
-    // 단계 끝 로그, 걸린 ms와 덧붙일 값(앞에 공백 포함, 없으면 빈 문자열)
-    private static void stageEnd(
-            String stage,
-            Object buildId,
-            long started,
-            String detail
-    ) {
-
-        log
-                .info(
-                        "stage={} buildId={} end ms={}{}",
-                        stage,
-                        buildId,
-                        (System
-                                .nanoTime() - started) / 1_000_000,
-                        detail
-                );
     }
 }

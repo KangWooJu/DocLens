@@ -70,6 +70,23 @@ public class BuildService {
     @Value("${doclens.pipeline.read-concurrency}")
     private final int readConcurrency;
 
+    /** 요청과 처리 설정의 작업 키, start가 쓰는 것과 같은 계산이고 요청 검증 뒤 */
+    public String jobKey(
+            BuildRequest request,
+            ProcessingConfig config
+    ) {
+
+        buildRequestPolicy
+                .requireValid(request);
+        return buildDigestHelper
+                .jobKey(
+                        buildDigestHelper
+                                .inputSnapshotHash(request),
+                        config
+                                .hash()
+                );
+    }
+
     /** 요청 검사 뒤 Build를 만들거나 기존 Build를 찾음, 같은 작업 키에 다른 원본이면 BuildInputConflictException */
     public BuildState start(
             BuildRequest request,
