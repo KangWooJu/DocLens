@@ -8,6 +8,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 
+import com.sun.jna.Library;
+import com.sun.jna.Native;
+
 import ai.onnxruntime.OrtEnvironment;
 import io.github.kangwooju.doclens.core.embedding.exception.EmbeddingException;
 import io.github.kangwooju.doclens.core.embedding.type.EmbeddingFailure;
@@ -37,6 +40,16 @@ final class NativeLibraries {
         if (prepared) {
             return;
         }
+
+        System
+                .setProperty(
+                        "jna.tmpdir",
+                        cacheDir
+                                .resolve("native")
+                                .resolve("jna")
+                                .toString()
+                );
+        disableOrtTelemetry();
 
         String version = OrtEnvironment.class
                 .getPackage()
@@ -101,6 +114,46 @@ final class NativeLibraries {
                         "true"
                 );
         prepared = true;
+    }
+
+    // ORT 원격 수집 끄기, ORT 1.32 macOS, Linux 빌드는 기본으로 HOME 아래 deviceid와 onnxruntime.db를 쓰고 1DS로 보냄
+    // 환경 변수 ORT_DISABLE_TELEMETRY로만 꺼지고(Java setTelemetry(false)로는 파일이 남음) ORT 네이티브 적재 전에 프로세스 환경에 넣어야 함
+    // POSIX setenv만 사용, Windows는 ORT 원격 수집 경로가 달라 건너뜀
+    private static void disableOrtTelemetry() {
+
+        if (System
+                .getProperty("os.name")
+                .toLowerCase(Locale.ROOT)
+                .contains("win")) {
+            return;
+        }
+
+        if (Native
+                .load(
+                        "c",
+                        CLibrary.class
+                )
+                .setenv(
+                        "ORT_DISABLE_TELEMETRY",
+                        "1",
+                        1
+                ) != 0) {
+            throw new EmbeddingException(
+                    EmbeddingFailure.MODEL_UNAVAILABLE,
+                    "cannot set ORT_DISABLE_TELEMETRY"
+            );
+        }
+    }
+
+    // POSIX C 라이브러리의 setenv
+    private interface CLibrary extends Library {
+
+        /** 프로세스 환경 변수 쓰기, 성공이면 0 */
+        int setenv(
+                String name,
+                String value,
+                int overwrite
+        );
     }
 
     // ORT jar의 네이티브 폴더 이름과 같은 운영체제-아키텍처
