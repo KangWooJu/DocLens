@@ -2,15 +2,19 @@ package io.github.kangwooju.doclens.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,8 +24,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 
+import io.github.kangwooju.doclens.pipeline.embed.repository.ChunkVectorRepository;
 import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
 
 @SpringBootTest
@@ -506,6 +513,233 @@ class MigrationTests {
         );
     }
 
+    @Test
+    @DisplayName("V004 확장은 pipeline 스키마, 벡터는 산출물이 있는 문서만, 384차원과 chunkId 형식만, 추가만 허용")
+    void checksChunkVectors() {
+
+        UUID buildId = insertBuild(
+                UUID.randomUUID(),
+                "RUNNING"
+        );
+
+        assertEquals(
+                "pipeline",
+                jdbcClient
+                        .sql("SELECT extnamespace::regnamespace::text FROM pg_extension WHERE extname = 'vector'")
+                        .query(String.class)
+                        .single()
+        );
+        assertThrows(
+                DataAccessException.class,
+                () -> insertVector(
+                        jdbcClient,
+                        buildId,
+                        HASH,
+                        384
+                )
+        );
+
+        insertSource(
+                buildId,
+                "REFERENCE"
+        );
+        insertArtifact(
+                buildId,
+                "{}",
+                "{}"
+        );
+
+        assertThrows(
+                DataAccessException.class,
+                () -> insertVector(
+                        jdbcClient,
+                        buildId,
+                        HASH,
+                        383
+                )
+        );
+        assertThrows(
+                DataAccessException.class,
+                () -> insertVector(
+                        jdbcClient,
+                        buildId,
+                        "chunk-1",
+                        384
+                )
+        );
+        assertDoesNotThrow(() -> insertVector(
+                jdbcClient,
+                buildId,
+                HASH,
+                384
+        ));
+        assertThrows(
+                DataAccessException.class,
+                () -> jdbcClient
+                        .sql("UPDATE pipeline.chunk_vectors SET token_count = 2 WHERE build_id = ?")
+                        .param(buildId)
+                        .update()
+        );
+        assertThrows(
+                DataAccessException.class,
+                () -> jdbcClient
+                        .sql("DELETE FROM pipeline.chunk_vectors WHERE build_id = ?")
+                        .param(buildId)
+                        .update()
+        );
+    }
+
+    @Test
+    @DisplayName("AWS bootstrap.sql 순서 재현, 슈퍼유저가 확장을 만들고 비슈퍼유저 migrator가 Flyway, 앱 역할이 벡터 저장과 정확 검색")
+    void migratesAfterBootstrapAsNonSuperuser() throws Exception {
+
+        postgres
+                .copyFileToContainer(
+                        MountableFile
+                                .forHostPath(Path
+                                        .of("../deploy/aws/postgres/bootstrap.sql")),
+                        "/tmp/bootstrap.sql"
+                );
+
+        ExecResult bootstrap = postgres
+                .execInContainer(
+                        "psql",
+                        "-X",
+                        "-U",
+                        postgres
+                                .getUsername(),
+                        "-d",
+                        "postgres",
+                        "-f",
+                        "/tmp/bootstrap.sql"
+                );
+
+        assertEquals(
+                0,
+                bootstrap
+                        .getExitCode(),
+                bootstrap
+                        .getStderr()
+        );
+
+        JdbcClient admin = JdbcClient
+                .create(dataSource(
+                        "doclens",
+                        postgres
+                                .getUsername(),
+                        postgres
+                                .getPassword(),
+                        ""
+                ));
+
+        for (String role : new String[] {"doclens_migrator", "pipeline_app"}) {
+            admin
+                    .sql("ALTER ROLE " + role + " PASSWORD '" + role + "'")
+                    .update();
+        }
+
+        assertFalse(admin
+                .sql("SELECT rolsuper FROM pg_roles WHERE rolname = 'doclens_migrator'")
+                .query(Boolean.class)
+                .single());
+
+        migrate(
+                dataSource(
+                        "doclens",
+                        "doclens_migrator",
+                        "doclens_migrator",
+                        ""
+                ),
+                "latest"
+        );
+
+        JdbcClient app = JdbcClient
+                .create(dataSource(
+                        "doclens",
+                        "pipeline_app",
+                        "pipeline_app",
+                        "?currentSchema=pipeline"
+                ));
+        UUID buildId = insertBuild(
+                app,
+                UUID.randomUUID(),
+                "RUNNING"
+        );
+
+        insertSource(
+                app,
+                buildId,
+                "REFERENCE"
+        );
+        insertArtifact(
+                app,
+                buildId,
+                "{}",
+                "{}"
+        );
+        insertVector(
+                app,
+                buildId,
+                HASH,
+                384
+        );
+
+        float[] query = new float[384];
+        query[0] = 1;
+
+        assertEquals(
+                List
+                        .of(HASH),
+                new ChunkVectorRepository(app)
+                        .nearest(
+                                buildId,
+                                query,
+                                5
+                        )
+        );
+        assertEquals(
+                "pipeline",
+                app
+                        .sql("SELECT extnamespace::regnamespace::text FROM pg_extension WHERE extname = 'vector'")
+                        .query(String.class)
+                        .single()
+        );
+    }
+
+    @Test
+    @DisplayName("vector 확장이 public에 있으면 V004 위치 검사에서 migration 실패")
+    void rejectsVectorExtensionOutsidePipeline() {
+
+        jdbcClient
+                .sql("CREATE DATABASE v004_public")
+                .update();
+
+        DataSource dataSource = dataSource(
+                "v004_public",
+                postgres
+                        .getUsername(),
+                postgres
+                        .getPassword(),
+                ""
+        );
+        JdbcClient
+                .create(dataSource)
+                .sql("CREATE EXTENSION vector")
+                .update();
+
+        FlywayException exception = assertThrows(
+                FlywayException.class,
+                () -> migrate(
+                        dataSource,
+                        "latest"
+                )
+        );
+
+        assertTrue(exception
+                .getMessage()
+                .contains("vector extension must be in schema pipeline"));
+    }
+
     // 상태와 pack key만 바꿔 쓰는 Build INSERT 문
     private static String buildInsert() {
 
@@ -575,7 +809,21 @@ class MigrationTests {
             String documentType
     ) {
 
-        jdbcClient
+        insertSource(
+                jdbcClient,
+                buildId,
+                documentType
+        );
+    }
+
+    // 주어진 database에 문서 하나의 기대 원본
+    private static void insertSource(
+            JdbcClient client,
+            UUID buildId,
+            String documentType
+    ) {
+
+        client
                 .sql("INSERT INTO pipeline.build_sources VALUES (?, ?, ?, 'https://docs.spring.io/a.html', 'https://docs.spring.io/a.html', 'https://docs.spring.io/a.html', 'snap-1', ?, 'raw/spring-boot/4.1.2/a.html')")
                 .params(
                         buildId,
@@ -593,7 +841,23 @@ class MigrationTests {
             String packDocumentJson
     ) {
 
-        jdbcClient
+        insertArtifact(
+                jdbcClient,
+                buildId,
+                structuredJson,
+                packDocumentJson
+        );
+    }
+
+    // 주어진 database에 DB가 hash를 계산한 DONE 산출물
+    private static void insertArtifact(
+            JdbcClient client,
+            UUID buildId,
+            String structuredJson,
+            String packDocumentJson
+    ) {
+
+        client
                 .sql("""
                         INSERT INTO pipeline.document_artifacts (
                             build_id, document_id, outcome, structured_json, structured_sha256,
@@ -697,6 +961,45 @@ class MigrationTests {
                         ))
                 .list()
                 .getFirst();
+    }
+
+    // 시험 컨테이너의 다른 database와 사용자 연결, suffix는 JDBC URL 뒤 매개변수
+    private DataSource dataSource(
+            String database,
+            String user,
+            String password,
+            String suffix
+    ) {
+
+        return new DriverManagerDataSource(
+                "jdbc:postgresql://" + postgres
+                        .getHost() + ":" + postgres
+                                .getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT) + "/" + database + suffix,
+                user,
+                password
+        );
+    }
+
+    // 첫 성분만 1이고 나머지는 dimension까지 0인 벡터 한 행
+    private static void insertVector(
+            JdbcClient client,
+            UUID buildId,
+            String chunkId,
+            int dimension
+    ) {
+
+        float[] vector = new float[dimension];
+        vector[0] = 1;
+
+        client
+                .sql("INSERT INTO pipeline.chunk_vectors (build_id, document_id, chunk_id, token_count, embedding) VALUES (?, ?, ?, 7, CAST(CAST(? AS real[]) AS pipeline.vector))")
+                .params(
+                        buildId,
+                        DOCUMENT_ID,
+                        chunkId,
+                        vector
+                )
+                .update();
     }
 
     // 앱과 같은 schema 설정으로 target 판까지 Flyway migration
