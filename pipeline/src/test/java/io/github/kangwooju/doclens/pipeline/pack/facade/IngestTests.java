@@ -4,8 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -16,8 +21,10 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -48,6 +55,8 @@ import io.github.kangwooju.doclens.pipeline.pack.exception.StageNondeterminismEx
 import io.github.kangwooju.doclens.pipeline.pack.service.BuildService;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
+import io.github.kangwooju.doclens.pipeline.parse.dto.SourceDocument;
+import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
 import io.github.kangwooju.doclens.pipeline.parse.type.HoldReason;
 import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
 
@@ -72,6 +81,9 @@ class IngestTests {
 
     @MockitoSpyBean
     private ObjectStore objectStore;
+
+    @MockitoSpyBean
+    private DocumentParseService documentParseService;
 
     // 시험 object root 지정
     @DynamicPropertySource
@@ -883,6 +895,246 @@ class IngestTests {
                 0,
                 count("SELECT count(*) FROM pipeline.document_artifacts")
         );
+    }
+
+    @Test
+    @DisplayName("파싱 중 멈춘 Build를 재개하면 남은 문서와 그 문서가 찾는 입력만 읽고 처음부터 만든 Build와 같은 산출물")
+    void resumeReadsOnlyWhatPendingDocumentsUse() throws IOException {
+
+        SourceEntry unused = include(
+                "unused.properties",
+                "unused=true\n"
+        );
+        BuildRequest request = asciidocPages(unused);
+
+        killSecondParse();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> facade
+                        .ingest(request)
+        );
+        assertEquals(
+                1,
+                count("SELECT count(*) FROM pipeline.document_artifacts")
+        );
+
+        clearInvocations(objectStore);
+
+        assertEquals(
+                BuildStatus.SEALED,
+                facade
+                        .ingest(request)
+                        .status()
+        );
+        verify(
+                objectStore,
+                never()
+        )
+                .read(unused
+                        .rawObjectKey());
+
+        for (SourceEntry entry : Stream
+                .concat(
+                        request
+                                .sources()
+                                .stream(),
+                        request
+                                .includes()
+                                .stream()
+                )
+                .toList()) {
+            verify(
+                    objectStore,
+                    atMost(1)
+            )
+                    .read(entry
+                            .rawObjectKey());
+        }
+
+        List<Map<String, Object>> resumed = artifacts();
+
+        jdbcClient
+                .sql("TRUNCATE pipeline.builds CASCADE")
+                .update();
+
+        assertEquals(
+                BuildStatus.SEALED,
+                facade
+                        .ingest(request)
+                        .status()
+        );
+        assertEquals(
+                artifacts(),
+                resumed
+        );
+    }
+
+    @Test
+    @DisplayName("재개 중 남은 문서가 찾는 입력 객체가 없으면 그 문서 산출물과 보류 없이 RUNNING, 객체가 생긴 뒤 재전송하면 봉인")
+    void resumeWaitsWhenPendingInputIsMissing() throws IOException {
+
+        BuildRequest request = asciidocPages(include(
+                "unused.properties",
+                "unused=true\n"
+        ));
+
+        killSecondParse();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> facade
+                        .ingest(request)
+        );
+
+        // 남은 문서 원본만 두고 그 문서가 찾을 수 있는 입력 전부를 지움
+        String saved = jdbcClient
+                .sql("SELECT document_id FROM pipeline.document_artifacts")
+                .query(String.class)
+                .single();
+        Map<Path, byte[]> removed = new HashMap<>();
+
+        for (SourceEntry entry : Stream
+                .concat(
+                        request
+                                .sources()
+                                .stream()
+                                .filter(source -> source
+                                        .documentId()
+                                        .equals(saved)),
+                        request
+                                .includes()
+                                .stream()
+                )
+                .toList()) {
+            Path file = objectRoot
+                    .resolve(entry
+                            .rawObjectKey());
+
+            if (!removed
+                    .containsKey(file)) {
+                removed
+                        .put(
+                                file,
+                                Files
+                                        .readAllBytes(file)
+                        );
+                Files
+                        .delete(file);
+            }
+        }
+
+        BuildResult waiting = facade
+                .ingest(request);
+
+        assertEquals(
+                BuildStatus.RUNNING,
+                waiting
+                        .status()
+        );
+        assertEquals(
+                List
+                        .of(),
+                waiting
+                        .holds()
+        );
+        assertEquals(
+                1,
+                count("SELECT count(*) FROM pipeline.document_artifacts")
+        );
+
+        for (Map.Entry<Path, byte[]> file : removed
+                .entrySet()) {
+            Files
+                    .write(
+                            file
+                                    .getKey(),
+                            file
+                                    .getValue()
+                    );
+        }
+
+        assertEquals(
+                BuildStatus.SEALED,
+                facade
+                        .ingest(request)
+                        .status()
+        );
+        assertEquals(
+                2,
+                count("SELECT count(*) FROM pipeline.document_artifacts WHERE outcome = 'DONE'")
+        );
+    }
+
+    // 서로 xref로 가리키는 AsciiDoc 쪽 둘과 fixture include 전부, 덧붙일 include 하나
+    private static BuildRequest asciidocPages(SourceEntry extra) throws IOException {
+
+        List<SourceEntry> includes = new ArrayList<>();
+
+        for (String url : ParseFixtures
+                .asciidocIncludes()
+                .keySet()) {
+            includes
+                    .add(asciidoc(
+                            url
+                                    .substring(ParseFixtures.RAW_ROOT
+                                            .length()),
+                            DocumentType.EXAMPLE
+                    ));
+        }
+
+        includes
+                .add(asciidoc(
+                        "gradle.properties",
+                        DocumentType.EXAMPLE
+                ));
+        includes
+                .add(extra);
+
+        return request(
+                List
+                        .of(
+                                asciidoc(
+                                        ParseFixtures.PAGES + "sample.adoc",
+                                        DocumentType.REFERENCE
+                                ),
+                                asciidoc(
+                                        ParseFixtures.PAGES + "nested/deep.adoc",
+                                        DocumentType.REFERENCE
+                                )
+                        ),
+                includes
+        );
+    }
+
+    // 두 번째 파싱 한 번만 실패시키는 강제 종료 흉내
+    private void killSecondParse() {
+
+        AtomicInteger calls = new AtomicInteger();
+
+        doAnswer(invocation -> {
+            if (calls
+                    .incrementAndGet() == 2) {
+                throw new IllegalStateException("killed during parse");
+            }
+
+            return invocation
+                    .callRealMethod();
+        })
+                .when(documentParseService)
+                .parse(
+                        any(SourceDocument.class),
+                        anyMap()
+                );
+    }
+
+    // documentId 순서의 산출물 결과와 hash
+    private List<Map<String, Object>> artifacts() {
+
+        return jdbcClient
+                .sql("SELECT document_id, outcome, structured_sha256, pack_document_sha256 FROM pipeline.document_artifacts ORDER BY document_id")
+                .query()
+                .listOfRows();
     }
 
     // 고정 범위 값과 현재 처리 설정 hash의 include 없는 요청

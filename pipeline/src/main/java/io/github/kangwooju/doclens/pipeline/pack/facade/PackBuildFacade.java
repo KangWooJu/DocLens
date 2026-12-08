@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,7 @@ import io.github.kangwooju.doclens.pipeline.collected.dto.ObjectRef;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessRequest;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessingReceipt;
 import io.github.kangwooju.doclens.pipeline.collected.service.CollectedRunService;
+import io.github.kangwooju.doclens.pipeline.global.lookup.LazyMap;
 import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecutor;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
@@ -247,6 +249,7 @@ public class PackBuildFacade {
     /**
      * Build 시작 또는 재개, 산출물 없는 문서만 PARSE와 CHUNK, 모두 있으면 봉인
      * 남은 문서가 있으면 include와 xref 제목 재료인 AsciiDoc 쪽을 먼저 모두 읽고 하나라도 객체가 없으면 어떤 문서도 파싱하지 않고 RUNNING 그대로 반환
+     * 산출물이 이미 있는 재개는 그 전체 읽기를 통과한 Build라 남은 문서가 찾는 입력만 읽고, 그 입력이 없으면 그 문서를 저장하지 않고 RUNNING
      * 처리 설정 hash가 다르면 DB에 쓰기 전에 ProcessingConfigMismatchException
      */
     public BuildResult ingest(BuildRequest request) {
@@ -288,11 +291,33 @@ public class PackBuildFacade {
         UUID buildId = state
                 .build()
                 .buildId();
-        Map<String, SourceDocument> inputs = new HashMap<>();
+        boolean resumed = state
+                .pending()
+                .size() < request
+                        .sources()
+                        .size();
+        // 재개 Build의 파싱 입력, canonicalUrl로 찾음
+        Map<String, SourceEntry> entries = resumed ? byCanonicalUrl(parseInputs(request)) : Map
+                .of();
+        // 재개 Build에서 처음 찾을 때 읽은 결과
+        LazyMap<String, SourceRead> resumeReads = resumed ? new LazyMap<>(url -> read(
+                state,
+                entries
+                        .get(url)
+        )) : null;
+        // 재개 Build에서 처음 읽지 못한 입력
+        AtomicReference<SourceEntry> missedInput = new AtomicReference<>();
+        Map<String, SourceDocument> inputs = resumed ? new LazyMap<>(url -> input(
+                resumeReads
+                        .get(url),
+                entries
+                        .get(url),
+                missedInput
+        )) : new HashMap<>();
         // 파싱 전에 읽은 원본, 남은 문서 차례에 다시 읽지 않도록 documentId로 찾음
         Map<String, SourceDocument> readDocuments = new HashMap<>();
 
-        if (!state
+        if (!resumed && !state
                 .pending()
                 .isEmpty()) {
             List<SourceEntry> parseInputs = parseInputs(request);
@@ -365,15 +390,28 @@ public class PackBuildFacade {
             SourceDocument document = readDocuments
                     .get(source
                             .documentId());
-            SourceRead read = document != null ? new SourceRead(
-                    SourceReadOutcome.READ,
-                    document
-            ) : buildService
-                    .readSource(
-                            state
-                                    .build(),
-                            source
-                    );
+            SourceRead read;
+
+            if (document != null) {
+                read = new SourceRead(
+                        SourceReadOutcome.READ,
+                        document
+                );
+            } else if (resumed && source
+                    .equals(entries
+                            .get(source
+                                    .canonicalUrl()))) {
+                read = resumeReads
+                        .get(source
+                                .canonicalUrl());
+            } else {
+                read = buildService
+                        .readSource(
+                                state
+                                        .build(),
+                                source
+                        );
+            }
 
             if (read
                     .outcome() == SourceReadOutcome.MISSING) {
@@ -392,6 +430,22 @@ public class PackBuildFacade {
                     read,
                     inputs
             );
+            SourceEntry missed = missedInput
+                    .get();
+
+            if (missed != null) {
+                if (resumeReads
+                        .get(missed
+                                .canonicalUrl())
+                        .outcome() == SourceReadOutcome.MISSING) {
+                    return result(state);
+                }
+
+                return fail(
+                        state,
+                        missed
+                );
+            }
 
             transactionExecutor
                     .write(() -> {
@@ -414,7 +468,8 @@ public class PackBuildFacade {
                 "PARSE_CHUNK",
                 buildId,
                 parseStarted,
-                " docs=" + parsed
+                " docs=" + parsed + (resumed ? " reads=" + resumeReads
+                        .loaded() : "")
         );
         long sealStarted = stageStart(
                 "SEAL",
@@ -456,6 +511,63 @@ public class PackBuildFacade {
         }
 
         return inputs;
+    }
+
+    // canonicalUrl로 찾는 입력, 같은 URL은 뒤 항목
+    private static Map<String, SourceEntry> byCanonicalUrl(List<SourceEntry> inputs) {
+
+        Map<String, SourceEntry> entries = new HashMap<>();
+
+        for (SourceEntry input : inputs) {
+            entries
+                    .put(
+                            input
+                                    .canonicalUrl(),
+                            input
+                    );
+        }
+
+        return entries;
+    }
+
+    // 파싱 입력 하나의 읽기 결과, 목록에 없으면 빈 값
+    private SourceRead read(
+            BuildState state,
+            SourceEntry entry
+    ) {
+
+        return entry == null ? null : buildService
+                .readSource(
+                        state
+                                .build(),
+                        entry
+                );
+    }
+
+    // 파서에 줄 입력 문서, 읽지 못했으면 처음 하나를 기록하고 빈 값
+    private static SourceDocument input(
+            SourceRead read,
+            SourceEntry entry,
+            AtomicReference<SourceEntry> missedInput
+    ) {
+
+        if (read == null) {
+            return null;
+        }
+
+        if (read
+                .outcome() != SourceReadOutcome.READ) {
+            missedInput
+                    .compareAndSet(
+                            null,
+                            entry
+                    );
+
+            return null;
+        }
+
+        return read
+                .document();
     }
 
     // 봉인된 Build의 Pack 채택 또는 작성, 게시, 업로드, SUCCEEDED 기록, 정리
