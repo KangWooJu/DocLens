@@ -34,6 +34,7 @@ public class JavaCommentCheck {
     private static final List<String> MODULES = List
             .of(
                     "knowledge-core",
+                    "embedding-onnx",
                     "mcp-server",
                     "pipeline",
                     "scheduler-server",
