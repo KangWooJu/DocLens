@@ -5,6 +5,9 @@ services:
     env_file: !reset []
     cpus: 4
     mem_limit: 2g
+    volumes:
+      # Jar under test, set by bench.py --jar-dir (default pipeline/build/libs); same /app target as compose.yaml
+      - ${BENCH_JAR_DIR:?set by bench.py}:/app:ro
     environment:
       JAVA_TOOL_OPTIONS: "-Xms1g -Xmx1g -XX:+UseG1GC -Xlog:gc*:file=/tmp/gc.log"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/doclens_bench
