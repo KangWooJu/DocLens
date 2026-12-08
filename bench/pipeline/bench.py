@@ -3,6 +3,8 @@
 Commands:
   snapshot                       copy the readyRun objects from the doclens bucket into doclens-bench and hash them
   run cold|warm|k1|k2|k3 [-n N]  run N attempts and write one result.json per attempt under --out
+                                 --jar-dir picks the mounted pipeline.jar, --warm-discard the discarded warm Builds,
+                                 --reference the same_pack reference file
   summary                        median, IQR, CV and order-statistic CI per scenario from the result files
 
 Stdlib only. PostgreSQL through psql in the compose postgres container, S3Mock through plain HTTP.
@@ -21,6 +23,9 @@ PG, APP = "doclens-postgres-1", "doclens-pipeline-1"
 URL = "http://127.0.0.1:8080"
 PACK_ID = "spring-boot-4.1.2"
 TABLES = ("builds", "build_sources", "document_artifacts", "verified_stage_results")
+# Spring Batch JobRepository tables of an experiment jar, present only when its schema exists
+BATCH_TABLES = ("batch_job_instance", "batch_job_execution", "batch_job_execution_params",
+                "batch_job_execution_context", "batch_step_execution", "batch_step_execution_context")
 STAGE = re.compile(r"stage=(\w+) buildId=(\S+) (start|end ms=(\d+))(.*)")
 
 
@@ -179,11 +184,15 @@ def wait_health(timeout=180):
 
 
 class Bench:
-    def __init__(self, out):
+    def __init__(self, out, jar_dir=None):
         self.out = out
         self.snap = out / "snapshot"
+        self.jar_dir = (jar_dir or ROOT / "pipeline/build/libs").resolve()
+        if not (self.jar_dir / "pipeline.jar").is_file():
+            raise RuntimeError(f"no pipeline.jar in {self.jar_dir}")
         self.token = secrets.token_urlsafe(32)
-        self.env = dict(os.environ, BENCH_CALLER_TOKENS="scheduler:" + hashlib.sha256(self.token.encode()).hexdigest())
+        self.env = dict(os.environ, BENCH_CALLER_TOKENS="scheduler:" + hashlib.sha256(self.token.encode()).hexdigest(),
+                        BENCH_JAR_DIR=str(self.jar_dir))
         self.admin = Psql("doclens")
         self.db = None
 
@@ -251,6 +260,7 @@ class Bench:
         self.compose("rm", "-sf", "pipeline")
         self.ensure_db()
         self.db.q("drop schema if exists pipeline cascade")
+        self.db.q("drop schema if exists batch cascade")
         self.clear_packs()
         if self.app_backends():
             raise RuntimeError("pipeline backends left after cold reset")
@@ -259,6 +269,8 @@ class Bench:
     def warm_reset(self):
         self.others_running()
         self.db.q("truncate " + ", ".join(f"pipeline.{t}" for t in TABLES) + " cascade")
+        if self.has_batch():
+            self.db.q("truncate " + ", ".join(f"batch.{t}" for t in BATCH_TABLES) + " cascade")
         self.clear_packs()
         sh("docker", "exec", APP, "rm", "-rf", "/tmp/doclens/packs")
         if self.app_backends("state <> 'idle'"):
@@ -297,8 +309,15 @@ class Bench:
         except (urllib.error.URLError, ConnectionError, OSError) as e:
             return (time.perf_counter() - started) * 1000, None, repr(e)
 
+    def has_batch(self):
+        return self.db.one("select to_regclass('batch.batch_job_instance') is not null") == "t"
+
     def db_state(self):
         rows = {t: int(self.db.one(f"select count(*) from pipeline.{t}")) for t in TABLES}
+        if self.has_batch():
+            rows.update({t: int(self.db.one(f"select count(*) from batch.{t}")) for t in BATCH_TABLES})
+            rows["batch_bytes"] = int(self.db.one(
+                "select " + " + ".join(f"pg_total_relation_size('batch.{t}')" for t in BATCH_TABLES)))
         rows["chunks"] = int(self.db.one(
             "select coalesce(sum(jsonb_array_length(s->'chunks')), 0) from pipeline.document_artifacts, "
             "jsonb_array_elements(pack_document_json::jsonb->'sections') s") or 0)
@@ -336,7 +355,7 @@ class Bench:
     # ----- scenarios
 
     def versions(self, config_hash, data):
-        jar = ROOT / "pipeline/build/libs/pipeline.jar"
+        jar = self.jar_dir / "pipeline.jar"
         return {"jar_sha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
                 "image": sh("docker", "inspect", "-f", "{{.Image}}", APP).strip(),
                 "docker": sh("docker", "version", "-f", "{{.Server.Version}}").strip(),
@@ -510,18 +529,22 @@ def main():
     ap.add_argument("scenario", nargs="?", choices=["cold", "warm", "k1", "k2", "k3"])
     ap.add_argument("-n", type=int, default=1)
     ap.add_argument("--out", type=Path, default=Path.home() / "doclens-ops/bench/pipeline")
+    ap.add_argument("--jar-dir", type=Path, help="directory with the pipeline.jar to mount (default pipeline/build/libs)")
+    ap.add_argument("--warm-discard", type=int, default=1, help="warm Builds discarded after the priming cold Build")
+    ap.add_argument("--reference", type=Path, help="same_pack reference file (default <out>/reference.json)")
     a = ap.parse_args()
     if a.command == "summary":
         return summary(a.out)
-    b = Bench(a.out)
+    b = Bench(a.out, a.jar_dir)
     if a.command == "snapshot":
         return b.snapshot()
-    reference = a.out / "reference.json"
+    reference = a.reference or a.out / "reference.json"
     if a.scenario == "warm":
         prime = b.cold()
         save(a.out, "warm", 0, dict(prime, discard="prime cold Build"))
         data, _ = b.body()
-        save(a.out, "warm", 0, dict(b.warm(data), discard="first warm Build"))
+        for k in range(1, a.warm_discard + 1):
+            save(a.out, "warm", f"d{k}", dict(b.warm(data), discard=f"warm Build {k} of {a.warm_discard} discarded"))
     for i in range(1, a.n + 1):
         if a.scenario == "cold":
             r = b.cold()
