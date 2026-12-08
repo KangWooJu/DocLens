@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.3.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.4.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -35,7 +35,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 Spring 공식 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, Spring 프로젝트의 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> DocLens는 개발 초기 단계입니다. `v0.3.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행합니다. 로컬 MCP 서버는 시작할 때 S3에서 최신 Pack을 설치해 검색하고, `spring-research` Agent Skill이 Claude Code의 검색을 안내합니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
+> DocLens는 개발 초기 단계입니다. `v0.4.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행합니다. 로컬 MCP 서버는 시작할 때 S3에서 최신 Pack을 설치해 검색하고, `spring-research` Agent Skill이 Claude Code의 검색을 안내합니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
 
 ## 왜 필요한가
 
@@ -91,7 +91,9 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
 | | MCP: 시작 시 S3 갱신, `get_document_section`, 선택형 source pointer | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
+| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02. 웹 보완 단계는 [`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | MCP: 검색 결과 압축(`includeProvenance` 기본 `false`) | 완료([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | Agent 평가 도구([`eval/`](eval/README.md))와 pipeline 측정 도구([`bench/pipeline/`](bench/pipeline/README.md)) | 완료([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 
 ## 저장소 구성
 
@@ -157,11 +159,11 @@ pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/b
 
 ## MCP 서버 사용
 
-Pack은 공개 배포하지 않습니다. 서버가 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치하거나, 직접 설치합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.3.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
+Pack은 공개 배포하지 않습니다. 서버가 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치하거나, 직접 설치합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.4.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/mcp-server-0.3.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/mcp-server-0.4.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
@@ -199,26 +201,26 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.3.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.4.0.jar
    ```
 
 3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
    `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
    두 Tool 모두 `includeSourcePointer`(boolean, 기본 `false`)를 받습니다. `true`가 아니면 `citation.sourcePointer`(블록별 DOM 경로와 문자 위치)는 빈 목록입니다.
-   두 Tool 모두 `includeProvenance`(boolean, 기본 `false`)도 받습니다. `true`가 아니면 결과마다 `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId`, `checksum` 필드를 뺍니다(null이 아니라 필드 없음). `search_docs` 결과는 `attributes.chunkId`(결과 `id`와 같음), `lexicalScore`, `vectorScore`, `rrfScore`, `retrievalMode`도 빼고, `get_document_section` 청크는 `chunkId`를 뺍니다. 최상위 `resolved`에는 Pack, Build, checksum이 그대로 있습니다. `true`면 이전과 같은 출력입니다. `schemaVersion`은 `1` 그대로이고, `v0.3.0` 이후 빌드한 서버부터 기본 출력이 바뀝니다.
+   두 Tool 모두 `includeProvenance`(boolean, 기본 `false`)도 받습니다. `true`가 아니면 결과마다 `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId`, `checksum` 필드를 뺍니다(null이 아니라 필드 없음). `search_docs` 결과는 `attributes.chunkId`(결과 `id`와 같음), `lexicalScore`, `vectorScore`, `rrfScore`, `retrievalMode`도 빼고, `get_document_section` 청크는 `chunkId`를 뺍니다. 최상위 `resolved`에는 Pack, Build, checksum이 그대로 있습니다. `true`면 이전과 같은 출력입니다. `schemaVersion`은 `1` 그대로이고, `v0.4.0`부터 기본 출력이 바뀝니다.
    `budget.estimatedTokens`와 `truncated`는 인용을 포함한 JSON-RPC 응답 한 줄 전체 기준입니다. `search_docs`의 `truncated: true`는 `topK` 결과 일부가 예산에 들어가지 않았다는 뜻입니다. `spring-boot` `4.1.2` Pack에서 질의 다섯 개를 기본 예산으로 보내면 결과가 2~3개에서 4~5개로 늘었고(한 질의는 2개 그대로), 예산 16,384에서 같은 결과 다섯 개의 문자 수는 30~40% 줄었습니다([#130](https://github.com/KangWooJu/DocLens/issues/130)).
 
 ## Agent Skill 사용
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack으로 확인되지 않는 주장은 답이 기대지 않으면 빼고, 결론이나 해결책이 기대면 웹으로 확인하며(질문당 `WebSearch` 1회, `WebFetch` 2회, 공식 출처만: 프로젝트 버전 태그의 Spring Boot GitHub 원본을 먼저, 다음으로 그 버전의 docs.spring.io 페이지), 그래도 남은 것은 답 끝의 짧은 "Further lookups" 목록(찾을 대상, 버전, 위치, 결과가 다르면 답이 어떻게 바뀌는지)에 적도록 지시합니다. 사용자에게 직접 확인하라는 문장은 쓰지 않도록 지시합니다. `v0.3.0` 릴리스 파일은 이 웹 단계가 없는 이전 Skill입니다.
+[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack으로 확인되지 않는 주장은 답이 기대지 않으면 빼고, 결론이나 해결책이 기대면 웹으로 확인하며(질문당 `WebSearch` 1회, `WebFetch` 2회, 공식 출처만: 프로젝트 버전 태그의 Spring Boot GitHub 원본을 먼저, 다음으로 그 버전의 docs.spring.io 페이지), 그래도 남은 것은 답 끝의 짧은 "Further lookups" 목록(찾을 대상, 버전, 위치, 결과가 다르면 답이 어떻게 바뀌는지)에 적도록 지시합니다. 사용자에게 직접 확인하라는 문장은 쓰지 않도록 지시합니다. `v0.3.0`의 Skill은 이 웹 단계가 없는 이전 Skill입니다.
 
 `get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
 
-[`v0.3.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0)에서 받거나, 이 저장소의 파일을 같은 경로에 복사합니다.
+[`v0.4.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0)에서 받거나, 이 저장소의 파일을 같은 경로에 복사합니다.
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/spring-research-SKILL.md
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.3.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/spring-research-SKILL.md
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
