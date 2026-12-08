@@ -117,7 +117,7 @@ def test_probes_beside_a_sending_job_never_overlap(
 
     framework_entry = "/spring-framework/7.0/reference/index.html"
     counts = server.counts()
-    assert_one_at_a_time(server.gaps(), server.max_in_flight)
+    assert_one_at_a_time(server.start_gaps(), server.max_in_flight)
     assert counts[framework_entry] == len(probes) >= 3
     assert all(counts[f"/spring-boot/4.1/reference/p{index:03d}.html"] == 1 for index in range(PAGES - 1))
 
@@ -144,7 +144,7 @@ def test_two_jobs_in_two_processes_never_overlap(
         for process in senders:
             finish(process)
 
-    assert_one_at_a_time(server.gaps(), server.max_in_flight)
+    assert_one_at_a_time(server.start_gaps(), server.max_in_flight)
     assert server.total() == 1 + 2 * 80
     assert (
         pg
