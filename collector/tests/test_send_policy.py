@@ -49,7 +49,7 @@ def test_non_failure_resets_failures_and_closes_half_open(status: int) -> None:
     assert update.state.consecutive_failures == 0
     assert (update.state.circuit_level, update.state.half_open) == (2, False)
     assert update.state.throttle_level == (0 if status == 200 else 1)
-    assert (update.wait_seconds, update.open_seconds) == (2.0, None)
+    assert (update.interval_seconds, update.wait_seconds, update.open_seconds) == (2.0, 0.0, None)
 
 
 @pytest.mark.parametrize(
@@ -68,6 +68,7 @@ def test_failures_count_until_threshold_then_open_circuit(outcome: SendOutcome) 
         update = next_host_state(state, outcome, POLICY)
         state = update.state
         assert (state.consecutive_failures, update.open_seconds) == (count, None)
+        assert update.wait_seconds == 2.0
 
     update = next_host_state(state, outcome, POLICY)
 
@@ -111,13 +112,15 @@ def test_denied_and_internal_do_not_touch_host_state(kind: str) -> None:
     state = HostState(consecutive_failures=4, circuit_level=1, half_open=True, throttle_level=2)
     update = next_host_state(state, SendOutcome(failure=kind), POLICY)
 
-    assert (update.state, update.wait_seconds, update.open_seconds) == (state, 2.0, None)
+    assert (update.state, update.wait_seconds, update.open_seconds) == (state, 0.0, None)
 
 
-def test_wait_uses_longer_crawl_delay_and_retry_after() -> None:
-    assert next_host_state(HostState(), SendOutcome(status=200), POLICY, crawl_delay=1.0).wait_seconds == 2.0
-    assert next_host_state(HostState(), SendOutcome(status=200), POLICY, crawl_delay=5.0).wait_seconds == 5.0
+def test_interval_uses_longer_crawl_delay_and_wait_uses_retry_after() -> None:
+    assert next_host_state(HostState(), SendOutcome(status=200), POLICY, crawl_delay=1.0).interval_seconds == 2.0
+    assert next_host_state(HostState(), SendOutcome(status=200), POLICY, crawl_delay=5.0).interval_seconds == 5.0
+    assert next_host_state(HostState(), SendOutcome(status=200, retry_after=3.0), POLICY).wait_seconds == 3.0
     assert next_host_state(HostState(), SendOutcome(status=503, retry_after=7.0), POLICY).wait_seconds == 7.0
+    assert next_host_state(HostState(), SendOutcome(status=503), POLICY, crawl_delay=5.0).wait_seconds == 5.0
 
 
 def test_accepted_page_is_not_stored_yet() -> None:

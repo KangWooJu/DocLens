@@ -125,10 +125,14 @@ SET state = 'UNKNOWN', finished_at = clock_timestamp()
 WHERE send_id = %(send_id)s AND state = 'SENDING'
 """
 
-# 서킷 열림 시각과 간격은 PG 시계로 계산, 돌려주는 값은 응답 관측 시각
+# 서킷 열림 시각과 간격은 PG 시계로 계산, 간격은 송신 예약 시각부터, 대기는 응답부터, 돌려주는 값은 응답 관측 시각
 RESULT_HOST_UPDATE = """
 UPDATE collector.host_states
-SET next_allowed_at = clock_timestamp() + make_interval(secs => %(wait_seconds)s),
+SET next_allowed_at = greatest(
+        (SELECT reserved_at FROM collector.http_sends WHERE send_id = %(send_id)s)
+            + make_interval(secs => %(interval_seconds)s),
+        clock_timestamp() + make_interval(secs => %(wait_seconds)s)
+    ),
     consecutive_failures = %(failures)s,
     circuit_level = %(level)s,
     circuit_open_until = CASE WHEN %(open_seconds)s::float8 IS NULL THEN circuit_open_until
@@ -690,6 +694,8 @@ class TransportGate:
                     RESULT_HOST_UPDATE,
                     {
                         "host": host,
+                        "send_id": reserved.send_id,
+                        "interval_seconds": update.interval_seconds,
                         "wait_seconds": update.wait_seconds,
                         "failures": update.state.consecutive_failures,
                         "level": update.state.circuit_level,
