@@ -128,6 +128,13 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(bench.identifier_candidates("  server.port 설정 "), {"server.port 설정", "server.port", "설정"})
         self.assertEqual(bench.identifier_candidates("   "), set())
 
+    def test_identifier_candidates_match_the_java_converter_tests(self):
+        # cases from SearchTermsConverterTests
+        self.assertEqual(bench.identifier_candidates('NEAR(a "b c* -d'), {'NEAR(a "b c* -d', "NEAR(a", '"b', "c*", "-d"})
+        self.assertEqual(bench.identifier_candidates(" @@ ( "), {"@@ (", "@@", "("})
+        # Java strip() keeps a no-break space and \\s+ splits only on ASCII whitespace
+        self.assertEqual(bench.identifier_candidates("\u3000a\u00a0b c\u2003"), {"a\u00a0b c", "a\u00a0b", "c"})
+
     def test_rows_get_split_and_identifier_flag_from_the_pack(self):
         rows = [{"question_id": "T01", "query": "server.port 바꾸기"}, {"question_id": "F02", "query": "포트 바꾸기"}]
         tagged = bench.split_rows(rows, {"server.port"})
@@ -151,6 +158,16 @@ class SplitTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             bench.select_rows(final, ["F"], False)
         self.assertEqual(len(bench.select_rows(final, ["F"], True)), 1)
+
+
+class RankIdentityTests(unittest.TestCase):
+    def test_rank_identity_compares_the_shorter_prefix_and_lists_mismatches(self):
+        def run(rankings):
+            return {"queries": [{"key": k, "result": {"chunks": v}} for k, v in rankings.items()]}
+
+        base = run({"q1": ["a", "b", "c"], "q2": ["a", "b"], "q3": ["x"]})
+        other = run({"q1": ["a", "b"], "q2": ["b", "a"], "q4": ["y"]})
+        self.assertEqual(bench.rank_identity(base, other), {"queries": 2, "mismatches": 1, "mismatched_keys": ["q2"]})
 
 
 class QuerySetTests(unittest.TestCase):

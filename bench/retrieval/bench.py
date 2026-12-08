@@ -5,6 +5,7 @@ Commands:
   split    split a query set into select (T and D questions) and final (F questions) files, flag identifier queries
   run      start one mcp-server jar over stdio, send every query, write rankings, metrics and timings
   compare  paired comparison of two runs on the same query set, with questions as the unit
+  ranks    rank identity of two runs: chunk order of each query over the shorter list
 
 Questions, rubrics and run streams stay outside the repository and are passed by path. Stdlib only.
 """
@@ -140,10 +141,19 @@ def cmd_queries(args):
     print(json.dumps({"queries": len(rows), "by_set_type_lang": counts, "no_qrels": skipped}, indent=2))
 
 
+# Java String.strip() whitespace (Character.isWhitespace) and Pattern "\\s+" (ASCII only), so the port splits like the server
+JAVA_STRIP = "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u2028\u2029\u205f\u3000"
+JAVA_SPACES = re.compile(r"[ \t\n\x0b\f\r]+")
+
+
 def identifier_candidates(query):
     """Exact-identifier candidates the way mcp-server SearchTermsConverter makes them: the whole stripped query and each word"""
-    whole = query.strip()
-    return ({whole} | set(whole.split())) if whole else set()
+    whole = query.strip(JAVA_STRIP)
+    return ({whole} | set(JAVA_SPACES.split(whole))) if whole else set()
+
+
+def matched_identifiers(query, identifiers):
+    return sorted(identifier_candidates(query) & identifiers)
 
 
 def pack_identifiers(pack):
@@ -154,11 +164,12 @@ def pack_identifiers(pack):
 def split_rows(rows, identifiers):
     """Rows tagged with their split (first letter of the question id) and whether any identifier candidate is in the Pack"""
     return [{**row, "split": row["question_id"][0],
-             "identifier": bool(identifier_candidates(row["query"]) & identifiers)} for row in rows]
+             "identifier": bool(matched_identifiers(row["query"], identifiers))} for row in rows]
 
 
 def cmd_split(args):
-    rows = split_rows(load_jsonl(args.queries), pack_identifiers(args.pack))
+    identifiers = pack_identifiers(args.pack)
+    rows = split_rows(load_jsonl(args.queries), identifiers)
     parts = {"select": [r for r in rows if r["split"] in SELECT_SPLITS],
              "final": [r for r in rows if r["split"] not in SELECT_SPLITS]}
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -174,6 +185,13 @@ def cmd_split(args):
             counts[key] = counts.get(key, 0) + 1
         report[name] = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                         "rows": len(members), "questions": len({r["question_id"] for r in members}), "counts": counts}
+    # frozen identifier query list: which Pack identifiers each query would hit in the exact lookup
+    path = args.out_dir / f"{args.stem}.identifiers.jsonl"
+    path.write_text("".join(json.dumps({"question_id": r["question_id"], "key": r["key"], "split": r["split"],
+                                        "identifiers": matched_identifiers(r["query"], identifiers)},
+                                       ensure_ascii=False) + "\n" for r in rows))
+    report["identifiers"] = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                             "flagged": sum(r["identifier"] for r in rows)}
     print(json.dumps(report, indent=2))
 
 
@@ -290,12 +308,12 @@ def summarize(rows, seed):
 class Server:
     """One mcp-server process over stdio JSON-RPC"""
 
-    def __init__(self, java, jar, cache, extra_env=None):
+    def __init__(self, java, jar, cache, extra_env=None, jvm_args=()):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("DOCLENS_", "AWS_"))}
         env.update(extra_env or {})
         env["DOCLENS_CACHE"] = str(cache)
         self.process = subprocess.Popen(
-            [java, "-jar", str(jar)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            [java, *jvm_args, "-jar", str(jar)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env=env, text=True, cwd=str(cache),
         )
         self.next_id = 0
@@ -440,12 +458,17 @@ def cmd_run(args):
     if len({row["key"] for row in rows}) != len(rows):
         raise SystemExit("duplicate query keys across files")
     extra = {key: json.loads(value) for key, value in (a.split("=", 1) for a in args.arg)}
-    run_dir = args.out / f"{datetime.now():%Y%m%d-%H%M%S}-{args.label}"
+    block = f"-block{args.block}" if args.block else ""
+    run_dir = args.out / f"{datetime.now():%Y%m%d-%H%M%S}-{args.label}{block}"
     run_dir.mkdir(parents=True)
-    server = Server(args.java, args.jar, args.cache, dict(a.split("=", 1) for a in args.env))
+    started = time.perf_counter()
+    server = Server(args.java, args.jar, args.cache, dict(a.split("=", 1) for a in args.env), args.jvm_arg)
     try:
         status = server.wait_ready()
+        ready_ms = (time.perf_counter() - started) * 1000
         check_status(status, args)
+        # cold first search: before the heap GC and warmup touch the index
+        first_search_ms = search(server, rows[0]["query"], args, extra)[1]
         heap_before = server.heap_used_kb()
         for i in range(args.warmup):
             search(server, rows[i % len(rows)]["query"], args, extra)
@@ -470,6 +493,7 @@ def cmd_run(args):
         row["metrics"] = query_metrics(row["result"]["sections"], row["qrels"])
     report = {
         "label": args.label,
+        "block": args.block,
         "created": datetime.now().isoformat(),
         "seed": args.seed,
         "queries_files": {str(p): hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in args.queries},
@@ -478,6 +502,9 @@ def cmd_run(args):
         "search_arguments": {"topK": args.top_k, "maxContextTokens": args.max_context_tokens, **extra},
         "reps": args.reps,
         "warmup": args.warmup,
+        "jvm_args": args.jvm_arg,
+        "env": sorted(a.split("=", 1)[0] for a in args.env),
+        "cold_start_ms": {"ready": ready_ms, "first_search": first_search_ms},
         "environment": environment(args, status),
         "latency_ms": {"n": len(timings), "p50": percentile(timings, 0.5), "p95": percentile(timings, 0.95),
                        "max": max(timings)},
@@ -556,6 +583,22 @@ def compare(base, other, metric, seed):
     }
 
 
+def rank_identity(base, other):
+    """Chunk order of the same query in two runs, compared over the shorter list; keys whose order differs"""
+    a = {q["key"]: q["result"]["chunks"] for q in base["queries"]}
+    b = {q["key"]: q["result"]["chunks"] for q in other["queries"]}
+    shared = sorted(a.keys() & b.keys())
+    mismatches = [key for key in shared if a[key][:min(len(a[key]), len(b[key]))] != b[key][:min(len(a[key]), len(b[key]))]]
+    return {"queries": len(shared), "mismatches": len(mismatches), "mismatched_keys": mismatches}
+
+
+def cmd_ranks(args):
+    result = rank_identity(*(json.loads((d / "results.json").read_text()) for d in (args.base, args.other)))
+    print(json.dumps(result, indent=2))
+    if result["mismatches"]:
+        raise SystemExit(1)
+
+
 def cmd_compare(args):
     base = json.loads((args.base / "results.json").read_text())
     other = json.loads((args.other / "results.json").read_text())
@@ -592,6 +635,8 @@ def parse_args(argv=None):
     r.add_argument("--expect-build", help="the only buildId the cache may serve")
     r.add_argument("--expect-model-key", help="embedding.modelKey get_status must report")
     r.add_argument("--env", action="append", default=[], help="extra server environment KEY=VALUE")
+    r.add_argument("--jvm-arg", action="append", default=[], help="JVM argument before -jar, recorded in results")
+    r.add_argument("--block", help="ABAB block label, recorded in results and the run directory name")
     r.add_argument("--jar", type=Path, required=True)
     r.add_argument("--cache", type=Path, required=True, help="DOCLENS_CACHE with the installed Pack")
     r.add_argument("--label", required=True)
@@ -610,12 +655,15 @@ def parse_args(argv=None):
     c.add_argument("other", type=Path)
     c.add_argument("--seed", type=int, default=20261209)
     c.add_argument("--json", type=Path)
+    k = sub.add_parser("ranks")
+    k.add_argument("base", type=Path)
+    k.add_argument("other", type=Path)
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
-    {"queries": cmd_queries, "split": cmd_split, "run": cmd_run, "compare": cmd_compare}[args.command](args)
+    {"queries": cmd_queries, "split": cmd_split, "run": cmd_run, "compare": cmd_compare, "ranks": cmd_ranks}[args.command](args)
 
 
 if __name__ == "__main__":
