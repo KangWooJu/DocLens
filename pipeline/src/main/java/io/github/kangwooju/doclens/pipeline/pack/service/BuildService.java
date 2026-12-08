@@ -32,6 +32,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.ExportTarget;
 import io.github.kangwooju.doclens.pipeline.pack.dto.NewBuild;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SnapshotDiff;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceRead;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StageDigest;
@@ -497,6 +498,13 @@ public class BuildService {
                 );
 
         return true;
+    }
+
+    /** 같은 Pack 바로 앞 발행 Build와 원본 차이 */
+    public SnapshotDiff snapshotDiff(UUID buildId) {
+
+        return buildRepository
+                .snapshotDiff(buildId);
     }
 
     /** 호출자에게 돌려줄 현재 Build 상태 */

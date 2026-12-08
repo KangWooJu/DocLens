@@ -59,6 +59,7 @@ import lombok.extern.slf4j.Slf4j;
  * 같은 요청을 다시 보내면 산출물이 없는 문서부터 이어 감
  * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
  * 임베딩이 켜져 있으면 PARSE_CHUNK와 SEAL 사이에 EMBED 단계
+ * 발행한 Build마다 앞 발행 Build와의 원본 차이 `snapshotDiff` 로그 한 줄
  */
 @Slf4j
 @Component
@@ -67,6 +68,9 @@ public class PackBuildFacade {
 
     // Build 행이 생기기 전 단계 로그의 buildId 자리
     private static final String NO_BUILD = "-";
+
+    // 원본 차이 로그에 종류마다 남길 documentId 수
+    private static final int SNAPSHOT_DIFF_IDS = 20;
 
     private final ProcessingConfigService processingConfigService;
     private final BuildService buildService;
@@ -783,6 +787,11 @@ public class PackBuildFacade {
                 markStarted,
                 ""
         );
+
+        if (marked) {
+            logSnapshotDiff(buildId);
+        }
+
         ExportTarget succeeded = transactionExecutor
                 .write(() -> buildService
                         .exportTarget(build
@@ -816,6 +825,20 @@ public class PackBuildFacade {
 
         return result(build
                 .buildId());
+    }
+
+    // 이번에 발행한 Build의 원본 차이 로그 한 줄, 문서 제거가 registry 목록 수정으로만 생겨 보이게 함
+    private void logSnapshotDiff(UUID buildId) {
+
+        log
+                .info(
+                        "snapshotDiff buildId={} {}",
+                        buildId,
+                        transactionExecutor
+                                .readSnapshot(() -> buildService
+                                        .snapshotDiff(buildId))
+                                .summary(SNAPSHOT_DIFF_IDS)
+                );
     }
 
     // SUCCEEDED 기록, expected가 null이면 같은 번호를 먼저 받은 다른 Build와의 경합으로 보고 한 번 다시

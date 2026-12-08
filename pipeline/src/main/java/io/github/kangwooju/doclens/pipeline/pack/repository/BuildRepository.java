@@ -3,6 +3,7 @@ package io.github.kangwooju.doclens.pipeline.pack.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.DocumentHashes;
 import io.github.kangwooju.doclens.pipeline.pack.dto.DocumentHold;
 import io.github.kangwooju.doclens.pipeline.pack.dto.NewBuild;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SnapshotDiff;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StageDigest;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StoredArtifact;
@@ -38,6 +40,18 @@ public class BuildRepository {
             source_digest, document_count, status, failure_reason,
             pack_object_key, pack_checksum, pack_size_bytes, pack_logical_sha256,
             publication_sequence, published_at
+            """;
+
+    // 같은 Pack에서 이 Build보다 낮은 발행 번호 중 가장 높은 Build, 발행 번호는 SUCCEEDED에만 있음
+    private static final String PREVIOUS_PUBLISHED = """
+            WITH previous AS (
+                SELECT p.build_id
+                FROM pipeline.builds b
+                JOIN pipeline.builds p ON p.pack_id = b.pack_id AND p.publication_sequence < b.publication_sequence
+                WHERE b.build_id = ?
+                ORDER BY p.publication_sequence DESC
+                LIMIT 1
+            )
             """;
 
     // Export cursor가 한 번에 가져오는 문서 수
@@ -441,6 +455,62 @@ public class BuildRepository {
                                 .getString(1))
                         .list()
                         .getFirst());
+    }
+
+    /** 같은 Pack 바로 앞 발행 Build와 원본 차이, raw_sha256이 다르면 changed, documentId 순 */
+    public SnapshotDiff snapshotDiff(UUID buildId) {
+
+        UUID previousBuildId = jdbcClient
+                .sql(PREVIOUS_PUBLISHED + "SELECT build_id FROM previous")
+                .param(buildId)
+                .query(UUID.class)
+                .optional()
+                .orElse(null);
+        List<String> added = new ArrayList<>();
+        List<String> removed = new ArrayList<>();
+        List<String> changed = new ArrayList<>();
+
+        jdbcClient
+                .sql(PREVIOUS_PUBLISHED + """
+                        SELECT CASE
+                                   WHEN p.document_id IS NULL THEN 'added'
+                                   WHEN n.document_id IS NULL THEN 'removed'
+                                   ELSE 'changed'
+                               END AS change,
+                               coalesce(n.document_id, p.document_id) AS document_id
+                        FROM (SELECT document_id, raw_sha256 FROM pipeline.build_sources WHERE build_id = ?) n
+                        FULL JOIN (
+                            SELECT document_id, raw_sha256 FROM pipeline.build_sources
+                            WHERE build_id IN (SELECT build_id FROM previous)
+                        ) p ON p.document_id = n.document_id
+                        WHERE n.raw_sha256 IS DISTINCT FROM p.raw_sha256
+                        ORDER BY document_id
+                        """)
+                .params(
+                        buildId,
+                        buildId
+                )
+                .query(rs -> {
+                    String documentId = rs
+                            .getString("document_id");
+
+                    switch (rs
+                            .getString("change")) {
+                        case "added" -> added
+                                .add(documentId);
+                        case "removed" -> removed
+                                .add(documentId);
+                        default -> changed
+                                .add(documentId);
+                    }
+                });
+
+        return new SnapshotDiff(
+                previousBuildId,
+                added,
+                removed,
+                changed
+        );
     }
 
     /** 단계 영수증, 없으면 빈 값 */
