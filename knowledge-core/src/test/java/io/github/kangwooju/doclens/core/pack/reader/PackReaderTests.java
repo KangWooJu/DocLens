@@ -205,8 +205,8 @@ class PackReaderTests {
         assertReason(
                 PackValidationReason.UNSUPPORTED_READER_VERSION,
                 tampered(
-                        "reader-2",
-                        "UPDATE pack_meta SET value = '2' WHERE key = 'minReaderVersion'"
+                        "reader-3",
+                        "UPDATE pack_meta SET value = '3' WHERE key = 'minReaderVersion'"
                 )
         );
     }

@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
@@ -11,7 +12,10 @@ import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteOpenMode;
 
 import io.github.kangwooju.doclens.core.pack.dto.PackInfo;
+import io.github.kangwooju.doclens.core.pack.dto.PackVectors;
 import io.github.kangwooju.doclens.core.pack.exception.PackValidationException;
+import io.github.kangwooju.doclens.core.pack.support.VectorBlobs;
+import io.github.kangwooju.doclens.core.pack.type.DocumentType;
 import io.github.kangwooju.doclens.core.pack.type.PackValidationReason;
 
 /**
@@ -20,8 +24,14 @@ import io.github.kangwooju.doclens.core.pack.type.PackValidationReason;
  */
 public final class PackReader implements AutoCloseable {
 
-    /** 이 Reader가 이해하는 Pack schema와 Reader 버전 */
-    public static final int READER_VERSION = 1;
+    /**
+     * 이 Reader 버전, Pack minReaderVersion이 이 값 이하일 때만 열기
+     * 2부터 embedding 객체와 벡터 표를 읽음, v0.4.0 이하 Reader(1)는 벡터 Pack을 INVALID_META로 거절
+     */
+    public static final int READER_VERSION = 2;
+
+    /** 이 Reader가 이해하는 user_version과 packSchemaVersion */
+    public static final int SUPPORTED_SCHEMA_VERSION = 1;
 
     private static final int BUSY_TIMEOUT_MILLIS = 1000;
 
@@ -91,6 +101,68 @@ public final class PackReader implements AutoCloseable {
         // 연결 하나를 조회마다 잠가서 사용
         return query
                 .run(connection);
+    }
+
+    /** 모든 청크 벡터를 rowid 순으로 한 번에 읽기, 벡터 없는 Pack이면 IllegalStateException */
+    public synchronized PackVectors vectors() throws SQLException {
+
+        if (info
+                .embedding() == null) {
+            throw new IllegalStateException("pack " + info
+                    .buildId() + " has no vectors");
+        }
+
+        int dimension = info
+                .embedding()
+                .dimension();
+
+        try (Statement statement = connection
+                .createStatement()) {
+            int size;
+
+            try (ResultSet rows = statement
+                    .executeQuery("SELECT count(*) FROM chunk_vectors")) {
+                rows
+                        .next();
+                size = rows
+                        .getInt(1);
+            }
+
+            long[] chunkRowids = new long[size];
+            DocumentType[] documentTypes = new DocumentType[size];
+            float[] vectors = new float[size * dimension];
+
+            try (ResultSet rows = statement
+                    .executeQuery(
+                            "SELECT v.chunk_rowid, d.document_type, v.embedding FROM chunk_vectors v "
+                                    + "JOIN chunks c ON c.rowid = v.chunk_rowid "
+                                    + "JOIN documents d ON d.document_id = c.document_id "
+                                    + "ORDER BY v.chunk_rowid"
+                    )) {
+                for (int index = 0; rows
+                        .next(); index++) {
+                    chunkRowids[index] = rows
+                            .getLong(1);
+                    documentTypes[index] = DocumentType
+                            .fromWireValue(rows
+                                    .getString(2));
+                    VectorBlobs
+                            .decode(
+                                    rows
+                                            .getBytes(3),
+                                    vectors,
+                                    index * dimension
+                            );
+                }
+            }
+
+            return new PackVectors(
+                    dimension,
+                    chunkRowids,
+                    documentTypes,
+                    vectors
+            );
+        }
     }
 
     /** 연결 닫기 */

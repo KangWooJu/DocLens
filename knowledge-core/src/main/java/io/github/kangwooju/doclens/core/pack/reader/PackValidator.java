@@ -11,9 +11,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import io.github.kangwooju.doclens.core.pack.dto.PackEmbedding;
 import io.github.kangwooju.doclens.core.pack.dto.PackInfo;
 import io.github.kangwooju.doclens.core.pack.exception.PackValidationException;
 import io.github.kangwooju.doclens.core.pack.support.LogicalContentHash;
+import io.github.kangwooju.doclens.core.pack.support.VectorBlobs;
 import io.github.kangwooju.doclens.core.pack.type.PackCapability;
 import io.github.kangwooju.doclens.core.pack.type.PackMetaKey;
 import io.github.kangwooju.doclens.core.pack.type.PackValidationReason;
@@ -27,6 +29,8 @@ final class PackValidator {
     private static final long APPLICATION_ID = 1397771083L;
     private static final Pattern FIRST_TOKEN = Pattern
             .compile("[\\p{L}\\p{N}]+");
+    private static final Pattern SHA256_ID = Pattern
+            .compile("sha256:[0-9a-f]{64}");
     private static final JsonMapper JSON_MAPPER = JsonMapper
             .builder()
             .build();
@@ -40,9 +44,11 @@ final class PackValidator {
 
         try (Statement statement = connection
                 .createStatement()) {
+            // 버전 검사를 필드 검사보다 먼저 해서 다음 세대 Pack은 필드와 무관하게 버전 이유로 거절
             requireHeader(statement);
             Map<String, JsonNode> meta = readMeta(statement);
             requireVersions(meta);
+            PackEmbedding embedding = requireMetaFields(meta);
             requireIntegrity(statement);
             requireConsistentContent(
                     connection,
@@ -51,6 +57,11 @@ final class PackValidator {
                             meta,
                             PackMetaKey.DOC_VERSION
                     )
+            );
+            requireVectors(
+                    connection,
+                    statement,
+                    embedding
             );
             requireSearchIndex(connection);
             requireLogicalHash(
@@ -106,7 +117,8 @@ final class PackValidator {
                     count(
                             statement,
                             "SELECT count(*) FROM chunks"
-                    )
+                    ),
+                    embedding
             );
         }
     }
@@ -131,15 +143,15 @@ final class PackValidator {
                 "PRAGMA user_version"
         );
 
-        if (userVersion != PackReader.READER_VERSION) {
+        if (userVersion != PackReader.SUPPORTED_SCHEMA_VERSION) {
             throw new PackValidationException(
                     PackValidationReason.UNSUPPORTED_SCHEMA_VERSION,
-                    "user_version " + userVersion + " is not supported by reader " + PackReader.READER_VERSION
+                    "user_version " + userVersion + " is not supported, expected " + PackReader.SUPPORTED_SCHEMA_VERSION
             );
         }
     }
 
-    // pack_meta JSON 값 읽기와 필수 키 확인
+    // pack_meta JSON 값 읽기
     private static Map<String, JsonNode> readMeta(Statement statement) throws SQLException {
 
         Map<String, JsonNode> meta = new HashMap<>();
@@ -168,17 +180,52 @@ final class PackValidator {
             }
         }
 
+        return meta;
+    }
+
+    // packSchemaVersion, minReaderVersion 지원 범위 확인
+    private static void requireVersions(Map<String, JsonNode> meta) {
+
+        JsonNode schemaVersion = required(
+                meta,
+                PackMetaKey.PACK_SCHEMA_VERSION
+        );
+
+        if (!schemaVersion
+                .isInt()
+                || schemaVersion
+                        .asInt() != PackReader.SUPPORTED_SCHEMA_VERSION) {
+            throw new PackValidationException(
+                    PackValidationReason.UNSUPPORTED_SCHEMA_VERSION,
+                    "packSchemaVersion " + schemaVersion + " is not supported, expected " + PackReader.SUPPORTED_SCHEMA_VERSION
+            );
+        }
+
+        JsonNode minReaderVersion = required(
+                meta,
+                PackMetaKey.MIN_READER_VERSION
+        );
+
+        if (!minReaderVersion
+                .isInt()
+                || minReaderVersion
+                        .asInt() > PackReader.READER_VERSION) {
+            throw new PackValidationException(
+                    PackValidationReason.UNSUPPORTED_READER_VERSION,
+                    "pack requires reader " + minReaderVersion + ", this reader is " + PackReader.READER_VERSION
+            );
+        }
+    }
+
+    // 필수 키, packType, capabilities, embedding 확인과 embedding 요약 반환(없으면 null)
+    private static PackEmbedding requireMetaFields(Map<String, JsonNode> meta) {
+
         for (PackMetaKey key : PackMetaKey
                 .values()) {
-            if (!meta
-                    .containsKey(key
-                            .key())) {
-                throw new PackValidationException(
-                        PackValidationReason.INVALID_META,
-                        "pack_meta is missing " + key
-                                .key()
-                );
-            }
+            required(
+                    meta,
+                    key
+            );
         }
 
         if (!"DOCUMENT"
@@ -195,25 +242,16 @@ final class PackValidator {
             );
         }
 
-        JsonNode embedding = json(
+        PackEmbedding embedding = embedding(json(
                 meta,
                 PackMetaKey.EMBEDDING
-        );
+        ));
+        boolean vectorCapability = false;
 
-        if (!embedding
-                .isNull()) {
-            throw new PackValidationException(
-                    PackValidationReason.INVALID_META,
-                    "embedding must be null for reader " + PackReader.READER_VERSION
-            );
-        }
-
-        JsonNode capabilities = json(
+        for (JsonNode capability : json(
                 meta,
                 PackMetaKey.CAPABILITIES
-        );
-
-        for (JsonNode capability : capabilities
+        )
                 .values()) {
             if (!isKnownCapability(capability
                     .asString())) {
@@ -223,43 +261,75 @@ final class PackValidator {
                                 .asString()
                 );
             }
+
+            vectorCapability |= PackCapability.VECTOR
+                    .name()
+                    .equals(capability
+                            .asString());
         }
 
-        return meta;
+        if (vectorCapability != (embedding != null)) {
+            throw new PackValidationException(
+                    PackValidationReason.INVALID_META,
+                    "capability VECTOR must be present exactly when embedding is an object"
+            );
+        }
+
+        return embedding;
     }
 
-    // packSchemaVersion, minReaderVersion 지원 범위 확인
-    private static void requireVersions(Map<String, JsonNode> meta) {
+    // embedding meta의 요약, null이면 벡터 없는 Pack
+    private static PackEmbedding embedding(JsonNode value) {
 
-        JsonNode schemaVersion = json(
-                meta,
-                PackMetaKey.PACK_SCHEMA_VERSION
-        );
+        if (value
+                .isNull()) {
+            return null;
+        }
 
-        if (!schemaVersion
-                .isInt()
-                || schemaVersion
-                        .asInt() != PackReader.READER_VERSION) {
+        JsonNode modelKey = value
+                .path("modelKey");
+        JsonNode dimension = value
+                .path("dimension");
+        JsonNode truncatedChunks = value
+                .path("truncatedChunks");
+
+        if (!value
+                .isObject()
+                || !modelKey
+                        .isString()
+                || !SHA256_ID
+                        .matcher(modelKey
+                                .asString())
+                        .matches()
+                || !dimension
+                        .isInt()
+                || dimension
+                        .asInt() <= 0
+                || !VectorBlobs.ENCODING
+                        .equals(value
+                                .path("encoding")
+                                .asString(null))
+                || !truncatedChunks
+                        .isIntegralNumber()
+                || truncatedChunks
+                        .asLong() < 0) {
             throw new PackValidationException(
-                    PackValidationReason.UNSUPPORTED_SCHEMA_VERSION,
-                    "packSchemaVersion " + schemaVersion + " is not supported by reader " + PackReader.READER_VERSION
+                    PackValidationReason.INVALID_META,
+                    "embedding must be null or an object with modelKey, dimension, encoding "
+                            + VectorBlobs.ENCODING
+                            + " and truncatedChunks"
             );
         }
 
-        JsonNode minReaderVersion = json(
-                meta,
-                PackMetaKey.MIN_READER_VERSION
+        return new PackEmbedding(
+                modelKey
+                        .asString(),
+                dimension
+                        .asInt(),
+                VectorBlobs.ENCODING,
+                truncatedChunks
+                        .asLong()
         );
-
-        if (!minReaderVersion
-                .isInt()
-                || minReaderVersion
-                        .asInt() > PackReader.READER_VERSION) {
-            throw new PackValidationException(
-                    PackValidationReason.UNSUPPORTED_READER_VERSION,
-                    "pack requires reader " + minReaderVersion + ", this reader is " + PackReader.READER_VERSION
-            );
-        }
     }
 
     // integrity_check, foreign_key_check 확인
@@ -381,6 +451,106 @@ final class PackValidator {
                 }
 
                 expected++;
+            }
+        }
+    }
+
+    // 벡터 표 확인, 벡터 없는 Pack은 빈 표, 벡터 Pack은 청크마다 벡터 XOR omission과 계약, 길이, 유한값, 단위 norm
+    private static void requireVectors(
+            Connection connection,
+            Statement statement,
+            PackEmbedding embedding
+    ) throws SQLException {
+
+        if (embedding == null) {
+            requireZero(
+                    statement,
+                    "SELECT (SELECT count(*) FROM chunk_vectors) + (SELECT count(*) FROM vector_omissions)",
+                    "vector rows in a pack without embedding"
+            );
+
+            return;
+        }
+
+        requireZero(
+                statement,
+                VectorBlobs.VECTOR_XOR_OMISSION_VIOLATIONS_SQL,
+                "chunk without exactly one of a vector or an omission"
+        );
+
+        try (PreparedStatement mismatched = connection
+                .prepareStatement(
+                        "SELECT count(*) FROM chunk_vectors WHERE model_key <> ? OR dimension <> ? "
+                                + "OR encoding <> ? OR length(embedding) <> 4 * ?"
+                )) {
+            mismatched
+                    .setString(
+                            1,
+                            embedding
+                                    .modelKey()
+                    );
+            mismatched
+                    .setInt(
+                            2,
+                            embedding
+                                    .dimension()
+                    );
+            mismatched
+                    .setString(
+                            3,
+                            VectorBlobs.ENCODING
+                    );
+            mismatched
+                    .setInt(
+                            4,
+                            embedding
+                                    .dimension()
+                    );
+
+            try (ResultSet rows = mismatched
+                    .executeQuery()) {
+                rows
+                        .next();
+
+                if (rows
+                        .getLong(1) != 0) {
+                    throw new PackValidationException(
+                            PackValidationReason.INCONSISTENT_CONTENT,
+                            "vectors not matching the embedding meta (" + rows
+                                    .getLong(1) + ")"
+                    );
+                }
+            }
+        }
+
+        float[] vector = new float[embedding
+                .dimension()];
+
+        try (ResultSet rows = statement
+                .executeQuery("SELECT chunk_rowid, embedding FROM chunk_vectors")) {
+            while (rows
+                    .next()) {
+                VectorBlobs
+                        .decode(
+                                rows
+                                        .getBytes(2),
+                                vector,
+                                0
+                        );
+                String problem = VectorBlobs
+                        .problem(
+                                vector,
+                                0,
+                                vector.length
+                        );
+
+                if (problem != null) {
+                    throw new PackValidationException(
+                            PackValidationReason.INCONSISTENT_CONTENT,
+                            problem + " in chunk rowid " + rows
+                                    .getLong(1)
+                    );
+                }
             }
         }
     }
@@ -515,6 +685,28 @@ final class PackValidator {
 
         return value
                 .asString();
+    }
+
+    // 메타 키 하나의 JSON 값, 없으면 INVALID_META
+    private static JsonNode required(
+            Map<String, JsonNode> meta,
+            PackMetaKey key
+    ) {
+
+        JsonNode value = json(
+                meta,
+                key
+        );
+
+        if (value == null) {
+            throw new PackValidationException(
+                    PackValidationReason.INVALID_META,
+                    "pack_meta is missing " + key
+                            .key()
+            );
+        }
+
+        return value;
     }
 
     // 메타 키 하나의 JSON 값, 없으면 null
