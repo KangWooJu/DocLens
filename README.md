@@ -190,8 +190,27 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    | `DOCLENS_PACKS` | Comma-separated packIds, `<project>-<x.y.z>` | The packIds already installed |
    | `DOCLENS_UPDATE_TIMEOUT` | Limit for the whole update, waiting for the install lock included (`60s`, `2m`; a bare number is seconds). An invalid value keeps `60s` and gives `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | Cache root, an absolute path | `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere |
+   | `DOCLENS_SEARCH_MODE` | `bm25`, `vector` or `hybrid`. An unknown value answers with `bm25` | `hybrid` |
+   | `DOCLENS_MODEL_DIR` | Folder with the search model files below, an absolute path (a relative path is ignored) | `<cache>/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27` |
 
    Without `DOCLENS_S3_ENDPOINT` the server uses the standard AWS partition endpoint `s3.<region>.amazonaws.com` only; for any other endpoint set `DOCLENS_S3_ENDPOINT`.
+
+   Search mode. From the release after `v0.4.0` the default is `hybrid`: exact identifier matches first, then BM25 and vector results merged by reciprocal rank fusion (k = 60). The model is never bundled with the jar or a Pack; download `intfloat/multilingual-e5-small` (MIT) at revision `ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3` from Hugging Face into `DOCLENS_MODEL_DIR`:
+
+   ```bash
+   dir="$DOCLENS_CACHE/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27"
+   base=https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3
+   mkdir -p "$dir/onnx"
+   curl -fL -o "$dir/onnx/model.onnx" "$base/onnx/model.onnx"
+   curl -fL -o "$dir/tokenizer.json" "$base/tokenizer.json"
+   ```
+
+   | File | Bytes | SHA-256 |
+   |---|---:|---|
+   | `onnx/model.onnx` | 470,268,510 | `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` |
+   | `tokenizer.json` | 17,082,730 | `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39` |
+
+   The server checks both hashes at startup. Without the model, with a wrong file, or for a Pack built without vectors, that Pack answers with BM25 and the server still becomes `READY`: `get_status` shows `search.modeRequested` and, per Build, `modeEffective` with a `reason` (`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`), and each `search_docs` response that differs from the request carries `retrieval` with the same reason. Set `DOCLENS_SEARCH_MODE=bm25` to keep the `v0.4.0` behaviour and output byte for byte. The server sets `ORT_DISABLE_TELEMETRY=1` itself before loading ONNX Runtime. On the `spring-boot` `4.1.2` Pack with vectors (macOS, measured 2026-12-09), `hybrid` added about 680 MiB of resident memory and moved `READY` from 1.9 s to 4.2 s.
 
    These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`.
 

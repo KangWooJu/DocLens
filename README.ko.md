@@ -190,8 +190,27 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    | `DOCLENS_PACKS` | 쉼표로 나눈 packId, `<project>-<x.y.z>` | 이미 설치된 packId |
    | `DOCLENS_UPDATE_TIMEOUT` | 설치 잠금 대기를 포함한 갱신 전체 상한(`60s`, `2m`, 단위 없는 숫자는 초). 잘못된 값이면 `60s`로 시작하고 `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | 캐시 루트, 절대 경로 | macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens` |
+   | `DOCLENS_SEARCH_MODE` | `bm25`, `vector`, `hybrid`. 모르는 값이면 `bm25`로 답함 | `hybrid` |
+   | `DOCLENS_MODEL_DIR` | 아래 검색 모델 파일이 있는 폴더, 절대 경로(상대 경로는 무시) | `<cache>/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27` |
 
    `DOCLENS_S3_ENDPOINT`가 없으면 표준 AWS 파티션 endpoint `s3.<region>.amazonaws.com`만 씁니다. 그 밖의 endpoint는 `DOCLENS_S3_ENDPOINT`로 지정합니다.
+
+   검색 방식. `v0.4.0` 다음 릴리스부터 기본값은 `hybrid`입니다. 정확한 식별자 일치를 먼저 두고, BM25와 벡터 결과를 reciprocal rank fusion(k = 60)으로 합칩니다. 모델은 jar나 Pack에 넣지 않습니다. Hugging Face의 `intfloat/multilingual-e5-small`(MIT) revision `ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3`을 `DOCLENS_MODEL_DIR`에 내려받습니다.
+
+   ```bash
+   dir="$DOCLENS_CACHE/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27"
+   base=https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3
+   mkdir -p "$dir/onnx"
+   curl -fL -o "$dir/onnx/model.onnx" "$base/onnx/model.onnx"
+   curl -fL -o "$dir/tokenizer.json" "$base/tokenizer.json"
+   ```
+
+   | 파일 | 바이트 | SHA-256 |
+   |---|---:|---|
+   | `onnx/model.onnx` | 470,268,510 | `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` |
+   | `tokenizer.json` | 17,082,730 | `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39` |
+
+   서버는 시작할 때 두 hash를 확인합니다. 모델이 없거나 파일이 다르거나 벡터 없이 만든 Pack이면 그 Pack은 BM25로 답하고 서버는 그대로 `READY`가 됩니다. `get_status`는 `search.modeRequested`와 Build별 `modeEffective`, `reason`(`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`)을 보여 주고, 요청과 다르게 답한 `search_docs` 응답에는 같은 사유의 `retrieval`이 붙습니다. `v0.4.0` 동작과 출력을 바이트까지 그대로 쓰려면 `DOCLENS_SEARCH_MODE=bm25`를 지정합니다. 서버는 ONNX Runtime을 올리기 전에 `ORT_DISABLE_TELEMETRY=1`을 스스로 설정합니다. 벡터가 있는 `spring-boot` `4.1.2` Pack에서(macOS, 2026-12-09 측정) `hybrid`는 상주 메모리를 약 680 MiB 늘렸고 `READY`를 1.9초에서 4.2초로 늦췄습니다.
 
    이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다.
 
