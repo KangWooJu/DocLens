@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
@@ -20,6 +21,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import io.github.kangwooju.doclens.core.embedding.dto.Embedding;
+import io.github.kangwooju.doclens.core.embedding.dto.EmbeddingContract;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.dto.CodeVariant;
 import io.github.kangwooju.doclens.core.pack.dto.DocLink;
@@ -30,12 +33,14 @@ import io.github.kangwooju.doclens.core.pack.dto.PackSection;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
 import io.github.kangwooju.doclens.core.pack.exception.PackWriteException;
 import io.github.kangwooju.doclens.core.pack.support.LogicalContentHash;
+import io.github.kangwooju.doclens.core.pack.support.VectorBlobs;
 import io.github.kangwooju.doclens.core.pack.type.PackCapability;
 import io.github.kangwooju.doclens.core.pack.type.PackMetaKey;
 
 /**
  * Document Pack v1 Writer
  * 문서는 documentId 순, 섹션과 청크는 ordinal 순으로 받고 순서가 어긋나면 거절
+ * embedding 계약을 주면 모든 청크의 벡터를 받아 chunk_vectors에 쓰고 minReaderVersion 2로 기록
  * 파일 검사와 마무리는 PackFileFinalizer 담당
  */
 public final class PackWriter implements AutoCloseable {
@@ -54,21 +59,32 @@ public final class PackWriter implements AutoCloseable {
     private final PreparedStatement insertVariant;
     private final PreparedStatement insertIdentifier;
     private final PreparedStatement insertLink;
+    private final EmbeddingContract embedding;
+    private final String modelKey;
+    private final PreparedStatement findChunkRowid;
+    private final PreparedStatement insertVector;
 
     private String lastDocumentId;
     private long nextChunkRowid = 1;
     private long documentCount;
+    private long truncatedChunks;
     private boolean finished;
 
     // 쓰기 연결 준비와 schema 생성
     private PackWriter(
             Path target,
             PackMeta meta,
+            EmbeddingContract embedding,
             Connection connection
     ) throws SQLException {
 
         this.target = target;
         this.meta = meta;
+        this.embedding = embedding;
+        this.modelKey = embedding == null
+                ? null
+                : embedding
+                        .modelKey();
         this.connection = connection;
         this.insertDocument = connection
                 .prepareStatement("INSERT INTO documents VALUES(?,?,?,?,'EXACT_RELEASE',?,?,?,?)");
@@ -82,12 +98,30 @@ public final class PackWriter implements AutoCloseable {
                 .prepareStatement("INSERT INTO identifiers VALUES(?,?)");
         this.insertLink = connection
                 .prepareStatement("INSERT INTO doc_links VALUES(?,?,?)");
+        this.findChunkRowid = connection
+                .prepareStatement("SELECT rowid FROM chunks WHERE chunk_id = ?");
+        this.insertVector = connection
+                .prepareStatement("INSERT INTO chunk_vectors VALUES(?,?,?,?,?)");
     }
 
-    /** 새 Pack 파일 생성과 Writer 열기, target은 없는 경로만 허용 */
+    /** 새 벡터 없는 Pack 파일 생성과 Writer 열기, target은 없는 경로만 허용 */
     public static PackWriter create(
             Path target,
             PackMeta meta
+    ) {
+
+        return create(
+                target,
+                meta,
+                null
+        );
+    }
+
+    /** 새 Pack 파일 생성과 Writer 열기, embedding이 null이면 벡터 없는 Pack */
+    public static PackWriter create(
+            Path target,
+            PackMeta meta,
+            EmbeddingContract embedding
     ) {
 
         if (Files
@@ -115,6 +149,7 @@ public final class PackWriter implements AutoCloseable {
             return new PackWriter(
                     target,
                     meta,
+                    embedding,
                     connection
             );
         } catch (SQLException | IOException exception) {
@@ -190,6 +225,120 @@ public final class PackWriter implements AutoCloseable {
         }
     }
 
+    /** 이미 추가한 청크 하나의 벡터 저장, 거절 시 Writer 종료와 미완성 파일 삭제 */
+    public void addVector(
+            String chunkId,
+            Embedding vector
+    ) {
+
+        requireOpen();
+
+        try {
+            if (embedding == null) {
+                throw new PackWriteException("writer was created without an embedding contract");
+            }
+
+            insertVector(
+                    chunkId,
+                    vector
+            );
+        } catch (SQLException exception) {
+            close();
+
+            throw rejected(
+                    "vector of chunk " + chunkId,
+                    exception
+            );
+        } catch (PackWriteException exception) {
+            close();
+
+            throw exception;
+        }
+
+        if (vector
+                .tokenCount() > embedding
+                        .maxTokens()) {
+            truncatedChunks++;
+        }
+    }
+
+    // 청크 rowid 조회, 차원과 단위 벡터 검사 뒤 chunk_vectors 행 저장
+    private void insertVector(
+            String chunkId,
+            Embedding vector
+    ) throws SQLException {
+
+        float[] values = vector
+                .vector();
+
+        if (values.length != embedding
+                .dimension()) {
+            throw new PackWriteException(
+                    "vector of chunk " + chunkId + " has " + values.length + " values, expected " + embedding
+                            .dimension()
+            );
+        }
+
+        String problem = VectorBlobs
+                .problem(
+                        values,
+                        0,
+                        values.length
+                );
+
+        if (problem != null) {
+            throw new PackWriteException(problem + " in chunk " + chunkId);
+        }
+
+        findChunkRowid
+                .setString(
+                        1,
+                        chunkId
+                );
+
+        long rowid;
+
+        try (ResultSet rows = findChunkRowid
+                .executeQuery()) {
+            if (!rows
+                    .next()) {
+                throw new PackWriteException("vector for unknown chunk " + chunkId);
+            }
+
+            rowid = rows
+                    .getLong(1);
+        }
+
+        insertVector
+                .setLong(
+                        1,
+                        rowid
+                );
+        insertVector
+                .setString(
+                        2,
+                        modelKey
+                );
+        insertVector
+                .setInt(
+                        3,
+                        values.length
+                );
+        insertVector
+                .setString(
+                        4,
+                        VectorBlobs.ENCODING
+                );
+        insertVector
+                .setBytes(
+                        5,
+                        VectorBlobs
+                                .encode(values)
+                );
+        insertVector
+                .executeUpdate();
+    }
+
     /** 메타데이터 쓰기와 파일 완결 */
     public PackWriteResult finish() {
 
@@ -197,6 +346,7 @@ public final class PackWriter implements AutoCloseable {
         finished = true;
 
         try {
+            requireVectorPerChunk();
             writeMeta();
             String logicalContentSha256 = LogicalContentHash
                     .compute(connection);
@@ -236,6 +386,30 @@ public final class PackWriter implements AutoCloseable {
                     "cannot finish pack: " + target,
                     exception
             );
+        }
+    }
+
+    // embedding 계약이 있으면 모든 청크에 벡터와 omission 중 정확히 하나 확인
+    private void requireVectorPerChunk() throws SQLException {
+
+        if (embedding == null) {
+            return;
+        }
+
+        try (Statement statement = connection
+                .createStatement();
+             ResultSet rows = statement
+                     .executeQuery(VectorBlobs.VECTOR_XOR_OMISSION_VIOLATIONS_SQL)) {
+            rows
+                    .next();
+
+            if (rows
+                    .getLong(1) != 0) {
+                throw new PackWriteException(
+                        rows
+                                .getLong(1) + " chunks have no vector or both a vector and an omission"
+                );
+            }
         }
     }
 
@@ -680,7 +854,9 @@ public final class PackWriter implements AutoCloseable {
         values
                 .put(
                         PackMetaKey.MIN_READER_VERSION,
-                        1
+                        embedding == null
+                                ? 1
+                                : 2
                 );
         values
                 .put(
@@ -724,13 +900,15 @@ public final class PackWriter implements AutoCloseable {
                         Stream
                                 .of(PackCapability
                                         .values())
+                                .filter(capability -> capability != PackCapability.VECTOR
+                                        || embedding != null)
                                 .map(PackCapability::name)
                                 .toList()
                 );
         values
                 .put(
                         PackMetaKey.EMBEDDING,
-                        null
+                        embeddingMeta()
                 );
         values
                 .put(
@@ -750,6 +928,100 @@ public final class PackWriter implements AutoCloseable {
                                     .getValue())
             );
         }
+    }
+
+    // embedding meta 객체(계약 값, modelKey, encoding, truncatedChunks), 런타임 정보 제외, 계약 없으면 null
+    private Map<String, Object> embeddingMeta() {
+
+        if (embedding == null) {
+            return null;
+        }
+
+        return Map
+                .ofEntries(
+                        Map
+                                .entry(
+                                        "modelKey",
+                                        modelKey
+                                ),
+                        Map
+                                .entry(
+                                        "dimension",
+                                        embedding
+                                                .dimension()
+                                ),
+                        Map
+                                .entry(
+                                        "encoding",
+                                        VectorBlobs.ENCODING
+                                ),
+                        Map
+                                .entry(
+                                        "model",
+                                        embedding
+                                                .model()
+                                ),
+                        Map
+                                .entry(
+                                        "revision",
+                                        embedding
+                                                .revision()
+                                ),
+                        Map
+                                .entry(
+                                        "files",
+                                        embedding
+                                                .files()
+                                ),
+                        Map
+                                .entry(
+                                        "prefixes",
+                                        Map
+                                                .of(
+                                                        "query",
+                                                        embedding
+                                                                .queryPrefix(),
+                                                        "passage",
+                                                        embedding
+                                                                .passagePrefix()
+                                                )
+                                ),
+                        Map
+                                .entry(
+                                        "pooling",
+                                        embedding
+                                                .pooling()
+                                ),
+                        Map
+                                .entry(
+                                        "normalization",
+                                        embedding
+                                                .normalization()
+                                ),
+                        Map
+                                .entry(
+                                        "maxTokens",
+                                        embedding
+                                                .maxTokens()
+                                ),
+                        Map
+                                .entry(
+                                        "truncation",
+                                        embedding
+                                                .truncation()
+                                ),
+                        Map
+                                .entry(
+                                        "inputFormatVersion",
+                                        embedding
+                                                .inputFormatVersion()
+                                ),
+                        Map
+                                .entry(
+                                        "truncatedChunks",
+                                        truncatedChunks
+                                )
+                );
     }
 
     // pack_meta 키 하나의 canonical JSON 값 저장
@@ -849,7 +1121,9 @@ public final class PackWriter implements AutoCloseable {
                         insertChunk,
                         insertVariant,
                         insertIdentifier,
-                        insertLink
+                        insertLink,
+                        findChunkRowid,
+                        insertVector
                 )) {
             closeQuietly(statement);
         }

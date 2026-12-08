@@ -186,6 +186,36 @@ class PackWriterTests {
     }
 
     @Test
+    @DisplayName("벡터 없는 Pack의 파일 바이트와 논리 해시 고정")
+    void keepsBm25PackBytes() {
+
+        PackWriteResult result = TestPacks
+                .builder()
+                .document("howto/data-access")
+                .chunk(
+                        "Configure a DataSource with spring.datasource.url",
+                        List
+                                .of("spring.datasource.url")
+                )
+                .chunk("Use @Transactional on the service method")
+                .document("reference/web")
+                .chunk("SecurityFilterChain bean configuration")
+                .writeTo(directory);
+
+        // 벡터 기능 추가 전 Writer가 만든 값, sqlite-jdbc 버전이 바뀌면 파일 checksum만 다시 확인
+        assertEquals(
+                "sha256:6d408f392338afca16e305d021182deb9a9b0b3e2d54942215c8ae828cd683ef",
+                result
+                        .checksum()
+        );
+        assertEquals(
+                "sha256:293f49373755f0e6fa3a6aa13966940b67023128494f4838a6b76633bea7edd1",
+                result
+                        .logicalContentSha256()
+        );
+    }
+
+    @Test
     @DisplayName("buildId와 무관하고 내용을 따르는 논리 해시")
     void logicalHashIgnoresBuildIdButFollowsContent() {
 

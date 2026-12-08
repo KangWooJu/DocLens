@@ -31,6 +31,17 @@ public enum DocumentType {
         return wireValue;
     }
 
+    /** Pack 저장 값의 유형, 모르는 값이면 IllegalArgumentException */
+    public static DocumentType fromWireValue(String wireValue) {
+
+        return Stream
+                .of(values())
+                .filter(type -> type.wireValue
+                        .equals(wireValue))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("unknown document type " + wireValue));
+    }
+
     /** 모든 유형의 Pack 저장 값 */
     public static List<String> wireValues() {
 
