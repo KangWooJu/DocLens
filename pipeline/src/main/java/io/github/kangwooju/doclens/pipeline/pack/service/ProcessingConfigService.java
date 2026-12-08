@@ -1,10 +1,15 @@
 package io.github.kangwooju.doclens.pipeline.pack.service;
 
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import io.github.kangwooju.doclens.core.embedding.TextEmbedder;
+
+import io.github.kangwooju.doclens.pipeline.pack.dto.EmbeddingProfile;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfigInputs;
 import io.github.kangwooju.doclens.pipeline.pack.exception.ProcessingConfigMismatchException;
@@ -29,17 +34,33 @@ public class ProcessingConfigService {
     private final ParserProfileStore parserProfileStore;
     private final ProcessingConfigPolicy processingConfigPolicy;
 
-    /** 실제 상수, 등록 프로필, jsoup과 AsciidoctorJ, JRuby 버전으로 만든 처리 설정 */
+    // 임베딩이 켜졌을 때만 있는 모델
+    private final Optional<TextEmbedder> textEmbedder;
+
+    // 문서 안 추론 묶음 크기, Lombok 생성자 매개변수로 @Value 복사
+    @Value("${doclens.pipeline.embedding.batch-size}")
+    private final int batchSize;
+
+    /** 실제 상수, 등록 프로필, jsoup과 AsciidoctorJ, JRuby 버전, 켜졌으면 임베딩 계약으로 만든 처리 설정 */
     public ProcessingConfig current(
             String parserPolicyVersion,
             String chunkerPolicyVersion
     ) {
 
         return processingConfigPolicy
-                .create(inputs(
-                        parserPolicyVersion,
-                        chunkerPolicyVersion
-                ));
+                .create(
+                        inputs(
+                                parserPolicyVersion,
+                                chunkerPolicyVersion
+                        ),
+                        textEmbedder
+                                .map(embedder -> new EmbeddingProfile(
+                                        embedder
+                                                .contract(),
+                                        batchSize
+                                ))
+                                .orElse(null)
+                );
     }
 
     /** 요청 hash와 같으면 실제 설정, 다르면 ProcessingConfigMismatchException */

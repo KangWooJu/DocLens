@@ -53,6 +53,65 @@ public class ChunkVectorRepository {
         }
     }
 
+    /** 벡터가 하나도 없는 DONE 문서, documentId 순 */
+    public List<String> pendingDocumentIds(UUID buildId) {
+
+        return jdbcClient
+                .sql("""
+                        SELECT a.document_id FROM pipeline.document_artifacts a
+                        WHERE a.build_id = ? AND a.outcome = 'DONE'
+                            AND NOT EXISTS (
+                                SELECT 1 FROM pipeline.chunk_vectors v
+                                WHERE v.build_id = a.build_id AND v.document_id = a.document_id)
+                        ORDER BY a.document_id
+                        """)
+                .param(buildId)
+                .query(String.class)
+                .list();
+    }
+
+    /** DONE 문서 하나의 CHUNK JSON */
+    public String packDocumentJson(
+            UUID buildId,
+            String documentId
+    ) {
+
+        return jdbcClient
+                .sql("SELECT pack_document_json FROM pipeline.document_artifacts WHERE build_id = ? AND document_id = ? AND outcome = 'DONE'")
+                .params(
+                        buildId,
+                        documentId
+                )
+                .query(String.class)
+                .single();
+    }
+
+    /** DONE 문서 CHUNK JSON에 있는 청크 id 전부 */
+    public List<String> doneChunkIds(UUID buildId) {
+
+        return jdbcClient
+                .sql("""
+                        SELECT c ->> 'chunkId'
+                        FROM pipeline.document_artifacts a,
+                            jsonb_array_elements(CAST(a.pack_document_json AS jsonb) -> 'sections') s,
+                            jsonb_array_elements(s -> 'chunks') c
+                        WHERE a.build_id = ? AND a.outcome = 'DONE'
+                        """)
+                .param(buildId)
+                .query(String.class)
+                .list();
+    }
+
+    /** Build에 저장한 벡터의 chunk_id 전부 */
+    public List<String> chunkIds(UUID buildId) {
+
+        return jdbcClient
+                .sql("SELECT chunk_id FROM pipeline.chunk_vectors WHERE build_id = ?")
+                .param(buildId)
+                .query(String.class)
+                .list();
+    }
+
     /** Build의 벡터를 chunkId 순 cursor로 하나씩 넘김, 호출자의 트랜잭션 안에서만 흘려 읽음 */
     public void stream(
             UUID buildId,

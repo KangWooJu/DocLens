@@ -1,7 +1,7 @@
 """Self-check for the bench analysis helpers: stage log pairing, order-statistic CI, Spearman."""
 import unittest
 
-from bench import describe, iso, ms_between, order_ci, parse_stages, spearman
+from bench import describe, iso, ms_between, order_ci, parse_stages, spearman, unstaged_ms
 
 
 class AnalysisTest(unittest.TestCase):
@@ -20,6 +20,11 @@ class AnalysisTest(unittest.TestCase):
         self.assertEqual(details["PARSE_CHUNK"], {"docs": "89"})
         self.assertEqual(list(open_), ["PACK_WRITE"])
         self.assertEqual(ms_between(open_["PACK_WRITE"], "2026-12-07T10:00:03.350123456Z"), 250.1)
+
+    def test_unstaged_time_leaves_out_engine_and_embedding_start_up(self):
+        ends = {"ENGINE_INIT": 400, "EMBED_INIT": 900, "PARSE_CHUNK": 3000, "EMBED": 5000}
+        self.assertEqual(unstaged_ms(8100.0, ends), 100.0)
+        self.assertEqual(unstaged_ms(3100.0, {"PARSE_CHUNK": 3000}), 100.0)
 
     def test_order_statistic_interval_matches_the_binomial_table(self):
         values = list(range(1, 11))

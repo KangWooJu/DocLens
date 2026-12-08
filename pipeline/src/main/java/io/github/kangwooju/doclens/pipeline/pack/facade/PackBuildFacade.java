@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
+import io.github.kangwooju.doclens.core.embedding.exception.EmbeddingException;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.writer.PackWriter;
 import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
@@ -20,6 +21,9 @@ import io.github.kangwooju.doclens.pipeline.collected.dto.ObjectRef;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessRequest;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessingReceipt;
 import io.github.kangwooju.doclens.pipeline.collected.service.CollectedRunService;
+import io.github.kangwooju.doclens.pipeline.embed.dto.ChunkCoverage;
+import io.github.kangwooju.doclens.pipeline.embed.dto.DocumentVectors;
+import io.github.kangwooju.doclens.pipeline.embed.service.EmbedService;
 import io.github.kangwooju.doclens.pipeline.global.lookup.LazyMap;
 import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecutor;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
@@ -54,6 +58,7 @@ import lombok.extern.slf4j.Slf4j;
  * 원본에서 Pack까지의 순서와 트랜잭션 범위
  * 같은 요청을 다시 보내면 산출물이 없는 문서부터 이어 감
  * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
+ * 임베딩이 켜져 있으면 PARSE_CHUNK와 SEAL 사이에 EMBED 단계
  */
 @Slf4j
 @Component
@@ -71,6 +76,7 @@ public class PackBuildFacade {
     private final TransactionExecutor transactionExecutor;
     private final CollectedRunService collectedRunService;
     private final PublicationService publicationService;
+    private final EmbedService embedService;
 
     // readyRun마다 처리 하나, 인스턴스 하나 기준이고 항목이 readyRun마다 하나라 하루 하나씩 늘어남, 인스턴스가 둘이 되면 PostgreSQL advisory lock
     private final ConcurrentMap<String, Object> inFlight = new ConcurrentHashMap<>();
@@ -471,6 +477,17 @@ public class PackBuildFacade {
                 " docs=" + parsed + (resumed ? " reads=" + resumeReads
                         .loaded() : "")
         );
+        if (embedService
+                .enabled()) {
+            Optional<BuildResult> unsealed = embed(state);
+
+            if (unsealed
+                    .isPresent()) {
+                return unsealed
+                        .get();
+            }
+        }
+
         long sealStarted = stageStart(
                 "SEAL",
                 buildId
@@ -486,6 +503,121 @@ public class PackBuildFacade {
         );
 
         return result(state);
+    }
+
+    // 임베딩이 켜진 Build의 EMBED 단계, 벡터가 없는 DONE 문서만 문서 하나씩 추론(트랜잭션 밖)하고 짧은 트랜잭션 하나로 저장
+    // 남은 원본이 있어 영수증을 쓰지 못하면 현재 상태(RUNNING), 추론 실패와 영수증 뒤 청크 집합 불일치는 FAILED, 봉인으로 넘어가면 빈 값
+    private Optional<BuildResult> embed(BuildState state) {
+
+        UUID buildId = state
+                .build()
+                .buildId();
+        long started = stageStart(
+                "EMBED",
+                buildId
+        );
+        List<String> documents = transactionExecutor
+                .write(() -> embedService
+                        .pendingDocuments(buildId));
+        int chunks = 0;
+        int truncated = 0;
+        int batches = 0;
+
+        for (String documentId : documents) {
+            String packDocumentJson = transactionExecutor
+                    .write(() -> embedService
+                            .packDocumentJson(
+                                    buildId,
+                                    documentId
+                            ));
+            DocumentVectors vectors;
+
+            try {
+                vectors = embedService
+                        .embed(packDocumentJson);
+            } catch (EmbeddingException exception) {
+                failBuild(
+                        buildId,
+                        "embedding failed for " + documentId + ": " + exception
+                                .getMessage()
+                );
+
+                return Optional
+                        .of(result(state));
+            }
+
+            transactionExecutor
+                    .write(() -> {
+                        embedService
+                                .save(
+                                        buildId,
+                                        vectors
+                                );
+
+                        return null;
+                    });
+            chunks += vectors
+                    .vectors()
+                    .size();
+            truncated += vectors
+                    .truncated();
+            batches += vectors
+                    .batches();
+        }
+
+        boolean receipted = transactionExecutor
+                .write(() -> embedService
+                        .ensureReceipt(buildId));
+        stageEnd(
+                "EMBED",
+                buildId,
+                started,
+                " docs=" + documents
+                        .size() + " chunks=" + chunks + " truncated=" + truncated + " batches=" + batches
+        );
+
+        if (!receipted) {
+            return Optional
+                    .of(result(state));
+        }
+
+        ChunkCoverage coverage = transactionExecutor
+                .write(() -> embedService
+                        .coverage(buildId));
+
+        if (!coverage
+                .complete()) {
+            failBuild(
+                    buildId,
+                    "chunk vectors differ from DONE chunks: missing " + coverage
+                            .missing() + ", extra " + coverage
+                                    .extra()
+            );
+
+            return Optional
+                    .of(result(state));
+        }
+
+        return Optional
+                .empty();
+    }
+
+    // RUNNING Build를 사유와 함께 실패로 기록
+    private void failBuild(
+            UUID buildId,
+            String reason
+    ) {
+
+        transactionExecutor
+                .write(() -> {
+                    buildService
+                            .fail(
+                                    buildId,
+                                    reason
+                            );
+
+                    return null;
+                });
     }
 
     // 파싱 전에 모두 읽어 두는 입력, include 전부와 AsciiDoc으로 변환하는 원본 전부

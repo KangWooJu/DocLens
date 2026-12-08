@@ -228,6 +228,16 @@ public final class OnnxTextEmbedder implements TextEmbedder, AutoCloseable {
                 .toList());
     }
 
+    /** jar manifest의 ONNX Runtime 버전, 없으면 unknown */
+    public static String runtimeVersion() {
+
+        String version = OrtEnvironment.class
+                .getPackage()
+                .getImplementationVersion();
+
+        return version == null ? "unknown" : version;
+    }
+
     /** 세션과 토크나이저 닫기 */
     @Override
     public void close() {

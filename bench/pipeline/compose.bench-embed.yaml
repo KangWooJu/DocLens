@@ -1,0 +1,11 @@
+# EMBED on for bench/pipeline/bench.py --model-dir: model folder read-only, natives in the container temp folder
+# More memory than the baseline override: the ONNX session holds the fp32 model outside the 1 GB heap
+services:
+  pipeline:
+    mem_limit: 3g
+    volumes:
+      - ${BENCH_MODEL_DIR:?set by bench.py}:/models/e5:ro
+    environment:
+      DOCLENS_EMBEDDING_ENABLED: "true"
+      DOCLENS_EMBEDDING_MODEL_DIR: /models/e5
+      DOCLENS_EMBEDDING_CACHE_DIR: /tmp/doclens-cache

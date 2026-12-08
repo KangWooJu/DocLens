@@ -2,9 +2,9 @@
 
 Commands:
   snapshot                       copy the readyRun objects from the doclens bucket into doclens-bench and hash them
-  run cold|warm|k1|k2|k3 [-n N]  run N attempts and write one result.json per attempt under --out
+  run cold|warm|k1|k2|k3|ke [-n N]  run N attempts and write one result.json per attempt under --out
                                  --jar-dir picks the mounted pipeline.jar, --warm-discard the discarded warm Builds,
-                                 --reference the same_pack reference file
+                                 --reference the same_pack reference file, --model-dir turns the EMBED stage on
   summary                        median, IQR, CV and order-statistic CI per scenario from the result files
 
 Stdlib only. PostgreSQL through psql in the compose postgres container, S3Mock through plain HTTP.
@@ -26,10 +26,17 @@ TABLES = ("builds", "build_sources", "document_artifacts", "verified_stage_resul
 # Spring Batch JobRepository tables of an experiment jar, present only when its schema exists
 BATCH_TABLES = ("batch_job_instance", "batch_job_execution", "batch_job_execution_params",
                 "batch_job_execution_context", "batch_step_execution", "batch_step_execution_context")
+# Session and engine start-up lines: not Build work, left out of unstaged time and lost work
+INIT_STAGES = ("ENGINE_INIT", "EMBED_INIT")
 STAGE = re.compile(r"stage=(\w+) buildId=(\S+) (start|end ms=(\d+))(.*)")
 
 
 # ---------- analysis (pure, covered by test_bench.py)
+
+def unstaged_ms(build_ms, ends):
+    """Build time not covered by a stage line, start-up stages excluded."""
+    return round(build_ms - (sum(ends.values()) - sum(ends.get(s, 0) for s in INIT_STAGES)), 1)
+
 
 def parse_stages(lines):
     """Stage lines of one Build window: ends {stage: ms}, end details, open stages {stage: start ts}."""
@@ -186,7 +193,7 @@ def wait_health(timeout=180):
 
 
 class Bench:
-    def __init__(self, out, jar_dir=None):
+    def __init__(self, out, jar_dir=None, model_dir=None):
         self.out = out
         self.snap = out / "snapshot"
         self.jar_dir = (jar_dir or ROOT / "pipeline/build/libs").resolve()
@@ -195,12 +202,20 @@ class Bench:
         self.token = secrets.token_urlsafe(32)
         self.env = dict(os.environ, BENCH_CALLER_TOKENS="scheduler:" + hashlib.sha256(self.token.encode()).hexdigest(),
                         BENCH_JAR_DIR=str(self.jar_dir))
+        # EMBED on: the model folder is mounted read-only and a second override file adds the settings
+        self.model_dir = model_dir.resolve() if model_dir else None
+        if self.model_dir:
+            if not (self.model_dir / "onnx/model.onnx").is_file():
+                raise RuntimeError(f"no onnx/model.onnx in {self.model_dir}")
+            self.env["BENCH_MODEL_DIR"] = str(self.model_dir)
         self.admin = Psql("doclens")
         self.db = None
 
     def compose(self, *args):
-        return sh("docker", "compose", "-p", "doclens", "-f", str(ROOT / "compose.yaml"),
-                  "-f", str(HERE / "compose.bench.yaml"), *args, env=self.env, cwd=ROOT)
+        files = ["-f", str(ROOT / "compose.yaml"), "-f", str(HERE / "compose.bench.yaml")]
+        if self.model_dir:
+            files += ["-f", str(HERE / "compose.bench-embed.yaml")]
+        return sh("docker", "compose", "-p", "doclens", *files, *args, env=self.env, cwd=ROOT)
 
     # ----- snapshot
 
@@ -311,11 +326,16 @@ class Bench:
         except (urllib.error.URLError, ConnectionError, OSError) as e:
             return (time.perf_counter() - started) * 1000, None, repr(e)
 
+    def has_vectors(self):
+        return self.db.one("select to_regclass('pipeline.chunk_vectors') is not null") == "t"
+
     def has_batch(self):
         return self.db.one("select to_regclass('batch.batch_job_instance') is not null") == "t"
 
     def db_state(self):
         rows = {t: int(self.db.one(f"select count(*) from pipeline.{t}")) for t in TABLES}
+        if self.has_vectors():
+            rows["chunk_vectors"] = int(self.db.one("select count(*) from pipeline.chunk_vectors"))
         if self.has_batch():
             rows.update({t: int(self.db.one(f"select count(*) from batch.{t}")) for t in BATCH_TABLES})
             rows["batch_bytes"] = int(self.db.one(
@@ -341,7 +361,7 @@ class Bench:
         ends, details, _ = parse_stages(window)
         rows, builds = self.db_state()
         r = {"build_ms": round(ms, 1), "http": status, "stages": ends, "stage_details": details,
-             "unstaged_ms": round(ms - (sum(ends.values()) - ends.get("ENGINE_INIT", 0)), 1),
+             "unstaged_ms": unstaged_ms(ms, ends),
              "cpu_ms": (cpu_after - cpu) / 1000 if cpu is not None and cpu_after is not None else None,
              "wal_bytes": wal, "checkpoints_during": int(ckpt_after) - int(ckpt), "rows": rows, "builds": builds,
              "nondeterminism": sum("StageNondeterminismException" in l for l in window)}
@@ -406,6 +426,15 @@ class Bench:
                 if found:
                     hit.update(tmp_seen_after_start_ms=round((time.perf_counter() - seen) * 1000, 1), tmp_path=found[0])
                     break
+        elif point == "ke":
+            # Half of the DONE documents have vectors: EMBED is running and PARSE_CHUNK is over
+            while time.monotonic() < deadline:
+                if self.schema_ready() and self.has_vectors() and self.db.one(
+                        "select count(distinct document_id) > 0 and count(distinct document_id) * 2 >= "
+                        "(select count(*) from pipeline.document_artifacts where outcome = 'DONE') "
+                        "from pipeline.chunk_vectors") == "t":
+                    break
+                time.sleep(0.05)
         elif point == "k3":
             lock = Psql(DB)
             while time.monotonic() < deadline:
@@ -451,6 +480,8 @@ class Bench:
         hit["hit"] = {
             "k1": hit["rows"].get("document_artifacts", 0) >= 45 and builds and builds[0]["status"] == "RUNNING",
             "k2": hit.get("pack_tmp_files", 0) > 0,
+            "ke": 0 < hit["rows"].get("chunk_vectors", 0) < hit["rows"].get("chunks", 0)
+                  and bool(builds) and builds[0]["status"] == "RUNNING",
             "k3": bool(hit.get("s3_pack")) and bool(hit.get("blocked_by_lock")) and not hit.get("canceling_statement")
                   and builds and builds[0]["status"] == "SEALED",
         }[point]
@@ -460,9 +491,9 @@ class Bench:
         restart_health = wait_health()
         again = self.build(data)
         recovery = time.perf_counter() - restart
-        engine = again["stages"].get("ENGINE_INIT", 0)
+        engine = sum(again["stages"].get(s, 0) for s in INIT_STAGES)
         # Lost work counts the redo time of stages that had finished before the kill (adopted Pack = 0)
-        redone = {s: again["stages"][s] for s in before_ends if again["stages"].get(s) and s != "ENGINE_INIT"}
+        redone = {s: again["stages"][s] for s in before_ends if again["stages"].get(s) and s not in INIT_STAGES}
         lost_in_flight = {s: ms_between(ts, kill_ts) for s, ts in in_flight.items()}
         if point == "k1" and hit.get("last_artifact_at"):
             lost_in_flight["PARSE_CHUNK"] = ms_between(hit["last_artifact_at"], kill_ts)
@@ -504,7 +535,8 @@ def save(out, scenario, i, result):
 
 
 PRIMARY = {"cold": "build_ms", "warm": "build_ms", "k1": "reprocess_build_ms_ex_engine",
-           "k2": "reprocess_build_ms_ex_engine", "k3": "reprocess_build_ms_ex_engine"}
+           "k2": "reprocess_build_ms_ex_engine", "k3": "reprocess_build_ms_ex_engine",
+           "ke": "reprocess_build_ms_ex_engine"}
 
 
 def summary(out):
@@ -528,16 +560,19 @@ def summary(out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["snapshot", "run", "summary"])
-    ap.add_argument("scenario", nargs="?", choices=["cold", "warm", "k1", "k2", "k3"])
+    ap.add_argument("scenario", nargs="?", choices=["cold", "warm", "k1", "k2", "k3", "ke"])
     ap.add_argument("-n", type=int, default=1)
     ap.add_argument("--out", type=Path, default=Path.home() / "doclens-ops/bench/pipeline")
     ap.add_argument("--jar-dir", type=Path, help="directory with the pipeline.jar to mount (default pipeline/build/libs)")
     ap.add_argument("--warm-discard", type=int, default=1, help="warm Builds discarded after the priming cold Build")
     ap.add_argument("--reference", type=Path, help="same_pack reference file (default <out>/reference.json)")
+    ap.add_argument("--model-dir", type=Path, help="embedding model folder (onnx/model.onnx, tokenizer.json): EMBED on")
     a = ap.parse_args()
     if a.command == "summary":
         return summary(a.out)
-    b = Bench(a.out, a.jar_dir)
+    if a.scenario == "ke" and not a.model_dir:
+        ap.error("ke needs --model-dir")
+    b = Bench(a.out, a.jar_dir, a.model_dir)
     if a.command == "snapshot":
         return b.snapshot()
     reference = a.reference or a.out / "reference.json"
