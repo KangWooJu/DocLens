@@ -1,12 +1,7 @@
 package io.github.kangwooju.doclens.pipeline.embed.service;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -213,15 +208,14 @@ public class EmbedService {
                         buildId,
                         vector -> {
                             rows
-                                    .add(List
-                                            .of(
+                                    .add(buildDigestHelper
+                                            .vectorRow(
                                                     vector
                                                             .chunkId(),
-                                                    String
-                                                            .valueOf(vector
-                                                                    .tokenCount()),
-                                                    sha256(vector
-                                                            .vector())
+                                                    vector
+                                                            .tokenCount(),
+                                                    vector
+                                                            .vector()
                                             ));
                             bytes[0] += (long) vector
                                     .vector().length * Float.BYTES;
@@ -259,27 +253,5 @@ public class EmbedService {
                 missing,
                 extra
         );
-    }
-
-    // float32 little-endian bytes의 sha256: 접두 hex
-    private static String sha256(float[] vector) {
-
-        ByteBuffer buffer = ByteBuffer
-                .allocate(vector.length * Float.BYTES)
-                .order(ByteOrder.LITTLE_ENDIAN);
-        buffer
-                .asFloatBuffer()
-                .put(vector);
-
-        try {
-            return "sha256:" + HexFormat
-                    .of()
-                    .formatHex(MessageDigest
-                            .getInstance("SHA-256")
-                            .digest(buffer
-                                    .array()));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException(exception);
-        }
     }
 }

@@ -1,8 +1,13 @@
 package io.github.kangwooju.doclens.pipeline.pack.helper;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -119,6 +124,38 @@ public class BuildDigestHelper {
         return CanonicalJson
                 .sha256(CanonicalJson
                         .write(rows));
+    }
+
+    /** 벡터 영수증 한 줄 [chunkId, 토큰 수, float32 little-endian bytes sha256], EMBED 영수증과 Export가 같은 함수로 계산 */
+    public List<String> vectorRow(
+            String chunkId,
+            int tokenCount,
+            float[] vector
+    ) {
+
+        ByteBuffer buffer = ByteBuffer
+                .allocate(vector.length * Float.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        buffer
+                .asFloatBuffer()
+                .put(vector);
+
+        try {
+            return List
+                    .of(
+                            chunkId,
+                            String
+                                    .valueOf(tokenCount),
+                            "sha256:" + HexFormat
+                                    .of()
+                                    .formatHex(MessageDigest
+                                            .getInstance("SHA-256")
+                                            .digest(buffer
+                                                    .array()))
+                    );
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     // documentId 순 원본마다 canonical 객체

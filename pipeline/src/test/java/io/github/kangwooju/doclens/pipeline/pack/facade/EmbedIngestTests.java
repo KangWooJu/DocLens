@@ -12,13 +12,20 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -39,19 +46,26 @@ import io.github.kangwooju.doclens.core.embedding.exception.EmbeddingException;
 import io.github.kangwooju.doclens.core.embedding.fixture.FakeTextEmbedder;
 import io.github.kangwooju.doclens.core.embedding.type.EmbeddingFailure;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
+import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
+import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.core.pack.type.DocumentType;
+import io.github.kangwooju.doclens.pipeline.embed.repository.ChunkVectorRepository;
 import io.github.kangwooju.doclens.pipeline.embed.service.EmbedService;
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
+import io.github.kangwooju.doclens.pipeline.pack.dto.ExportTarget;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
+import io.github.kangwooju.doclens.pipeline.pack.exception.BuildNotExportableException;
+import io.github.kangwooju.doclens.pipeline.pack.service.BuildService;
+import io.github.kangwooju.doclens.pipeline.pack.service.PackExportService;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
 
 @SpringBootTest(properties = "doclens.pipeline.embedding.enabled=true")
 @Import(PostgresTestConfiguration.class)
-@DisplayName("임베딩이 켜진 ingest의 EMBED 단계")
+@DisplayName("임베딩이 켜진 ingest의 EMBED 단계와 벡터 Export")
 class EmbedIngestTests {
 
     private static final String BASE_URL = "https://docs.spring.io/spring-boot/4.1.2/reference/features/";
@@ -70,6 +84,15 @@ class EmbedIngestTests {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @Autowired
+    private ChunkVectorRepository chunkVectorRepository;
+
+    @Autowired
+    private PackExportService packExportService;
+
+    @Autowired
+    private BuildService buildService;
 
     // 가짜 임베딩으로 실제 모델 대체
     static TextEmbedder textEmbedder() {
@@ -311,6 +334,156 @@ class EmbedIngestTests {
         assertTrue(result
                 .failureReason()
                 .startsWith("embedding failed for sha256:"));
+    }
+
+    @Test
+    @DisplayName("임베딩 Build Pack은 PG 벡터를 바이트 그대로 담고 modelKey와 PG token_count로 센 잘린 수, 재반출은 같은 checksum")
+    void exportsVectorsIntoPack() throws Exception {
+
+        BuildResult result = facade
+                .build(request(twoSources()));
+        Path file = objectRoot
+                .resolve(result
+                        .pack()
+                        .objectKey());
+        Map<String, String> stored = new HashMap<>();
+
+        chunkVectorRepository
+                .stream(
+                        result
+                                .buildId(),
+                        vector -> stored
+                                .put(
+                                        vector
+                                                .chunkId(),
+                                        HexFormat
+                                                .of()
+                                                .formatHex(littleEndian(vector
+                                                        .vector()))
+                                )
+                );
+
+        assertEquals(
+                BuildStatus.SUCCEEDED,
+                result
+                        .status()
+        );
+
+        try (PackReader reader = PackReader
+                .open(file)) {
+            assertEquals(
+                    FakeTextEmbedder.CONTRACT
+                            .modelKey(),
+                    reader
+                            .info()
+                            .embedding()
+                            .modelKey()
+            );
+            assertEquals(
+                    count("SELECT count(*) FROM pipeline.chunk_vectors WHERE token_count > 512"),
+                    reader
+                            .info()
+                            .embedding()
+                            .truncatedChunks()
+            );
+            assertEquals(
+                    stored,
+                    reader
+                            .query(connection -> {
+                                Map<String, String> packed = new HashMap<>();
+
+                                try (Statement statement = connection
+                                        .createStatement();
+                                        ResultSet rows = statement
+                                                .executeQuery("SELECT c.chunk_id, hex(v.embedding) FROM chunk_vectors v JOIN chunks c ON c.rowid = v.chunk_rowid")) {
+                                    while (rows
+                                            .next()) {
+                                        packed
+                                                .put(
+                                                        rows
+                                                                .getString(1),
+                                                        rows
+                                                                .getString(2)
+                                                                .toLowerCase(Locale.ROOT)
+                                                );
+                                    }
+                                }
+
+                                return packed;
+                            })
+            );
+        }
+
+        PackWriteResult again = packExportService
+                .write(buildService
+                        .exportTarget(result
+                                .buildId()));
+
+        assertEquals(
+                result
+                        .pack()
+                        .checksum(),
+                again
+                        .checksum()
+        );
+        assertEquals(
+                result
+                        .pack()
+                        .logicalContentSha256(),
+                again
+                        .logicalContentSha256()
+        );
+        Files
+                .delete(again
+                        .path());
+    }
+
+    @Test
+    @DisplayName("처리 설정 modelKey와 다른 모델이 실린 JVM은 임베딩 Build를 반출하지 않음")
+    void refusesExportWithAnotherModel() throws IOException {
+
+        BuildResult result = facade
+                .ingest(request(twoSources()));
+        ExportTarget target = buildService
+                .exportTarget(result
+                        .buildId());
+
+        assertEquals(
+                FakeTextEmbedder.CONTRACT
+                        .modelKey(),
+                target
+                        .embeddingModelKey()
+        );
+        assertThrows(
+                BuildNotExportableException.class,
+                () -> packExportService
+                        .write(new ExportTarget(
+                                target
+                                        .build(),
+                                target
+                                        .sourceSnapshotIds(),
+                                target
+                                        .chunkReceipt(),
+                                "sha256:" + "0"
+                                        .repeat(64),
+                                target
+                                        .embedReceipt()
+                        ))
+        );
+    }
+
+    // float32 little-endian bytes
+    private static byte[] littleEndian(float[] vector) {
+
+        ByteBuffer buffer = ByteBuffer
+                .allocate(vector.length * Float.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        buffer
+                .asFloatBuffer()
+                .put(vector);
+
+        return buffer
+                .array();
     }
 
     // Reference URL의 fixture 원본 두 개

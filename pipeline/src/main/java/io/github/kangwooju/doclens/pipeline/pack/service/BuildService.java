@@ -430,7 +430,7 @@ public class BuildService {
                 );
     }
 
-    /** Export 대상과 Pack 메타 원본 목록, CHUNK 영수증, 없는 Build면 BuildNotExportableException */
+    /** Export 대상과 Pack 메타 원본 목록, CHUNK 영수증, 임베딩 modelKey와 EMBED 영수증, 없는 Build면 BuildNotExportableException */
     public ExportTarget exportTarget(UUID buildId) {
 
         BuildRow build = buildRepository
@@ -449,6 +449,15 @@ public class BuildService {
                         .receipt(
                                 buildId,
                                 "CHUNK"
+                        )
+                        .orElse(null),
+                buildRepository
+                        .embeddingModelKey(buildId)
+                        .orElse(null),
+                buildRepository
+                        .receipt(
+                                buildId,
+                                "EMBED"
                         )
                         .orElse(null)
         );

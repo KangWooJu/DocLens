@@ -430,6 +430,19 @@ public class BuildRepository {
                 .list();
     }
 
+    /** 처리 설정 preimage embedding 블록의 modelKey, 임베딩이 꺼진 Build면 빈 값 */
+    public Optional<String> embeddingModelKey(UUID buildId) {
+
+        return Optional
+                .ofNullable(jdbcClient
+                        .sql("SELECT CAST(processing_config_json AS jsonb) -> 'embedding' ->> 'modelKey' FROM pipeline.builds WHERE build_id = ?")
+                        .param(buildId)
+                        .query((rs, row) -> rs
+                                .getString(1))
+                        .list()
+                        .getFirst());
+    }
+
     /** 단계 영수증, 없으면 빈 값 */
     public Optional<StageDigest> receipt(
             UUID buildId,
