@@ -64,6 +64,24 @@ for block in 1 2; do
 done
 ```
 
+## Pooled judging and rescore
+
+```bash
+python3 bench/retrieval/bench.py pool RUN_DIR ... --rubrics RUBRICS.jsonl ... --pack PACK_FILE --dry-run
+python3 bench/retrieval/bench.py pool RUN_DIR ... --rubrics RUBRICS.jsonl ... --pack PACK_FILE --out POOL_DIR
+python3 bench/retrieval/bench.py rescore RUN_DIR --qrels POOL_DIR/pooled-qrels.jsonl [--out NEW_RUN_DIR]
+```
+
+- Pool: every top 10 section of every given run (all modes and select sets) that is not in the original qrels, once per (question_id, section_id). Each run's share of unjudged top 10 slots is reported.
+- Calibration controls go into the same batches, blind: positives are every grade 2 original pair; negatives are, per question, as many sections as it has positives, drawn with the seed from documents of other questions' qrels, outside its own qrels documents and outside every top list.
+- A batch holds one question and at most `--batch-size` (20) sections. The judge sees the question, the rubric facts with a mandatory flag, and the section heading and text; never a run, mode or rank. Section text goes through the Phase 3 judge normalization plus a rule that hides `hybrid`, `vector`, `retrieval` and `bm25`.
+- Judge: `claude -p` with `claude-opus-5-5`, no tools, in the isolated config dir (`eval/judge.py` `call_judge`, `CLAUDE_CONFIG_DIR` or `~/doclens-ops/eval/claude-config`). Grades 2 (basis of a mandatory fact), 1 (basis of another fact or directly relevant support), 0 (unrelated).
+- Two passes with batches shuffled by different seeds; items the two disagree on get a third pass, and the majority wins (three different grades give 1). `pool.json` reports agreement and Cohen's kappa of passes 1 and 2.
+- Thresholds, frozen: positives given 1 or more >= 0.90, negatives given 2 = 0, negatives given 1 or more <= 0.10. If any fails, `decision_qrels` is `original` and the pooled qrels are reported only.
+- Output in `POOL_DIR`: `pooled-qrels.jsonl` (original qrels plus pooled sections graded 1 or 2), `judgments.jsonl` (every item with its pass grades), `pool.json`, and each batch reply under `judge/pass-N/`. A rerun with the same inputs reuses the saved replies, so a stopped run resumes.
+- `--dry-run` prints pairs, controls, batches and calls per pass, the third pass maximum, input tokens (`utf8-div3-v1`) and a rough API-equivalent cost at the `claude-opus-5-5` list price.
+- `rescore` scores the saved rankings of a run against another qrels file without searching again. Query files and their sha256 stay as they are; the new `results.json` records `qrels_file` and `rescored_from`, so `compare` works on two rescored runs.
+
 ## Check
 
 ```bash

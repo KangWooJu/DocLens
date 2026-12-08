@@ -7,12 +7,15 @@ Commands:
   run      start one mcp-server jar over stdio, send every query, write rankings, metrics and timings
   compare  paired comparison of two runs on the same query set, with questions as the unit
   ranks    rank identity of two runs: chunk order of each query over the shorter list
+  pool     pooled relevance judging of unjudged top 10 sections with a blind LLM judge and calibration controls
+  rescore  score a run's saved rankings against another qrels file
 
 Questions, rubrics and run streams stay outside the repository and are passed by path. Stdlib only.
 """
 
 import argparse
 import hashlib
+import importlib
 import json
 import math
 import os
@@ -700,6 +703,361 @@ def cmd_compare(args):
         args.json.write_text(json.dumps(result, indent=2) + "\n")
 
 
+# Pooled judging
+
+
+POOL_DEPTH = 10
+# Frozen before any judging (design 7.2)
+POOL_THRESHOLDS = {"positive_recall_min": 0.90, "negative_two_max": 0, "negative_relevant_rate_max": 0.10}
+POOL_MODEL = "claude-opus-5-5"
+# claude-opus-5-5 list price per million tokens, 2026-11; the judge runs on the subscription login, so this is the API equivalent
+USD_PER_MTOK = {"input": 4.0, "output": 20.0}
+POOL_SYSTEM_PROMPT = (
+    "You grade how relevant Spring Boot documentation sections are to a question, using the question's rubric "
+    "facts. You have no tools. Reply with one JSON object only."
+)
+GRADE_RULES = """Grades:
+2 = the section holds the basis of a mandatory fact
+1 = the section holds the basis of a fact that is not mandatory, or directly relevant support for the answer
+0 = unrelated
+Grade every section on its own; the order of the sections means nothing.
+Reply with exactly one JSON object and nothing else: {"grades": [{"item": 1, "grade": 0}, ...]} with one entry per section."""
+# Retrieval method words, on top of the Phase 3 judge rules; lookarounds keep names such as VectorStore
+MODE_TERMS = ("retrieval_mode", re.compile(r"(?<![A-Za-z])(?:hybrid|vector|retrieval|bm25)(?![A-Za-z])", re.IGNORECASE),
+              "[term]")
+
+
+def eval_module(name):
+    """A module of eval/ (judge, run_case) imported from this checkout"""
+    path = str(Path(__file__).resolve().parents[2] / "eval")
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    return importlib.import_module(name)
+
+
+def pool_normalization():
+    return eval_module("judge").NORMALIZATION + [MODE_TERMS]
+
+
+def normalize_text(text, rules):
+    """Text with judge normalization applied and the count of replacements"""
+    count = 0
+    for _, pattern, replacement in rules:
+        text, n = pattern.subn(replacement, text)
+        count += n
+    return text, count
+
+
+def pack_sections(pack):
+    """section id -> document id, heading and text (chunk contents in order)"""
+    with sqlite3.connect(f"file:{pack}?mode=ro", uri=True) as connection:
+        sections = {sid: {"document_id": doc, "heading": " > ".join(json.loads(path)), "parts": []}
+                    for sid, doc, path in connection.execute("SELECT section_id, document_id, heading_path FROM sections")}
+        for sid, content in connection.execute("SELECT section_id, content FROM chunks ORDER BY section_id, ordinal"):
+            sections[sid]["parts"].append(content)
+    return {sid: {"document_id": s["document_id"], "heading": s["heading"], "text": "\n\n".join(s["parts"])}
+            for sid, s in sections.items()}
+
+
+def collect_pool(runs, depth=POOL_DEPTH):
+    """Original qrels and top sections per question over every run, the unjudged (question_id, section_id) pairs,
+    and per run the share of top-depth slots outside the original qrels"""
+    qrels_by_q, top, unjudged_rate = {}, {}, {}
+    for name, report in runs:
+        slots = unjudged = 0
+        for row in report["queries"]:
+            qid = row["question_id"]
+            if qrels_by_q.setdefault(qid, row["qrels"]) != row["qrels"]:
+                raise SystemExit(f"question {qid} has different qrels in different rows")
+            ranked = sections_in_order(row["result"]["sections"])[:depth]
+            top.setdefault(qid, set()).update(ranked)
+            slots += len(ranked)
+            unjudged += sum(s not in row["qrels"] for s in ranked)
+        unjudged_rate[name] = unjudged / slots if slots else 0.0
+    pairs = sorted((qid, s) for qid, sections in top.items() for s in sections if s not in qrels_by_q[qid])
+    return qrels_by_q, top, pairs, unjudged_rate
+
+
+def pool_controls(qrels_by_q, top, sections, seed):
+    """Positives: every grade 2 original pair. Negatives: per question as many as its positives, drawn with the seed
+    from sections of other questions' qrels documents, outside its own qrels documents and every top list"""
+    rng = random.Random(seed)
+    docs = {qid: {sections[s]["document_id"] for s in grades} for qid, grades in qrels_by_q.items()}
+    by_doc = {}
+    for sid in sorted(sections):
+        if sections[sid]["text"]:
+            by_doc.setdefault(sections[sid]["document_id"], []).append(sid)
+    positives, negatives = [], []
+    for qid in sorted(qrels_by_q):
+        own = [(qid, s) for s, grade in sorted(qrels_by_q[qid].items()) if grade == 2]
+        other_docs = set().union(*(d for o, d in docs.items() if o != qid)) - docs[qid]
+        candidates = [s for doc in sorted(other_docs) for s in by_doc.get(doc, [])
+                      if s not in qrels_by_q[qid] and s not in top.get(qid, set())]
+        if len(candidates) < len(own):
+            raise SystemExit(f"question {qid}: {len(candidates)} negative candidates for {len(own)} positives")
+        positives += own
+        negatives += [(qid, s) for s in rng.sample(candidates, len(own))]
+    return positives, negatives
+
+
+def pool_batches(items, size, seed):
+    """Items of one question per batch, shuffled with the seed, split into near-equal batches of at most size,
+    batch order shuffled too"""
+    rng = random.Random(seed)
+    by_question = {}
+    for item in items:
+        by_question.setdefault(item["question_id"], []).append(item)
+    batches = []
+    for qid in sorted(by_question):
+        group = by_question[qid][:]
+        rng.shuffle(group)
+        count = -(-len(group) // size)
+        batches += [group[i::count] for i in range(count)]
+    rng.shuffle(batches)
+    return batches
+
+
+def rubric_facts(rubric):
+    """(statement, mandatory) per rubric fact; mandatory items without facts add their criterion"""
+    mandatory_items = rubric.get("mandatory") or []
+    used = {fact_id for item in mandatory_items for fact_id in item.get("fact_ids") or []}
+    facts = [(fact["statement"], fact["fact_id"] in used) for fact in rubric.get("facts") or []]
+    facts += [(item["criterion"], True) for item in mandatory_items if not item.get("fact_ids")]
+    return facts
+
+
+def pool_prompt(rubric, batch, sections, rules):
+    """Question, rubric facts with the mandatory flag, and the numbered sections; no run, mode or rank"""
+    lines = ["Question:", rubric["user_input"], "", "Rubric facts:"]
+    lines += [f"- [{'mandatory' if mandatory else 'not mandatory'}] {statement}" for statement, mandatory in rubric_facts(rubric)]
+    lines += ["", GRADE_RULES]
+    for number, item in enumerate(batch, 1):
+        section = sections[item["section_id"]]
+        heading, _ = normalize_text(section["heading"], rules)
+        text, _ = normalize_text(section["text"], rules)
+        lines += ["", f"=== Section {number}: {heading} ===", text]
+    return "\n".join(lines) + "\n"
+
+
+def parse_grades(text, count):
+    """Grades 1..count from the judge reply; raises ValueError"""
+    text = (text or "").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("no JSON object in the reply")
+    entries = {entry.get("item"): entry.get("grade") for entry in json.loads(text[start:end + 1]).get("grades") or []}
+    if sorted(entries, key=str) != sorted(range(1, count + 1), key=str):
+        raise ValueError(f"items {sorted(entries, key=str)} instead of 1..{count}")
+    if any(grade not in (0, 1, 2) or isinstance(grade, bool) for grade in entries.values()):
+        raise ValueError("grade outside 0, 1, 2")
+    return [entries[i] for i in range(1, count + 1)]
+
+
+def estimate_tokens(text):
+    """Same rule as the server budget (utf8-div3-v1)"""
+    return -(-len(text.encode()) // 3)
+
+
+def judge_pass(batches, prompt_of, call, pass_dir, attempts):
+    """Grades per (question_id, section_id) for one pass. Each batch reply is kept in pass_dir and reused when its
+    items match, so a stopped pass resumes; a batch that fails every attempt stops the pass"""
+    pass_dir.mkdir(parents=True, exist_ok=True)
+    grades, calls = {}, 0
+    for number, batch in enumerate(batches, 1):
+        keys = [[item["question_id"], item["section_id"]] for item in batch]
+        path = pass_dir / f"batch-{number:03d}.json"
+        saved = json.loads(path.read_text()) if path.exists() else None
+        if not saved or saved["items"] != keys:
+            prompt = prompt_of(batch)
+            saved = {"items": keys, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "attempts": []}
+            for attempt in range(1, attempts + 1):
+                calls += 1
+                text, usage, error = call(prompt, f"{pass_dir.name}-b{number}-a{attempt}")
+                if error is None:
+                    try:
+                        saved["grades"] = parse_grades(text, len(batch))
+                    except (ValueError, AttributeError, TypeError) as problem:
+                        error = f"unreadable reply: {problem}"
+                saved["attempts"].append({"usage": usage, "error": error})
+                if "grades" in saved:
+                    break
+            if "grades" not in saved:
+                raise SystemExit(f"{pass_dir.name} batch {number}: {saved['attempts'][-1]['error']}")
+            path.write_text(json.dumps(saved, indent=2) + "\n")
+        for (qid, sid), grade in zip(keys, saved["grades"]):
+            grades[(qid, sid)] = grade
+    return grades, calls
+
+
+def majority(grades):
+    """The grade two of three passes gave; three different grades give the middle one"""
+    return max(set(grades), key=grades.count) if len(set(grades)) < len(grades) else sorted(grades)[1]
+
+
+def cohen_kappa(a, b, labels=(0, 1, 2)):
+    n = len(a)
+    if not n:
+        return None
+    observed = sum(x == y for x, y in zip(a, b)) / n
+    expected = sum((a.count(label) / n) * (b.count(label) / n) for label in labels)
+    return (observed - expected) / (1 - expected) if expected < 1 else 1.0
+
+
+def calibration(final, positives, negatives):
+    pos = [final[p] for p in positives]
+    neg = [final[n] for n in negatives]
+    result = {"positives": len(pos), "negatives": len(neg),
+              "positive_recall": sum(g >= 1 for g in pos) / len(pos) if pos else None,
+              "negative_two": sum(g == 2 for g in neg),
+              "negative_relevant_rate": sum(g >= 1 for g in neg) / len(neg) if neg else None}
+    result["passed"] = (bool(pos) and bool(neg)
+                        and result["positive_recall"] >= POOL_THRESHOLDS["positive_recall_min"]
+                        and result["negative_two"] <= POOL_THRESHOLDS["negative_two_max"]
+                        and result["negative_relevant_rate"] <= POOL_THRESHOLDS["negative_relevant_rate_max"])
+    return result
+
+
+def pool_plan(args):
+    """Everything judging needs, without calling the judge: items, rubrics, sections, unjudged rates"""
+    runs = [(str(d), json.loads((d / "results.json").read_text())) for d in args.runs]
+    rubrics = {}
+    for path in args.rubrics:
+        rubrics.update({row["question_id"]: row for row in load_jsonl(path)})
+    sections = pack_sections(args.pack)
+    qrels_by_q, top, pairs, unjudged_rate = collect_pool(runs)
+    missing_rubrics = sorted(set(qrels_by_q) - set(rubrics))
+    if missing_rubrics:
+        raise SystemExit(f"no rubric for {missing_rubrics}")
+    positives, negatives = pool_controls(qrels_by_q, top, sections, args.seed)
+    items = ([{"question_id": q, "section_id": s, "kind": "pool"} for q, s in pairs]
+             + [{"question_id": q, "section_id": s, "kind": "positive"} for q, s in positives]
+             + [{"question_id": q, "section_id": s, "kind": "negative"} for q, s in negatives])
+    missing_sections = sorted({i["section_id"] for i in items} - set(sections))
+    if missing_sections:
+        raise SystemExit(f"{len(missing_sections)} sections are not in the Pack, e.g. {missing_sections[0]}")
+    return {"runs": runs, "rubrics": rubrics, "sections": sections, "qrels": qrels_by_q, "items": items,
+            "pairs": pairs, "positives": positives, "negatives": negatives, "unjudged_rate": unjudged_rate}
+
+
+def pool_estimate(plan, args, rules):
+    """Calls and input tokens of passes 1 and 2, the third pass as a range up to every item disagreeing"""
+    per_pass, tokens = [], 0
+    for seed in (args.seed + 1, args.seed + 2):
+        batches = pool_batches(plan["items"], args.batch_size, seed)
+        per_pass.append(len(batches))
+        tokens += sum(estimate_tokens(POOL_SYSTEM_PROMPT + pool_prompt(plan["rubrics"][b[0]["question_id"]], b,
+                                                                      plan["sections"], rules)) for b in batches)
+    third_max = len(pool_batches(plan["items"], args.batch_size, args.seed + 3))
+    output = 2 * len(plan["items"]) * 15 + sum(per_pass) * 300
+    cost = (tokens * USD_PER_MTOK["input"] + output * USD_PER_MTOK["output"]) / 1e6
+    return {"pairs": len(plan["pairs"]), "positives": len(plan["positives"]), "negatives": len(plan["negatives"]),
+            "items": len(plan["items"]), "questions": len({i["question_id"] for i in plan["items"]}),
+            "batch_size": args.batch_size, "batches_per_pass": per_pass, "third_pass_calls_max": third_max,
+            "calls_two_passes": sum(per_pass), "input_tokens_two_passes": tokens,
+            "input_tokens_third_pass_max": tokens // 2, "output_tokens_two_passes_rough": output,
+            "usd_two_passes": round(cost, 2), "usd_third_pass_max": round(cost / 2, 2),
+            "usd_per_mtok": USD_PER_MTOK, "unjudged_top10_rate": plan["unjudged_rate"]}
+
+
+def run_pool(args, plan, call, rules):
+    """Two blind passes, a third on disagreement, majority, agreement, kappa, calibration and the pooled qrels file"""
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    def prompt_of(batch):
+        return pool_prompt(plan["rubrics"][batch[0]["question_id"]], batch, plan["sections"], rules)
+
+    judge_dir = args.out / "judge"
+    first, calls1 = judge_pass(pool_batches(plan["items"], args.batch_size, args.seed + 1), prompt_of, call,
+                               judge_dir / "pass-1", args.attempts)
+    second, calls2 = judge_pass(pool_batches(plan["items"], args.batch_size, args.seed + 2), prompt_of, call,
+                                judge_dir / "pass-2", args.attempts)
+    keys = [(i["question_id"], i["section_id"]) for i in plan["items"]]
+    disagreed = [i for i, key in zip(plan["items"], keys) if first[key] != second[key]]
+    third, calls3 = judge_pass(pool_batches(disagreed, args.batch_size, args.seed + 3), prompt_of, call,
+                               judge_dir / "pass-3", args.attempts)
+    final = {key: majority([first[key], second[key]] + ([third[key]] if key in third else [])) for key in keys}
+    pooled = {qid: dict(grades) for qid, grades in plan["qrels"].items()}
+    for qid, sid in plan["pairs"]:
+        if final[(qid, sid)] > 0:
+            pooled[qid][sid] = final[(qid, sid)]
+    qrels_path = args.out / "pooled-qrels.jsonl"
+    qrels_path.write_text("".join(json.dumps({"question_id": q, "qrels": dict(sorted(g.items()))}) + "\n"
+                                  for q, g in sorted(pooled.items())))
+    with (args.out / "judgments.jsonl").open("w") as out:
+        for item, key in zip(plan["items"], keys):
+            out.write(json.dumps({**item, "passes": [first[key], second[key]] + ([third[key]] if key in third else []),
+                                  "grade": final[key]}) + "\n")
+    a, b = [first[k] for k in keys], [second[k] for k in keys]
+    check = calibration(final, plan["positives"], plan["negatives"])
+    pool_grades = [final[p] for p in plan["pairs"]]
+    report = {
+        "created": datetime.now().isoformat(), "model": args.model, "seed": args.seed, "batch_size": args.batch_size,
+        "runs": {name: hashlib.sha256((Path(name) / "results.json").read_bytes()).hexdigest() for name, _ in plan["runs"]},
+        "rubrics": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in args.rubrics},
+        "pack_sha256": hashlib.sha256(args.pack.read_bytes()).hexdigest(),
+        "prompt_sha256": hashlib.sha256((POOL_SYSTEM_PROMPT + GRADE_RULES).encode()).hexdigest(),
+        "thresholds": POOL_THRESHOLDS,
+        "counts": {"pairs": len(plan["pairs"]), "positives": len(plan["positives"]),
+                   "negatives": len(plan["negatives"]), "disagreed": len(disagreed),
+                   "calls": {"pass-1": calls1, "pass-2": calls2, "pass-3": calls3}},
+        "agreement": sum(x == y for x, y in zip(a, b)) / len(keys) if keys else None,
+        "kappa": cohen_kappa(a, b),
+        "calibration": check,
+        "decision_qrels": "pooled" if check["passed"] else "original",
+        "pool_grades": {str(g): pool_grades.count(g) for g in (0, 1, 2)},
+        "unjudged_top10_rate": plan["unjudged_rate"],
+        "pooled_qrels": {"path": str(qrels_path), "sha256": hashlib.sha256(qrels_path.read_bytes()).hexdigest()},
+    }
+    (args.out / "pool.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
+def cmd_pool(args):
+    rules = pool_normalization()
+    plan = pool_plan(args)
+    if args.dry_run:
+        print(json.dumps(pool_estimate(plan, args, rules), indent=2))
+        return
+    if not args.out:
+        raise SystemExit("--out is required unless --dry-run")
+    judge = eval_module("judge")
+    work_root = args.work_root
+
+    def call(prompt, label):
+        return judge.call_judge(args, prompt, work_root, label, system_prompt=POOL_SYSTEM_PROMPT)
+
+    report = run_pool(args, plan, call, rules)
+    print(json.dumps({k: report[k] for k in ("counts", "agreement", "kappa", "calibration", "decision_qrels",
+                                             "pooled_qrels")}, indent=2))
+
+
+def rescore(report, pooled, qrels_path):
+    """The run report scored against other qrels: same rankings, rows and query files, new metrics and summary"""
+    missing = sorted({row["question_id"] for row in report["queries"]} - set(pooled))
+    if missing:
+        raise SystemExit(f"qrels file has no row for {missing}")
+    report = json.loads(json.dumps(report))
+    for row in report["queries"]:
+        row["qrels"] = pooled[row["question_id"]]
+        row["metrics"] = query_metrics(row["result"]["sections"], row["qrels"])
+    report["summary"] = summarize(report["queries"], report["seed"])
+    report["qrels_file"] = {"path": str(qrels_path), "sha256": hashlib.sha256(Path(qrels_path).read_bytes()).hexdigest()}
+    return report
+
+
+def cmd_rescore(args):
+    pooled = {row["question_id"]: row["qrels"] for row in load_jsonl(args.qrels)}
+    report = rescore(json.loads((args.run / "results.json").read_text()), pooled, args.qrels)
+    report["rescored_from"] = str(args.run)
+    out = args.out or args.run.parent / f"{args.run.name}-rescored-{args.qrels.stem}"
+    out.mkdir(parents=True)
+    (out / "results.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    table = markdown(report)
+    (out / "summary.md").write_text(table)
+    print(out)
+    print(table)
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -751,12 +1109,31 @@ def parse_args(argv=None):
     k = sub.add_parser("ranks")
     k.add_argument("base", type=Path)
     k.add_argument("other", type=Path)
+    p = sub.add_parser("pool")
+    p.add_argument("runs", type=Path, nargs="+", help="run directories with results.json, every mode and select set")
+    p.add_argument("--rubrics", type=Path, action="append", required=True, help="later files override earlier ones")
+    p.add_argument("--pack", type=Path, required=True, help="Pack file the runs searched, for section text")
+    p.add_argument("--out", type=Path, help="pool directory; a rerun reuses its saved batch replies")
+    p.add_argument("--dry-run", action="store_true", help="print pairs, controls, batches, calls and token estimate")
+    p.add_argument("--batch-size", type=int, default=20)
+    p.add_argument("--seed", type=int, default=20261209)
+    p.add_argument("--model", default=POOL_MODEL)
+    p.add_argument("--claude", default="claude")
+    p.add_argument("--timeout", type=int, default=600, help="seconds per judge call")
+    p.add_argument("--attempts", type=int, default=2, help="calls per batch before the pass stops")
+    p.add_argument("--work-root", type=Path, default=Path(tempfile.gettempdir()) / "doclens-pool-judge",
+                   help="fresh judge directories, outside the home directory")
+    w = sub.add_parser("rescore")
+    w.add_argument("run", type=Path, help="run directory with results.json")
+    w.add_argument("--qrels", type=Path, required=True, help="jsonl of question_id and qrels, e.g. pooled-qrels.jsonl")
+    w.add_argument("--out", type=Path, help="new directory; default <run>-rescored-<qrels stem>")
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
-    {"queries": cmd_queries, "split": cmd_split, "en": cmd_en, "run": cmd_run, "compare": cmd_compare, "ranks": cmd_ranks}[args.command](args)
+    {"queries": cmd_queries, "split": cmd_split, "en": cmd_en, "run": cmd_run, "compare": cmd_compare, "ranks": cmd_ranks,
+     "pool": cmd_pool, "rescore": cmd_rescore}[args.command](args)
 
 
 if __name__ == "__main__":

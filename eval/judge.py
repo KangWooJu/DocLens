@@ -212,7 +212,7 @@ def scores(verdict, rubric=None):
     }
 
 
-def call_judge(args, prompt, work_root, label):
+def call_judge(args, prompt, work_root, label, system_prompt=SYSTEM_PROMPT):
     """One claude -p call in a fresh directory: (reply text or None, usage dict, error or None)"""
     cwd = check_run_dir(work_root / f"{label}-{secrets.token_hex(3)}")
     cwd.mkdir(parents=True)
@@ -222,7 +222,7 @@ def call_judge(args, prompt, work_root, label):
         "--model",
         args.model,
         "--system-prompt",
-        SYSTEM_PROMPT,
+        system_prompt,
         # "" disables every built-in tool; no --mcp-config, so no MCP tool either
         "--tools",
         "",

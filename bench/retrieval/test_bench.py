@@ -274,5 +274,194 @@ class QuerySetTests(unittest.TestCase):
             self.assertEqual(bench.agent_queries([Path(tmp)]), [("X1", "q3")])
 
 
+def make_pack(path, sections):
+    """Pack with sections and chunks tables only: section id -> (document id, text)"""
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE sections (section_id TEXT, document_id TEXT, heading_path TEXT)")
+        connection.execute("CREATE TABLE chunks (section_id TEXT, ordinal INTEGER, content TEXT)")
+        for sid, (doc, text) in sections.items():
+            connection.execute("INSERT INTO sections VALUES (?, ?, ?)", (sid, doc, json.dumps([doc, sid])))
+            if text:
+                connection.execute("INSERT INTO chunks VALUES (?, 0, ?)", (sid, text))
+    connection.close()
+
+
+def run_report(rows):
+    return {"seed": 1, "label": "synthetic", "latency_ms": {"p50": 1.0, "p95": 1.0, "n": 1}, "heap_used_kb": {},
+            "rss_max_kb": 0, "queries_files": {"q.jsonl": "abc"},
+            "queries": [{"key": f"{s}:{q}:{i}", "set": s, "question_id": q, "category": "A", "qtype": "other",
+                         "lang": "ko", "qrels": grades, "result": {"sections": ranked}, "metrics": {}}
+                        for i, (s, q, grades, ranked) in enumerate(rows)]}
+
+
+POOL_SECTIONS = {
+    "a1": ("docA", "alpha one"), "a2": ("docA", "alpha two, a hybrid vector retrieval note"), "a3": ("docA", "alpha three"),
+    "b1": ("docB", "beta one"), "b2": ("docB", "beta two"), "b3": ("docB", "beta three"), "b4": ("docB", ""),
+    "c1": ("docC", "gamma one"),
+}
+POOL_RUBRICS = [
+    {"question_id": "Q1", "user_input": "질문 하나", "facts": [{"fact_id": "N1", "statement": "fact one"},
+                                                       {"fact_id": "N2", "statement": "fact two"}],
+     "mandatory": [{"item_id": "M1", "criterion": "c", "fact_ids": ["N1"]}]},
+    {"question_id": "Q2", "user_input": "질문 둘", "facts": [],
+     "mandatory": [{"item_id": "M1", "criterion": "needs beta", "fact_ids": []}]},
+]
+QRELS = {"Q1": {"a1": 2}, "Q2": {"b1": 2}}
+
+
+class PoolTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.pack = self.root / "p.pack"
+        make_pack(self.pack, POOL_SECTIONS)
+        self.rubrics = self.root / "rubrics.jsonl"
+        self.rubrics.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in POOL_RUBRICS))
+        runs = {
+            "bm25": [("orig", "Q1", QRELS["Q1"], ["a1", "c1", "c1"]), ("en", "Q1", QRELS["Q1"], ["a2"]),
+                     ("orig", "Q2", QRELS["Q2"], ["b2"])],
+            "hybrid": [("orig", "Q1", QRELS["Q1"], ["c1", "a2"]), ("orig", "Q2", QRELS["Q2"], ["b1", "b2", "c1"])],
+        }
+        self.runs = []
+        for name, rows in runs.items():
+            (self.root / name).mkdir()
+            (self.root / name / "results.json").write_text(json.dumps(run_report(rows)))
+            self.runs.append(self.root / name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def args(self, **extra):
+        return argparse.Namespace(runs=self.runs, rubrics=[self.rubrics], pack=self.pack, seed=7, batch_size=2,
+                                  model="fake", attempts=2, out=self.root / "pool", **extra)
+
+    def test_pool_holds_unjudged_top_sections_once_per_question_across_runs(self):
+        runs = [(str(d), json.loads((d / "results.json").read_text())) for d in self.runs]
+        qrels_by_q, top, pairs, rates = bench.collect_pool(runs)
+        self.assertEqual(pairs, [("Q1", "a2"), ("Q1", "c1"), ("Q2", "b2"), ("Q2", "c1")])
+        self.assertEqual(qrels_by_q, QRELS)
+        self.assertEqual(rates[str(self.runs[0])], 3 / 4)
+
+    def test_controls_are_grade_two_pairs_and_other_question_documents_outside_every_top_list(self):
+        sections = bench.pack_sections(self.pack)
+        top = {"Q1": {"a1", "a2", "c1"}, "Q2": {"a2", "b1", "b2", "c1"}}
+        positives, negatives = bench.pool_controls(QRELS, top, sections, 7)
+        self.assertEqual(positives, [("Q1", "a1"), ("Q2", "b1")])
+        self.assertEqual(len(negatives), 2)
+        # Q1 draws only from docB (b4 has no text), Q2 only from docA outside its top list (a2)
+        self.assertIn(negatives[0], [("Q1", "b1"), ("Q1", "b2"), ("Q1", "b3")])
+        self.assertIn(negatives[1], [("Q2", "a1"), ("Q2", "a3")])
+        self.assertEqual(bench.pool_controls(QRELS, top, sections, 7), (positives, negatives))
+
+    def test_batches_keep_one_question_and_the_size_limit_and_follow_the_seed(self):
+        items = [{"question_id": q, "section_id": str(i)} for q, n in (("Q1", 5), ("Q2", 2)) for i in range(n)]
+        batches = bench.pool_batches(items, 2, 1)
+        self.assertEqual(sorted(len(b) for b in batches), [1, 2, 2, 2])
+        self.assertTrue(all(len({i["question_id"] for i in b}) == 1 for b in batches))
+        self.assertEqual(sorted((i["question_id"], i["section_id"]) for b in batches for i in b),
+                         sorted((i["question_id"], i["section_id"]) for i in items))
+        self.assertNotEqual(bench.pool_batches(items, 2, 1), bench.pool_batches(items, 2, 2))
+
+    def test_prompt_hides_mode_words_and_flags_mandatory_facts(self):
+        sections = bench.pack_sections(self.pack)
+        prompt = bench.pool_prompt(POOL_RUBRICS[0], [{"section_id": "a2"}], sections, bench.pool_normalization())
+        self.assertIn("[mandatory] fact one", prompt)
+        self.assertIn("[not mandatory] fact two", prompt)
+        self.assertNotRegex(prompt.lower(), "hybrid|vector|retrieval|bm25")
+        self.assertIn("[term]", prompt)
+        prompt = bench.pool_prompt(POOL_RUBRICS[1], [{"section_id": "b1"}], sections, [])
+        self.assertIn("[mandatory] needs beta", prompt)
+        self.assertEqual(bench.normalize_text("VectorStore and vector", [bench.MODE_TERMS]), ("VectorStore and [term]", 1))
+
+    def test_grades_parse_only_complete_replies(self):
+        self.assertEqual(bench.parse_grades('x {"grades": [{"item": 2, "grade": 0}, {"item": 1, "grade": 2}]}', 2), [2, 0])
+        for reply in ('{"grades": [{"item": 1, "grade": 2}]}', '{"grades": [{"item": 1, "grade": 3}, {"item": 2, "grade": 0}]}',
+                      'no json', '{"grades": [{"item": "1", "grade": 1}, {"item": 2, "grade": 0}]}'):
+            with self.assertRaises(ValueError):
+                bench.parse_grades(reply, 2)
+
+    def test_majority_and_kappa(self):
+        self.assertEqual(bench.majority([1, 1]), 1)
+        self.assertEqual(bench.majority([0, 2, 2]), 2)
+        self.assertEqual(bench.majority([0, 2, 1]), 1)
+        self.assertEqual(bench.cohen_kappa([0, 1, 2], [0, 1, 2]), 1.0)
+        self.assertAlmostEqual(bench.cohen_kappa([0, 0, 1, 1], [0, 1, 0, 1]), 0.0)
+
+    def fake_judge(self, grade_of, calls):
+        """Grades from grade_of(question, section, call label); never a real claude call"""
+        sections = bench.pack_sections(self.pack)
+        texts = {s["text"]: sid for sid, s in sections.items() if s["text"]}
+
+        def call(prompt, label):
+            calls.append(label)
+            qid = "Q1" if "질문 하나" in prompt else "Q2"
+            found = [texts[line] for line in prompt.replace("[term] [term] [term]", "hybrid vector retrieval").splitlines()
+                     if line in texts]
+            return json.dumps({"grades": [{"item": n, "grade": grade_of(qid, sid, label)} for n, sid in enumerate(found, 1)]}), {}, None
+        return call
+
+    def test_two_passes_third_on_disagreement_pooled_qrels_and_calibration(self):
+        args = self.args()
+        plan = bench.pool_plan(args)
+        calls = []
+
+        def grade_of(qid, sid, label):
+            if (qid, sid) in (("Q1", "a1"), ("Q2", "b1")):
+                return 2
+            if sid == "c1":
+                return {"pass-1": 1, "pass-2": 0, "pass-3": 1}[label.split("-b")[0]]
+            return 0
+
+        report = bench.run_pool(args, plan, self.fake_judge(grade_of, calls), bench.pool_normalization())
+        self.assertEqual(report["counts"]["disagreed"], 2)
+        self.assertTrue(all(label.startswith("pass-3") for label in calls[-report["counts"]["calls"]["pass-3"]:]))
+        pooled = {r["question_id"]: r["qrels"] for r in bench.load_jsonl(args.out / "pooled-qrels.jsonl")}
+        self.assertEqual(pooled, {"Q1": {"a1": 2, "c1": 1}, "Q2": {"b1": 2, "c1": 1}})
+        self.assertTrue(report["calibration"]["passed"])
+        self.assertEqual(report["decision_qrels"], "pooled")
+        # a rerun reuses every saved batch reply
+        before = len(calls)
+        bench.run_pool(args, plan, self.fake_judge(grade_of, calls), bench.pool_normalization())
+        self.assertEqual(len(calls), before)
+
+    def test_failed_calibration_keeps_the_original_qrels_for_decisions(self):
+        args = self.args()
+        report = bench.run_pool(args, bench.pool_plan(args), self.fake_judge(lambda qid, sid, label: 1, []), [])
+        self.assertEqual(report["calibration"]["negative_relevant_rate"], 1.0)
+        self.assertFalse(report["calibration"]["passed"])
+        self.assertEqual(report["decision_qrels"], "original")
+
+    def test_unreadable_replies_stop_the_pass_after_the_attempts(self):
+        args = self.args()
+        calls = []
+
+        def call(prompt, label):
+            calls.append(label)
+            return "not json", {}, None
+
+        with self.assertRaises(SystemExit):
+            bench.run_pool(args, bench.pool_plan(args), call, [])
+        self.assertEqual(len(calls), 2)
+
+    def test_dry_run_counts(self):
+        estimate = bench.pool_estimate(bench.pool_plan(self.args()), self.args(), [])
+        self.assertEqual((estimate["pairs"], estimate["positives"], estimate["negatives"], estimate["items"]), (4, 2, 2, 8))
+        self.assertEqual(estimate["batches_per_pass"], [4, 4])
+        self.assertGreater(estimate["input_tokens_two_passes"], 0)
+
+    def test_rescore_uses_the_new_qrels_and_keeps_rankings_and_query_files(self):
+        report = json.loads((self.runs[1] / "results.json").read_text())
+        qrels_path = self.root / "q.jsonl"
+        qrels_path.write_text(json.dumps({"question_id": "Q1", "qrels": {"c1": 2}}) + "\n"
+                              + json.dumps({"question_id": "Q2", "qrels": {"b1": 2}}) + "\n")
+        out = bench.rescore(report, {r["question_id"]: r["qrels"] for r in bench.load_jsonl(qrels_path)}, qrels_path)
+        self.assertEqual(out["queries"][0]["metrics"]["mrr@10"], 1.0)
+        self.assertEqual(out["queries"][0]["result"], report["queries"][0]["result"])
+        self.assertEqual(out["queries_files"], report["queries_files"])
+        self.assertEqual(report["queries"][0]["qrels"], QRELS["Q1"])
+        with self.assertRaises(SystemExit):
+            bench.rescore(report, {"Q1": {}}, qrels_path)
+
+
 if __name__ == "__main__":
     unittest.main()
