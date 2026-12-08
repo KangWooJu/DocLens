@@ -1,0 +1,173 @@
+{
+ "version": "1.0",
+ "truncation": null,
+ "padding": null,
+ "added_tokens": [
+  {
+   "id": 0,
+   "content": "<s>",
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false,
+   "normalized": false,
+   "special": true
+  },
+  {
+   "id": 1,
+   "content": "<pad>",
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false,
+   "normalized": false,
+   "special": true
+  },
+  {
+   "id": 2,
+   "content": "</s>",
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false,
+   "normalized": false,
+   "special": true
+  },
+  {
+   "id": 3,
+   "content": "<unk>",
+   "single_word": false,
+   "lstrip": false,
+   "rstrip": false,
+   "normalized": false,
+   "special": true
+  }
+ ],
+ "normalizer": null,
+ "pre_tokenizer": {
+  "type": "WhitespaceSplit"
+ },
+ "post_processor": {
+  "type": "TemplateProcessing",
+  "single": [
+   {
+    "SpecialToken": {
+     "id": "<s>",
+     "type_id": 0
+    }
+   },
+   {
+    "Sequence": {
+     "id": "A",
+     "type_id": 0
+    }
+   },
+   {
+    "SpecialToken": {
+     "id": "</s>",
+     "type_id": 0
+    }
+   }
+  ],
+  "pair": [
+   {
+    "SpecialToken": {
+     "id": "<s>",
+     "type_id": 0
+    }
+   },
+   {
+    "Sequence": {
+     "id": "A",
+     "type_id": 0
+    }
+   },
+   {
+    "SpecialToken": {
+     "id": "</s>",
+     "type_id": 0
+    }
+   },
+   {
+    "Sequence": {
+     "id": "B",
+     "type_id": 0
+    }
+   },
+   {
+    "SpecialToken": {
+     "id": "</s>",
+     "type_id": 0
+    }
+   }
+  ],
+  "special_tokens": {
+   "<s>": {
+    "id": "<s>",
+    "ids": [
+     0
+    ],
+    "tokens": [
+     "<s>"
+    ]
+   },
+   "</s>": {
+    "id": "</s>",
+    "ids": [
+     2
+    ],
+    "tokens": [
+     "</s>"
+    ]
+   }
+  }
+ },
+ "decoder": null,
+ "model": {
+  "type": "WordLevel",
+  "vocab": {
+   "<s>": 0,
+   "<pad>": 1,
+   "</s>": 2,
+   "<unk>": 3,
+   "query:": 4,
+   "passage:": 5,
+   "DocLens": 6,
+   "selftest": 7,
+   "spring": 8,
+   "boot": 9,
+   "actuator": 10,
+   "health": 11,
+   "endpoint": 12,
+   "datasource": 13,
+   "url": 14,
+   "server": 15,
+   "port": 16,
+   "logging": 17,
+   "level": 18,
+   "bean": 19,
+   "profile": 20,
+   "test": 21,
+   "web": 22,
+   "security": 23,
+   "스프링": 24,
+   "부트": 25,
+   "설정": 26,
+   "포트": 27,
+   "로그": 28,
+   "🙂": 29,
+   "Section": 30,
+   ">": 31,
+   "Getting": 32,
+   "Started": 33,
+   "the": 34,
+   "a": 35,
+   "of": 36,
+   "to": 37,
+   "and": 38,
+   "is": 39,
+   "in": 40,
+   "for": 41,
+   "with": 42,
+   "on": 43
+  },
+  "unk_token": "<unk>"
+ }
+}
