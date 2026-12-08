@@ -1,6 +1,7 @@
 """Checks of the retrieval bench metrics, qrels and query set; synthetic data only, no server"""
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,7 +54,12 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(bench.mrr(ranked, grades, 10), 0.0)
         self.assertEqual(bench.recall(ranked, grades, 5), 0.0)
         self.assertEqual(bench.recall(ranked, grades, 20), 1.0)
+        self.assertEqual(bench.hit(ranked, {"a": 2}, 5), 0.0)
         self.assertEqual(bench.ndcg(ranked, grades, 10), 0.0)
+
+    def test_hit_needs_a_grade_two_section_in_the_top_k(self):
+        self.assertEqual(bench.hit(["a", "b"], {"a": 1, "b": 2}, 5), 1.0)
+        self.assertEqual(bench.hit(["a"], {"a": 1}, 5), 0.0)
 
     def test_query_metrics_use_deduplicated_sections(self):
         metrics = bench.query_metrics(["x", "x", "a"], {"a": 1})
@@ -66,6 +72,12 @@ class MetricTests(unittest.TestCase):
         self.assertGreater(high, 0.5)
         self.assertEqual(bench.bootstrap_ci(values, 7, resamples=2000), [low, high])
 
+    def test_one_sided_lower_bound_sits_below_the_two_sided_interval_low(self):
+        values = [0.0, 1.0] * 20
+        low, _ = bench.bootstrap_ci(values, 7, resamples=2000)
+        self.assertGreater(bench.lower_bound(values, 7, resamples=2000), low)
+        self.assertLess(bench.lower_bound(values, 7, resamples=2000), 0.5)
+
     def test_percentile_is_nearest_rank(self):
         self.assertEqual(bench.percentile(list(range(1, 101)), 0.95), 95)
         self.assertEqual(bench.percentile([5.0], 0.5), 5.0)
@@ -76,21 +88,69 @@ class CompareTests(unittest.TestCase):
         self.assertLess(bench.paired_test([0.2] * 30, 1, permutations=2000), 0.01)
         self.assertGreater(bench.paired_test([0.1, -0.1] * 15, 1, permutations=2000), 0.5)
 
-    def test_compare_pairs_queries_by_key(self):
-        def run(values):
-            return {"queries": [
-                {"key": k, "question_id": k, "set": "orig", "qtype": "other", "lang": "ko", "metrics": {"ndcg@10": v}}
-                for k, v in values.items()
-            ]}
+    @staticmethod
+    def fake_run(values):
+        """Synthetic run: key -> (question_id, set, value)"""
+        return {"queries": [
+            {"key": k, "question_id": qid, "set": s, "qtype": "other", "lang": "ko", "category": "A",
+             "metrics": {"ndcg@10": v}}
+            for k, (qid, s, v) in values.items()
+        ]}
 
-        result = bench.compare(run({"q1": 0.2, "q2": 0.5}), run({"q1": 0.4, "q2": 0.5, "q3": 1.0}), "ndcg@10", 1)
-        self.assertEqual(result["all"]["n"], 2)
+    def test_compare_pairs_queries_by_key_and_counts_questions(self):
+        base = self.fake_run({"q1": ("X1", "orig", 0.2), "q2": ("X2", "orig", 0.5)})
+        other = self.fake_run({"q1": ("X1", "orig", 0.4), "q2": ("X2", "orig", 0.5), "q3": ("X3", "orig", 1.0)})
+        result = bench.compare(base, other, "ndcg@10", 1)
+        self.assertEqual(result["all"]["questions"], 2)
         self.assertAlmostEqual(result["all"]["mean_difference"], 0.1)
         self.assertEqual((result["all"]["better"], result["all"]["worse"]), (1, 0))
+
+    def test_compare_averages_within_a_question_before_testing(self):
+        base = self.fake_run({"a1": ("X1", "agent", 0.0), "a2": ("X1", "agent", 0.0), "a3": ("X2", "agent", 0.0)})
+        other = self.fake_run({"a1": ("X1", "agent", 1.0), "a2": ("X1", "agent", 0.0), "a3": ("X2", "agent", 0.2)})
+        result = bench.compare(base, other, "ndcg@10", 1)
+        self.assertEqual(result["agent"]["questions"], 2)
+        self.assertAlmostEqual(result["agent"]["mean_difference"], (0.5 + 0.2) / 2)
+
+    def test_ko_en_effect_is_the_per_question_difference_of_differences(self):
+        base = self.fake_run({"k": ("X1", "orig", 0.1), "e": ("X1", "en", 0.5)})
+        other = self.fake_run({"k": ("X1", "orig", 0.6), "e": ("X1", "en", 0.6)})
+        result = bench.compare(base, other, "ndcg@10", 1)
+        self.assertAlmostEqual(result["ko-en effect"]["mean_difference"], 0.5 - 0.1)
 
     def test_question_means_weigh_each_question_once(self):
         rows = [{"question_id": "X1", "metrics": {"m": 1.0}}] * 3 + [{"question_id": "X2", "metrics": {"m": 0.0}}]
         self.assertEqual(sorted(bench.question_means(rows, "m")), [0.0, 1.0])
+
+
+class SplitTests(unittest.TestCase):
+    def test_identifier_candidates_follow_the_server_rule(self):
+        self.assertEqual(bench.identifier_candidates("  server.port 설정 "), {"server.port 설정", "server.port", "설정"})
+        self.assertEqual(bench.identifier_candidates("   "), set())
+
+    def test_rows_get_split_and_identifier_flag_from_the_pack(self):
+        rows = [{"question_id": "T01", "query": "server.port 바꾸기"}, {"question_id": "F02", "query": "포트 바꾸기"}]
+        tagged = bench.split_rows(rows, {"server.port"})
+        self.assertEqual([(r["split"], r["identifier"]) for r in tagged], [("T", True), ("F", False)])
+
+    def test_pack_identifiers_are_read_from_the_identifiers_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "x.pack"
+            with sqlite3.connect(pack) as connection:
+                connection.execute("CREATE TABLE identifiers (identifier TEXT, chunk_rowid INTEGER)")
+                connection.executemany("INSERT INTO identifiers VALUES (?, ?)", [("a.b", 1), ("a.b", 2), ("C", 3)])
+            self.assertEqual(bench.pack_identifiers(pack), {"a.b", "C"})
+
+    def test_select_rows_refuses_mixed_files_and_sealed_final_rows(self):
+        select = [{"question_id": "T01"}, {"question_id": "D02"}]
+        final = [{"question_id": "F01"}]
+        self.assertEqual(len(bench.select_rows(select, ["T", "D"], False)), 2)
+        self.assertEqual(len(bench.select_rows(select, ["D"], False)), 1)
+        with self.assertRaises(SystemExit):
+            bench.select_rows(select + final, ["T", "D", "F"], True)
+        with self.assertRaises(SystemExit):
+            bench.select_rows(final, ["F"], False)
+        self.assertEqual(len(bench.select_rows(final, ["F"], True)), 1)
 
 
 class QuerySetTests(unittest.TestCase):
