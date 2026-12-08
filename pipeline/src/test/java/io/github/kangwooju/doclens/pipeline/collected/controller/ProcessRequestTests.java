@@ -331,7 +331,7 @@ class ProcessRequestTests {
     }
 
     @Test
-    @DisplayName("같은 readyRun을 처리 중일 때 온 요청은 기다리지 않고 503 재시도 가능, 끝난 뒤 재전송은 같은 200 receipt, Build·Pack·발행 하나")
+    @DisplayName("같은 readyRun을 처리 중일 때 온 요청은 기다리지 않고 503 재시도 가능, 끝난 뒤 재전송은 같은 200 receipt, Build, Pack, 발행 하나")
     void rejectsInFlightRequestWithoutWaiting() throws Exception {
 
         String body = body(0);
