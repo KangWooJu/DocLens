@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -79,25 +80,32 @@ public class PackBuildFacade {
     private final EmbedService embedService;
 
     // readyRun마다 처리 하나, 인스턴스 하나 기준이고 항목이 readyRun마다 하나라 하루 하나씩 늘어남, 인스턴스가 둘이 되면 PostgreSQL advisory lock
-    private final ConcurrentMap<String, Object> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, ReentrantLock> inFlight = new ConcurrentHashMap<>();
 
     /**
      * contracts processRequest 하나를 요청 스레드에서 Build, Export, 발행까지 처리하고 receipt 반환
-     * 같은 readyRun 요청은 한 번에 하나, 같은 본문 재전송은 같은 Build의 receipt
+     * 같은 readyRun 요청은 한 번에 하나, 처리 중에 온 요청은 기다리지 않고 BuildPendingException, 끝난 뒤 같은 본문 재전송은 같은 Build의 receipt
      * 결과가 RUNNING, NEEDS_REVIEW, FAILED이면 결과별 예외, 발행 번호 불일치는 PublicationConflictException
      */
     public ProcessingReceipt process(String processRequestJson) {
 
         ProcessRequest processRequest = collectedRunService
                 .processRequest(processRequestJson);
-        Object lock = inFlight
+        ReentrantLock lock = inFlight
                 .computeIfAbsent(
                         processRequest
                                 .readyRunId(),
-                        readyRunId -> new Object()
+                        readyRunId -> new ReentrantLock()
                 );
 
-        synchronized (lock) {
+        if (!lock
+                .tryLock()) {
+            throw BuildPendingException
+                    .inFlight(processRequest
+                            .readyRunId());
+        }
+
+        try {
             long started = stageStart(
                     "VALIDATE_REQUEST",
                     NO_BUILD
@@ -128,6 +136,9 @@ public class PackBuildFacade {
                     request,
                     published(result)
             );
+        } finally {
+            lock
+                    .unlock();
         }
     }
 
@@ -887,7 +898,8 @@ public class PackBuildFacade {
                                         .buildId()))
                         .build();
             }
-            case RUNNING -> throw new BuildPendingException(buildId);
+            case RUNNING -> throw BuildPendingException
+                    .running(buildId);
             case NEEDS_REVIEW -> throw new BuildNeedsReviewException(
                     buildId,
                     result

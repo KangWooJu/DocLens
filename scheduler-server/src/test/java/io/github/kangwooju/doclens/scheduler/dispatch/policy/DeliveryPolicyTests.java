@@ -30,6 +30,7 @@ class DeliveryPolicyTests {
             "422, INPUT_INCOMPLETE, false, REJECTED",
             "500, INTERNAL_ERROR, false, REJECTED",
             "503, INTERNAL_ERROR, true, RETRY",
+            "503, INPUT_INCOMPLETE, true, RETRY",
             "409, INPUT_NOT_SEALED, true, RETRY",
             "404, NOT_FOUND, false, REJECTED",
             "502, none, none, RETRY",

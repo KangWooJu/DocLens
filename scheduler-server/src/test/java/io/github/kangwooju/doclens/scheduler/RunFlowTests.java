@@ -252,6 +252,43 @@ class RunFlowTests extends RunTestSupport {
     }
 
     @Test
+    @DisplayName("같은 readyRun을 처리 중이라는 503 INPUT_INCOMPLETE 재시도 가능은 재시도, last_error에 code, lease 해제")
+    void retriesInFlightPending() {
+
+        UUID runId = toProcessing("in-flight-1");
+        PEERS
+                .nextProcess(Reply
+                        .of(
+                                503,
+                                FakePeers
+                                        .error(
+                                                "INPUT_INCOMPLETE",
+                                                true
+                                        )
+                        ));
+
+        assertTrue(handoff());
+        Map<String, Object> row = row(runId);
+        assertEquals(
+                "PROCESSING",
+                row
+                        .get("state")
+        );
+        assertEquals(
+                "HTTP 503 INPUT_INCOMPLETE: fake INPUT_INCOMPLETE",
+                row
+                        .get("last_error")
+        );
+        assertEquals(
+                1,
+                row
+                        .get("attempt_count")
+        );
+        assertNull(row
+                .get("lease_until"));
+    }
+
+    @Test
     @DisplayName("lease가 지나면 다른 호출이 다시 잡고, 늦은 기록은 0행")
     void reclaimsAnExpiredLease() {
 
