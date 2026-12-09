@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
-  <img src="https://img.shields.io/badge/license-MIT-F3E7D3?style=flat-square&labelColor=0E1512" alt="MIT license">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F3E7D3?style=flat-square&labelColor=0E1512" alt="Apache-2.0 license"></a>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
   <a href="#진행-상황">진행 상황</a> ·
   <a href="#저장소-구성">구성</a> ·
   <a href="#소스에서-빌드">빌드</a> ·
-  <a href="#라이선스">라이선스</a>
+  <a href="#라이선스와-고지">라이선스</a>
 </p>
 
 <p align="center">
@@ -160,6 +160,8 @@ pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/b
 로컬 스택은 평문 HTTP로 통신합니다. 그 밖의 환경에서 `collector api`는 인증서와 키를 주면 HTTPS로 응답하고(`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), collector는 `DOCLENS_S3_REGION` 지역으로 S3 요청에 서명합니다(설정하지 않으면 `us-east-1`).
 
 ## MCP 서버 사용
+
+지원 플랫폼: Apple silicon(arm64) macOS, glibc 기반 Linux x64와 arm64입니다. Windows x64는 시험 중이며 Windows CI 작업이 통과하면 지원합니다. **Intel Mac(osx-x64)은 지원하지 않습니다**: ONNX Runtime 1.32.0에 osx-x64 네이티브 라이브러리가 없습니다. Alpine처럼 musl libc를 쓰는 Linux 배포판도 지원하지 않습니다.
 
 Pack은 공개 배포하지 않습니다. 서버가 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치하거나, 직접 설치합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.4.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
@@ -305,12 +307,47 @@ AWS 첫 실행(2026-12-01, Lightsail 1GB / 1GB / 2GB): 같은 Spring Boot `v4.1.
 
 Build 시간이 처리 요청 read timeout 120초보다 한참 짧아 timeout은 바꾸지 않았습니다.
 
-## 라이선스
+## 라이선스와 고지
 
-[MIT](LICENSE)
+DocLens 코드는 [Apache License 2.0](LICENSE)을 따릅니다. `v0.4.0`까지의 릴리스는 MIT License로
+배포했으며, 그 릴리스에 준 권리는 그대로 유지됩니다.
 
-DocLens 코드는 MIT입니다. Pack 안의 문서는 다릅니다. [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot)의 Spring Boot Reference 문서와 예제이고, Copyright 2012-present the original author or authors, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)을 따릅니다. DocLens는 AsciiDoc 원본을 변환해 섹션과 청크로 나눕니다. 모든 Pack에 이 고지가 들어가고, 문서 URL마다 원본 커밋이 고정됩니다.
+- [LICENSE](LICENSE): DocLens 코드의 Apache License 2.0 전문.
+- [NOTICE](NOTICE): 필수 고지. Pack에 담긴 문서의 Spring Boot NOTICE를 포함합니다.
+- [Disclaimer](docs/legal/DISCLAIMER.md): 목적, 비제휴, 상표 귀속.
+- [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): Pack 내용의 출처와 수집 방식.
+- [Model attribution](docs/legal/MODEL_ATTRIBUTION.md): 검색 모델, 그 라이선스, 받는 방식.
 
-DocLens는 docs.spring.io에서 수집하지 않습니다. 인용 링크는 렌더링된 페이지를 읽을 수 있도록 그곳을 가리킬 수 있습니다.
+<details>
+<summary>Pack 안의 문서</summary>
 
-DocLens는 Spring 프로젝트나 Broadcom과 관계가 없으며 그들의 보증을 받지 않습니다. Spring은 Broadcom Inc. 및 자회사의 상표입니다.
+Pack에는 [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot)의 Spring Boot
+Reference 문서 본문과 예제 코드가 들어 있으며, Apache License 2.0을 따릅니다. DocLens는 AsciiDoc
+원본을 변환해 섹션과 청크로 나눕니다. 모든 Pack에 이 출처 표기가 들어가고, 문서 URL마다 원본 커밋이
+고정됩니다.
+
+수집 원본은 GitHub뿐입니다. DocLens는 docs.spring.io에서 수집하지 않습니다. 인용 링크는 렌더링된
+페이지를 읽을 수 있도록 그곳을 가리킬 수 있습니다. 자동 접근은 GitHub 이용약관과 속도 제한, 출처별로
+고정한 호스트와 경로 허용 목록, 같은 호스트 요청 사이의 최소 간격을 지킵니다.
+
+</details>
+
+<details>
+<summary>목적, 상표, 비제휴</summary>
+
+DocLens는 비상업적으로 운영하는 개인 프로젝트입니다. AI Agent가 문서를 찾을 때 쓰는 호출 토큰을
+줄이고 답변의 신뢰도를 높이는 것을 목적으로 합니다. 원본 문서의 권리는 원저작자(Spring 프로젝트
+기여자, VMware, Broadcom)에게 있습니다. 이 문장은 프로젝트 성격을 설명할 뿐이며, 위 라이선스에 따른
+누구의 이용도 제한하지 않습니다. DocLens는 Spring 프로젝트, VMware, Broadcom과 제휴하지 않았으며
+이들의 보증을 받지 않았습니다. Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+
+</details>
+
+<details>
+<summary>검색 모델</summary>
+
+`hybrid` 검색 모드는 `intfloat/multilingual-e5-small`(모델 카드 기준 MIT)을 revision
+`ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3`으로 고정해 씁니다. 모델은 어디에도 묶어 배포하지 않으며,
+사용자 PC에서 Hugging Face로부터 받고 서버가 SHA-256을 확인합니다.
+
+</details>
