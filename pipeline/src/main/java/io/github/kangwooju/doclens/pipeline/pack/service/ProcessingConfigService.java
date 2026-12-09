@@ -13,7 +13,9 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.EmbeddingProfile;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfigInputs;
 import io.github.kangwooju.doclens.pipeline.pack.exception.ProcessingConfigMismatchException;
+import io.github.kangwooju.doclens.pipeline.pack.policy.LegalGatePolicy;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.chunk.helper.BlockRenderHelper;
 import io.github.kangwooju.doclens.pipeline.chunk.helper.ChunkPackHelper;
 import io.github.kangwooju.doclens.pipeline.chunk.helper.IdentifierHelper;
@@ -32,6 +34,7 @@ import lombok.RequiredArgsConstructor;
 public class ProcessingConfigService {
 
     private final ParserProfileStore parserProfileStore;
+    private final LegalCopyStore legalCopyStore;
     private final ProcessingConfigPolicy processingConfigPolicy;
 
     // 임베딩이 켜졌을 때만 있는 모델
@@ -41,7 +44,7 @@ public class ProcessingConfigService {
     @Value("${doclens.pipeline.embedding.batch-size}")
     private final int batchSize;
 
-    /** 실제 상수, 등록 프로필, jsoup과 AsciidoctorJ, JRuby 버전, 켜졌으면 임베딩 계약으로 만든 처리 설정 */
+    /** 실제 상수, 등록 프로필, jsoup과 AsciidoctorJ, JRuby 버전, 법적 고정본 요약값, 켜졌으면 임베딩 계약으로 만든 처리 설정 */
     public ProcessingConfig current(
             String parserPolicyVersion,
             String chunkerPolicyVersion
@@ -120,7 +123,11 @@ public class ProcessingConfigService {
                 ProcessingConfigPolicy.SOURCE_ATTRIBUTION,
                 ProcessingConfigPolicy.CREATED_BY,
                 parserProfileStore
-                        .profiles()
+                        .profiles(),
+                legalCopyStore
+                        .digest(),
+                ProcessingConfigPolicy.DISCLAIMER,
+                LegalGatePolicy.LICENSE_NAMES
         );
     }
 

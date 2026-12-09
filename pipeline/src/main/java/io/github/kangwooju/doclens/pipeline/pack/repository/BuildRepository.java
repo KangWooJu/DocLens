@@ -4,7 +4,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -18,10 +20,12 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.DocumentHashes;
 import io.github.kangwooju.doclens.pipeline.pack.dto.DocumentHold;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalTexts;
 import io.github.kangwooju.doclens.pipeline.pack.dto.NewBuild;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SnapshotDiff;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SourceNotice;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StageDigest;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StoredArtifact;
 import io.github.kangwooju.doclens.pipeline.pack.type.ArtifactOutcome;
@@ -336,7 +340,9 @@ public class BuildRepository {
                                 .getString("structured_sha256"),
                         null,
                         rs
-                                .getString("pack_document_sha256")
+                                .getString("pack_document_sha256"),
+                        List
+                                .of()
                 ))
                 .optional();
     }
@@ -432,6 +438,75 @@ public class BuildRepository {
                         buildId
                 )
                 .update() == 1;
+    }
+
+    /** 원본 파일의 알림 줄, 같은 Build에 같은 URL이 이미 있으면 그대로 */
+    public void insertNotices(
+            UUID buildId,
+            List<SourceNotice> notices
+    ) {
+
+        for (SourceNotice notice : notices) {
+            jdbcClient
+                    .sql("INSERT INTO pipeline.source_notices (build_id, url, raw_sha256, lines) VALUES (?, ?, ?, CAST(? AS text[])) ON CONFLICT (build_id, url) DO NOTHING")
+                    .params(
+                            buildId,
+                            notice
+                                    .url(),
+                            notice
+                                    .rawSha256(),
+                            notice
+                                    .lines()
+                                    .toArray(String[]::new)
+                    )
+                    .update();
+        }
+    }
+
+    /** Build가 읽은 원본의 URL별 알림 줄, 열이 COLLATE "C"라 URL code point 순 */
+    public Map<String, List<String>> notices(UUID buildId) {
+
+        Map<String, List<String>> notices = new LinkedHashMap<>();
+
+        jdbcClient
+                .sql("SELECT url, lines FROM pipeline.source_notices WHERE build_id = ? ORDER BY url")
+                .param(buildId)
+                .query(rs -> {
+                    notices
+                            .put(
+                                    rs
+                                            .getString("url"),
+                                    List
+                                            .of((String[]) rs
+                                                    .getArray("lines")
+                                                    .getArray())
+                            );
+                });
+
+        return notices;
+    }
+
+    /** 처리 설정 preimage pack 블록의 법적 고정 문구, 그 값이 없는 예전 Build면 빈 값 */
+    public Optional<LegalTexts> legalTexts(UUID buildId) {
+
+        return jdbcClient
+                .sql("""
+                        SELECT p ->> 'legalDigest' AS legal_digest, p ->> 'modifications' AS modifications,
+                            p ->> 'disclaimer' AS disclaimer
+                        FROM (SELECT CAST(processing_config_json AS jsonb) -> 'pack' AS p
+                            FROM pipeline.builds WHERE build_id = ?) c
+                        WHERE p ->> 'legalDigest' IS NOT NULL
+                        """)
+                .param(buildId)
+                .query((rs, row) -> new LegalTexts(
+                        rs
+                                .getString("legal_digest"),
+                        rs
+                                .getString("modifications"),
+                        rs
+                                .getString("disclaimer")
+                ))
+                .optional();
     }
 
     /** Pack 메타의 원본 snapshot 목록, 열이 COLLATE "C"라 code point 순 */

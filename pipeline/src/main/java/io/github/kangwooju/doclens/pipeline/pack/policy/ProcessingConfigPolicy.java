@@ -40,6 +40,24 @@ public class ProcessingConfigPolicy {
     /** Pack 메타 생성자, 버전을 넣지 않아 다른 프로세스가 내보내도 같은 값 */
     public static final String CREATED_BY = "doclens-pipeline";
 
+    /** Pack 메타 비보증 문구, DISCLAIMER.md 영어 목적 문구와 상표 귀속 문장 */
+    public static final String DISCLAIMER = "DocLens is a non-commercial personal project. Its aim is to reduce the tokens an AI agent"
+            + " spends on documentation lookups and to make the evidence behind its answers more reliable."
+            + " All rights to the source documentation in Packs remain with its original authors (the Spring"
+            + " project contributors, VMware and Broadcom), and every original is in the Spring project's"
+            + " repositories.\n\n"
+            + "DocLens is not an official product of the Spring project, VMware or Broadcom, and it is not"
+            + " affiliated with or endorsed by them.\n\n"
+            + "Spring is a trademark of Broadcom Inc. and/or its subsidiaries.";
+
+    // 변경 표시 문장의 앞과 뒤, 벡터 Pack은 사이에 임베딩 모델 구절
+    private static final String MODIFICATIONS_HEAD = "Converted from AsciiDoc, split into sections and chunks";
+
+    private static final String MODIFICATIONS_TAIL = " by DocLens. The original files are unchanged at the commits listed in sources.";
+
+    // 변경 표시의 모델 revision 길이
+    private static final int SHORT_REVISION = 7;
+
     /** 임베딩이 꺼진 입력값의 canonical preimage와 그 SHA-256 */
     public ProcessingConfig create(ProcessingConfigInputs inputs) {
 
@@ -55,7 +73,20 @@ public class ProcessingConfigPolicy {
             EmbeddingProfile embedding
     ) {
 
-        Map<String, Object> root = preimage(inputs);
+        Map<String, Object> root = preimage(
+                inputs,
+                embedding == null ? modifications(
+                        null,
+                        null
+                ) : modifications(
+                        embedding
+                                .contract()
+                                .model(),
+                        embedding
+                                .contract()
+                                .revision()
+                )
+        );
 
         if (embedding != null) {
             root
@@ -79,6 +110,28 @@ public class ProcessingConfigPolicy {
         );
     }
 
+    /** Pack 메타 변경 표시, 임베딩 모델이 있으면 모델과 짧은 revision 구절 포함, buildId 없음 */
+    public static String modifications(
+            String model,
+            String revision
+    ) {
+
+        if (model == null) {
+            return MODIFICATIONS_HEAD + MODIFICATIONS_TAIL;
+        }
+
+        return MODIFICATIONS_HEAD + ", and embedded with " + model + "@" + revision
+                .substring(
+                        0,
+                        Math
+                                .min(
+                                        SHORT_REVISION,
+                                        revision
+                                                .length()
+                                )
+                ) + MODIFICATIONS_TAIL;
+    }
+
     /** 요청 hash가 설정 hash와 같은지 여부 */
     public boolean matches(
             String requestedHash,
@@ -90,8 +143,11 @@ public class ProcessingConfigPolicy {
                 .equals(requestedHash);
     }
 
-    // 입력값 전체의 preimage 객체
-    private static Map<String, Object> preimage(ProcessingConfigInputs inputs) {
+    // 입력값 전체와 변경 표시 문장의 preimage 객체
+    private static Map<String, Object> preimage(
+            ProcessingConfigInputs inputs,
+            String modifications
+    ) {
 
         Map<String, Object> artifacts = new HashMap<>();
         artifacts
@@ -171,6 +227,29 @@ public class ProcessingConfigPolicy {
                         "createdBy",
                         inputs
                                 .createdBy()
+                );
+        pack
+                .put(
+                        "legalDigest",
+                        inputs
+                                .legalDigest()
+                );
+        pack
+                .put(
+                        "disclaimer",
+                        inputs
+                                .disclaimer()
+                );
+        pack
+                .put(
+                        "modifications",
+                        modifications
+                );
+        pack
+                .put(
+                        "licenseNames",
+                        new HashMap<String, Object>(inputs
+                                .licenseNames())
                 );
 
         Map<String, Object> parser = new HashMap<>();

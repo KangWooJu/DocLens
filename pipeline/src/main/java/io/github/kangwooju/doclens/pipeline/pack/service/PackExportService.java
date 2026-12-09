@@ -32,6 +32,7 @@ import io.github.kangwooju.doclens.core.embedding.dto.EmbeddingContract;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.dto.PackInfo;
+import io.github.kangwooju.doclens.core.pack.dto.PackLegal;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
@@ -43,11 +44,16 @@ import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecut
 import io.github.kangwooju.doclens.pipeline.pack.converter.PackDocumentConverter;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ExportTarget;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalTexts;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildArtifactMissingException;
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildNotExportableException;
 import io.github.kangwooju.doclens.pipeline.pack.helper.BuildDigestHelper;
+import io.github.kangwooju.doclens.pipeline.pack.helper.LegalNoticeHelper;
+import io.github.kangwooju.doclens.pipeline.pack.policy.LegalGatePolicy;
 import io.github.kangwooju.doclens.pipeline.pack.repository.BuildRepository;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.pack.store.LocalObjectStore;
 import lombok.RequiredArgsConstructor;
 
@@ -80,6 +86,8 @@ public class PackExportService {
     private final PackDocumentConverter packDocumentConverter;
     private final BuildDigestHelper buildDigestHelper;
     private final ChunkVectorRepository chunkVectorRepository;
+    private final LegalCopyStore legalCopyStore;
+    private final LegalNoticeHelper legalNoticeHelper;
 
     // 임베딩이 켜졌을 때만 있는 모델, 임베딩 Build의 Pack 계약
     private final Optional<TextEmbedder> textEmbedder;
@@ -449,8 +457,8 @@ public class PackExportService {
         }
     }
 
-    // Build 값과 snapshot 목록으로 만든 Pack 메타
-    private static PackMeta meta(ExportTarget target) {
+    // Build 값과 snapshot 목록, 출처 기록으로 만든 Pack 메타
+    private PackMeta meta(ExportTarget target) {
 
         BuildRow build = target
                 .build();
@@ -478,7 +486,59 @@ public class PackExportService {
                 target
                         .sourceSnapshotIds(),
                 build
-                        .createdBy()
+                        .createdBy(),
+                legal(target)
+        );
+    }
+
+    // 처리 설정 고정 문구, 법적 고정본, 원본 알림 줄로 만든 출처 기록, 고정 문구가 없는 예전 처리 설정 Build면 null
+    private PackLegal legal(ExportTarget target) {
+
+        LegalTexts texts = target
+                .legalTexts();
+
+        if (texts == null) {
+            return null;
+        }
+
+        BuildRow build = target
+                .build();
+        LegalCopy copy = legalCopyStore
+                .copy(
+                        build
+                                .project(),
+                        build
+                                .exactVersion()
+                )
+                .orElse(null);
+
+        return new PackLegal(
+                List
+                        .of(legalNoticeHelper
+                                .source(
+                                        build
+                                                .project(),
+                                        build
+                                                .exactVersion(),
+                                        copy,
+                                        copy == null ? null : LegalGatePolicy.LICENSE_NAMES
+                                                .get(copy
+                                                        .license()),
+                                        target
+                                                .notices(),
+                                        target
+                                                .sourceSnapshotIds()
+                                )),
+                copy == null ? List
+                        .of() : List
+                                .of(legalNoticeHelper
+                                        .license(copy)),
+                texts
+                        .legalDigest(),
+                texts
+                        .modifications(),
+                texts
+                        .disclaimer()
         );
     }
 
