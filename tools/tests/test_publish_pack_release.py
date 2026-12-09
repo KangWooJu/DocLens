@@ -54,9 +54,14 @@ class ManifestTest(unittest.TestCase):
     def test_accepts_vector_manifest_of_the_requested_number(self):
         self.assertEqual([], publish.manifest_problems(manifest(), "spring-boot-4.1.2", 1))
 
-    def test_rejects_bm25_pack(self):
-        problems = publish.manifest_problems(manifest(embedding=None), "spring-boot-4.1.2", 1)
-        self.assertTrue(any("vector" in p for p in problems))
+    def test_manifest_embedding_null_is_not_a_problem(self):
+        self.assertEqual([], publish.manifest_problems(manifest(embedding=None), "spring-boot-4.1.2", 1))
+
+    def test_vector_pack_is_decided_by_pack_meta(self):
+        vector = {"embedding": '{"dimension":384}', "capabilities": '["BM25","SECTIONS","VARIANTS","VECTOR"]'}
+        self.assertEqual([], publish.pack_problems(vector))
+        self.assertEqual(1, len(publish.pack_problems({"embedding": "null", "capabilities": '["BM25"]'})))
+        self.assertEqual(1, len(publish.pack_problems({"capabilities": '["BM25","VECTOR"]'})))
 
     def test_rejects_other_number_pack_and_checksum(self):
         problems = publish.manifest_problems(manifest(checksum="sha256:" + "c" * 64), "spring-boot-4.1.3", 2)

@@ -7,7 +7,7 @@ usage:
 Steps, each one stops the run on failure:
   1. Read packs/<packId>/publications/<n>.json, the Pack and <pack object key>.legal-report.json from the local
      S3-compatible store (anonymous GET, the compose S3Mock). Check size and sha256 against the manifest.
-     The public channel takes vector Packs only (embedding not null).
+     The public channel takes vector Packs only (pack_meta embedding and the VECTOR capability).
   2. Re-run C1 read-only: download the document and include raw objects, run the pipeline LegalRecheckRunner from
      the bootJar, compare with the stored report. Any violation stops the run unless --accept-violations.
   3. LICENSE from pack_meta licenses[].text, which must equal the pinned LICENSE.txt of every source version.
@@ -56,9 +56,16 @@ def manifest_problems(manifest, pack_id, n):
         problems.append(f"objectKey {manifest.get('objectKey')} does not name buildId and checksum {checksum}")
     if not isinstance(manifest.get("sizeBytes"), int) or manifest["sizeBytes"] < 1:
         problems.append("sizeBytes missing")
-    if not manifest.get("embedding"):
-        problems.append("not a vector Pack (embedding is null); the public channel takes vector Packs only")
     return problems
+
+
+def pack_problems(meta):
+    """Why this Pack is not a vector Pack, from pack_meta JSON texts; the manifest embedding field stays null."""
+    embedding = json.loads(meta.get("embedding", "null"))
+    capabilities = json.loads(meta.get("capabilities", "[]"))
+    if isinstance(embedding, dict) and "VECTOR" in capabilities:
+        return []
+    return ["not a vector Pack (pack_meta embedding null or no VECTOR capability); the public channel takes vector Packs only"]
 
 
 def next_publication(asset_names):
@@ -261,6 +268,9 @@ def main(argv=None):
     pack_bytes = s3_get(args.s3, args.bucket, manifest["objectKey"]) or b""
     if len(pack_bytes) != manifest["sizeBytes"] or "sha256:" + sha256(pack_bytes) != manifest["checksum"]:
         fail("the Pack does not match the manifest size and checksum")
+    pack_asset.write_bytes(pack_bytes)
+    if problems := pack_problems(dict(pack_rows(pack_asset, "SELECT key, value FROM pack_meta"))):
+        fail("; ".join(problems))
     report_bytes = s3_get(args.s3, args.bucket, manifest["objectKey"] + ".legal-report.json")
     if report_bytes is None:
         fail("no legal report next to the Pack; the Build ran without C1")
@@ -268,7 +278,6 @@ def main(argv=None):
     if report.get("packChecksum") != manifest["checksum"] or report.get("buildId") != manifest["buildId"]:
         fail("the legal report belongs to another Build")
     manifest_asset.write_bytes(manifest_bytes)
-    pack_asset.write_bytes(pack_bytes)
     report_path = args.work / "legal-report.json"
     report_path.write_bytes(report_bytes)
 
