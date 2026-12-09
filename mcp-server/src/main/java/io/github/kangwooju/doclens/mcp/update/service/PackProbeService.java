@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 import io.github.kangwooju.doclens.mcp.update.dto.ProbeResult;
 import io.github.kangwooju.doclens.mcp.update.dto.S3Reply;
 import io.github.kangwooju.doclens.mcp.update.exception.PackUpdateException;
-import io.github.kangwooju.doclens.mcp.update.handler.S3ManifestHandler;
+import io.github.kangwooju.doclens.mcp.update.handler.PackSourceHandler;
 import io.github.kangwooju.doclens.mcp.update.policy.ManifestPolicy;
 import io.github.kangwooju.doclens.mcp.update.type.ProbeOutcome;
 import io.github.kangwooju.doclens.mcp.update.type.UpdateFailure;
@@ -27,7 +27,7 @@ public class PackProbeService {
     /** manifest 한 개의 읽기 상한 */
     public static final long MAX_MANIFEST_BYTES = 1024 * 1024;
 
-    private final S3ManifestHandler s3ManifestHandler;
+    private final PackSourceHandler packSourceHandler;
 
     private final ManifestPolicy manifestPolicy;
 
@@ -119,7 +119,7 @@ public class PackProbeService {
                         publicationSequence
                 );
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        S3Reply reply = s3ManifestHandler
+        S3Reply reply = packSourceHandler
                 .get(
                         key,
                         body,

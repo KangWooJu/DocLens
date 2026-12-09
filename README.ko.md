@@ -189,6 +189,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    | `DOCLENS_S3_REGION` | 서명 region | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
    | `DOCLENS_S3_PROFILE` | `~/.aws/credentials` 또는 `~/.aws/config`의 profile. `AWS_PROFILE`과 기본 자격 체인은 쓰지 않음. 자격이 없는 profile이면 `UPDATE_FAILED` | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
    | `DOCLENS_S3_ENDPOINT` | 선택, S3 호환 endpoint, path-style(로컬 S3Mock: `http://127.0.0.1:9090`). 다른 곳에 설정한 endpoint URL(`AWS_ENDPOINT_URL*`, profile의 `endpoint_url`)은 무시 | 리전 AWS S3 endpoint |
+   | `DOCLENS_CHANNEL_URL` | S3 대신 쓰는 공개 GitHub Release 채널, 자격 없음: `https://github.com/<owner>/<repo>/releases/download`(끝의 `/` 하나는 무시). `DOCLENS_S3_BUCKET`과 함께 주면 `UPDATE_FAILED`(`CONFIG_INVALID`) | 채널 없음 |
    | `DOCLENS_PACKS` | 쉼표로 나눈 packId, `<project>-<x.y.z>` | 이미 설치된 packId |
    | `DOCLENS_UPDATE_TIMEOUT` | 설치 잠금 대기를 포함한 갱신 전체 상한(`60s`, `2m`, 단위 없는 숫자는 초). 잘못된 값이면 `60s`로 시작하고 `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | 캐시 루트, 절대 경로 | macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens` |
@@ -217,6 +218,13 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다.
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
+
+   공개 채널. 아직 공개 Pack Release는 없습니다. `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
+
+   프록시와 TLS. Java는 `HTTPS_PROXY`를 읽지 않고, Linux에서는 `-Djava.net.useSystemProxies=true`도 읽지 않습니다(macOS JDK 21, Linux Temurin 21에서 확인). 프록시는 시스템 속성으로 줍니다. 예: `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. JVM은 `Picked up JAVA_TOOL_OPTIONS`를 stderr에 쓰고 프로토콜 stdout에는 쓰지 않습니다. macOS와 Windows에서는 `-Djava.net.useSystemProxies=true`로 시스템 프록시 설정을 쓸 수도 있습니다. 회사 CA가 TLS 인증서를 바꾸는 망이면:
+   - Windows: `-Djavax.net.ssl.trustStoreType=Windows-ROOT`는 JDK의 CA 목록 대신 현재 사용자의 Windows ROOT 인증서 저장소를 씁니다.
+   - macOS: `-Djavax.net.ssl.trustStoreType=KeychainStore`는 JDK의 CA 목록 대신 macOS 키체인을 씁니다. JDK 21.0.2에서는 공개 루트 인증서가 없어 github.com TLS 연결이 실패했으므로, 모든 연결이 회사 CA를 거치고 그 CA가 키체인에 있을 때만 씁니다.
+   - 모든 OS: `<java.home>/lib/security/cacerts`를 복사하고 `keytool -importcert -keystore <사본> -storepass changeit -alias corporate-ca -file <ca.pem>`으로 CA를 더한 뒤 `-Djavax.net.ssl.trustStore=<사본>`을 줍니다.
 
 2. 직접 설치(갱신 끔, `DOCLENS_S3_BUCKET` 없음). 서버는 `DOCLENS_CACHE` 아래 `packs/<packId>/<buildId>/<sha256>.pack`을 읽고, 시작할 때 파일마다 sha256을 확인합니다.
 
