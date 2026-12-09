@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence/orm https://jakarta.ee/xml/ns/persistence/orm/orm_3_2.xsd"
+                 version="3.2">
+
+    <!-- Status counts per Build status in the window; sorted by name in code (bytewise order) -->
+    <named-query name="Build.findStatusCounts">
+        <query><![CDATA[
+            select b.status as status, count(b) as builds
+            from Build b
+            where b.createdAt >= :from and b.createdAt < :to
+            group by b.status
+        ]]></query>
+    </named-query>
+
+    <!-- Highest publication and published Build count per pack over all Builds; sorted by pack in code -->
+    <named-query name="Build.findPublications">
+        <query><![CDATA[
+            select b.packId as packId, max(b.publicationSequence) as latestSequence,
+                   count(b.publicationSequence) as publishedCount
+            from Build b
+            group by b.packId
+        ]]></query>
+    </named-query>
+
+    <!-- Build with the highest publication of each pack; sorted by pack in code -->
+    <named-query name="Build.findLatestPublications">
+        <query><![CDATA[
+            select new io.github.kangwooju.doclens.maintenance.dto.LatestPublication(
+                       b.packId, b.publicationSequence, cast(b.buildId as String))
+            from Build b
+            where b.publicationSequence = (
+                select max(p.publicationSequence)
+                from Build p
+                where p.packId = b.packId
+            )
+        ]]></query>
+    </named-query>
+
+    <!-- One page of collector runs with the job state and the scheduler run that sent the job -->
+    <named-query name="CollectionRun.findRuns">
+        <query><![CDATA[
+            select r.runId as runId, j.jobId as jobId, j.state as jobState, r.discoveryState as discoveryState,
+                   r.startedAt as startedAt, r.readinessSequence as readinessSequence, s.state as schedulerState
+            from CollectionRun r
+            join r.job j
+            left join SchedulerRun s on s.collectorJobId = j.jobId
+            where r.startedAt >= :from and r.startedAt < :to
+            order by r.startedAt desc, r.runId
+        ]]></query>
+    </named-query>
+
+    <!-- Row count of every table in a schema; table names come from the catalog, so the SQL is native -->
+    <named-native-query name="Catalog.countRows">
+        <query><![CDATA[
+            SELECT tablename AS table_name,
+                   (xpath('/row/n/text()',
+                          query_to_xml(format('SELECT count(*) AS n FROM %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint
+                       AS row_count
+            FROM pg_tables
+            WHERE schemaname = :schema
+            ORDER BY tablename
+        ]]></query>
+    </named-native-query>
+
+    <!-- Highest successful Flyway version of a schema, null without history rows -->
+    <named-native-query name="Catalog.flywayVersion">
+        <query><![CDATA[
+            SELECT (xpath('/row/v/text()',
+                          query_to_xml(format('SELECT max(version::int) AS v FROM %I.flyway_schema_history WHERE success AND version IS NOT NULL',
+                                              CAST(:schema AS text)), false, true, '')))[1]::text::bigint
+        ]]></query>
+    </named-native-query>
+
+    <!-- Expected privileges from bootstrap.sql, ops-ro-grant.sql and the migrate REVOKE next to the actual ones -->
+    <named-native-query name="Acl.findPrivileges">
+        <query><![CDATA[
+            WITH roles (role) AS (
+                VALUES ('doclens_migrator'), ('collector_app'), ('scheduler_app'), ('pipeline_app'), ('doclens_ops_ro')
+            ),
+            relations AS (
+                SELECT n.nspname AS schema_name, c.relname AS name, c.oid,
+                       CASE WHEN c.relkind = 'S' THEN 'sequence' ELSE 'table' END AS object_type
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname IN ('collector', 'scheduler', 'pipeline')
+                  AND c.relkind IN ('r', 'p', 'S')
+            ),
+            checks AS (
+                SELECT r.role, 'database' AS object_type, current_database()::text AS object, p.privilege,
+                       p.privilege = 'CONNECT' AS expected,
+                       has_database_privilege(r.role, current_database(), p.privilege) AS actual
+                FROM roles r
+                CROSS JOIN (VALUES ('CONNECT'), ('CREATE'), ('TEMPORARY')) p (privilege)
+                UNION ALL
+                SELECT r.role, 'schema', s.schema_name, p.privilege,
+                       CASE
+                           WHEN s.schema_name = 'public' THEN p.privilege = 'USAGE'
+                           WHEN r.role = 'doclens_migrator' THEN true
+                           WHEN r.role = 'doclens_ops_ro' THEN p.privilege = 'USAGE'
+                           ELSE p.privilege = 'USAGE' AND r.role = s.schema_name || '_app'
+                       END,
+                       has_schema_privilege(r.role, s.schema_name, p.privilege)
+                FROM roles r
+                CROSS JOIN (VALUES ('collector'), ('scheduler'), ('pipeline'), ('public')) s (schema_name)
+                CROSS JOIN (VALUES ('USAGE'), ('CREATE')) p (privilege)
+                UNION ALL
+                SELECT r.role, 'table', t.schema_name || '.' || t.name, p.privilege,
+                       CASE
+                           WHEN r.role = 'doclens_migrator' THEN true
+                           WHEN r.role = 'doclens_ops_ro' THEN p.privilege = 'SELECT'
+                           WHEN r.role <> t.schema_name || '_app' THEN false
+                           WHEN t.name = 'flyway_schema_history' THEN p.privilege = 'SELECT'
+                           ELSE p.privilege <> 'TRUNCATE'
+                       END,
+                       has_table_privilege(r.role, t.oid, p.privilege)
+                FROM roles r
+                CROSS JOIN relations t
+                CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) p (privilege)
+                WHERE t.object_type = 'table'
+                UNION ALL
+                SELECT r.role, 'sequence', t.schema_name || '.' || t.name, p.privilege,
+                       CASE
+                           WHEN r.role = 'doclens_migrator' THEN true
+                           WHEN r.role = t.schema_name || '_app' THEN p.privilege <> 'UPDATE'
+                           ELSE false
+                       END,
+                       has_sequence_privilege(r.role, t.oid, p.privilege)
+                FROM roles r
+                CROSS JOIN relations t
+                CROSS JOIN (VALUES ('USAGE'), ('SELECT'), ('UPDATE')) p (privilege)
+                WHERE t.object_type = 'sequence'
+            )
+            SELECT role, object_type, object, privilege, expected, actual
+            FROM checks
+            ORDER BY role COLLATE "C", object_type COLLATE "C", object COLLATE "C", privilege COLLATE "C"
+        ]]></query>
+    </named-native-query>
+</entity-mappings>
