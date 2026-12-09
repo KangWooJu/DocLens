@@ -48,3 +48,4 @@ Third-party software
 
 The mcp-server jar bundles third-party libraries, including native
 libraries of ONNX Runtime and DJL tokenizers, each under its own license.
+Their licenses and notices are listed in THIRD_PARTY_NOTICES.md.

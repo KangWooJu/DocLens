@@ -8,6 +8,7 @@ asciidoctorj = "3.0.1"
 aws-sdk = "2.59.7"
 onnxruntime = "1.32.0"
 djl = "0.41.0"
+license-report = "3.1.6"
 
 [libraries]
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -23,3 +24,4 @@ archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "license-report" }
