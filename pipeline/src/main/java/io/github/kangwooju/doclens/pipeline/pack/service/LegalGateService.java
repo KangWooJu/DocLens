@@ -1,0 +1,897 @@
+package io.github.kangwooju.doclens.pipeline.pack.service;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+import org.springframework.stereotype.Service;
+
+import io.github.kangwooju.doclens.core.json.CanonicalJson;
+import io.github.kangwooju.doclens.core.pack.reader.PackReader;
+import io.github.kangwooju.doclens.core.pack.type.PackMetaKey;
+import io.github.kangwooju.doclens.pipeline.global.store.ObjectStore;
+import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
+import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
+import io.github.kangwooju.doclens.pipeline.pack.dto.IncludeRef;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalEvidence;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
+import io.github.kangwooju.doclens.pipeline.pack.dto.PublishedPackView;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SourceRead;
+import io.github.kangwooju.doclens.pipeline.pack.helper.LegalNoticeHelper;
+import io.github.kangwooju.doclens.pipeline.pack.policy.LegalGatePolicy;
+import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
+import io.github.kangwooju.doclens.pipeline.pack.store.LocalObjectStore;
+import io.github.kangwooju.doclens.pipeline.pack.type.SourceReadOutcome;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * 발행 관문 C1, 발행한 Pack의 출처 기록과 청크 알림 줄을 법적 고정본과 원본 객체(문서와 문서가 푼 include)로 다시 검사
+ * 결과는 Build 로그와 Pack 옆 보고 JSON(include 목록 포함), 보고 전용 단계라 발행을 막지 않음
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class LegalGateService {
+
+    /** 보고 JSON object key 접미사, Pack object key 뒤에 붙음 */
+    public static final String REPORT_SUFFIX = ".legal-report.json";
+
+    // 보고 JSON 형식 이름
+    private static final String KIND = "legal-report-v1";
+
+    // 위반 WARN 로그 줄 상한, 나머지는 보고 JSON에만
+    private static final int LOGGED_VIOLATIONS = 50;
+
+    private static final JsonMapper JSON = JsonMapper
+            .builder()
+            .build();
+
+    private final LegalCopyStore legalCopyStore;
+    private final LegalNoticeHelper legalNoticeHelper;
+    private final LegalGatePolicy legalGatePolicy;
+    private final LocalObjectStore localObjectStore;
+    private final ObjectStore objectStore;
+
+    /**
+     * 발행한 Build의 Pack을 검사해 보고 JSON을 게시하고 결과 반환
+     * reads는 요청 sources 다음 includes 순서의 원본 읽기 결과
+     */
+    public LegalReport check(
+            BuildRequest request,
+            BuildRow published,
+            List<SourceRead> reads
+    ) {
+
+        Map<SourceEntry, byte[]> raws = raws(
+                request,
+                reads
+        );
+        PublishedPackView pack = read(published);
+        LegalCopy copy = legalCopyStore
+                .copy(
+                        published
+                                .project(),
+                        published
+                                .exactVersion()
+                )
+                .orElse(null);
+        List<String> urls = new ArrayList<>();
+        List<String> unreadable = new ArrayList<>();
+        Set<String> unpreserved = new LinkedHashSet<>();
+        Map<String, List<String>> notices = new TreeMap<>(CanonicalJson::compareCodePoints);
+        Map<String, SourceEntry> includes = new TreeMap<>(CanonicalJson::compareCodePoints);
+        Set<String> snapshotIds = new LinkedHashSet<>();
+
+        for (SourceEntry source : request
+                .sources()) {
+            snapshotIds
+                    .add(source
+                            .sourceSnapshotId());
+            urls
+                    .add(source
+                            .originalUrl());
+
+            byte[] raw = raws
+                    .get(source);
+
+            if (raw == null) {
+                unreadable
+                        .add(source
+                                .originalUrl());
+                continue;
+            }
+
+            List<byte[]> files = new ArrayList<>();
+            files
+                    .add(raw);
+            notices
+                    .put(
+                            source
+                                    .canonicalUrl(),
+                            legalNoticeHelper
+                                    .notices(raw)
+                    );
+
+            for (IncludeRef include : pack
+                    .includes()
+                    .getOrDefault(
+                            source
+                                    .documentId(),
+                            List
+                                    .of())) {
+                SourceEntry entry = includeEntry(
+                        request,
+                        include
+                );
+                byte[] includeRaw = entry == null ? null : raws
+                        .get(entry);
+
+                if (includeRaw == null) {
+                    unreadable
+                            .add("include " + include
+                                    .url());
+                    continue;
+                }
+
+                if (includes
+                        .putIfAbsent(
+                                entry
+                                        .canonicalUrl(),
+                                entry
+                        ) == null) {
+                    urls
+                            .add(entry
+                                    .canonicalUrl());
+                }
+
+                files
+                        .add(includeRaw);
+                notices
+                        .put(
+                                entry
+                                        .canonicalUrl(),
+                                legalNoticeHelper
+                                        .notices(includeRaw)
+                        );
+            }
+
+            for (String line : legalNoticeHelper
+                    .unpreserved(
+                            pack
+                                    .chunkTexts()
+                                    .getOrDefault(
+                                            source
+                                                    .documentId(),
+                                            List
+                                                    .of()),
+                            files
+                    )) {
+                unpreserved
+                        .add(source
+                                .documentId() + " " + line);
+            }
+        }
+
+        List<String> sortedSnapshotIds = new ArrayList<>(snapshotIds);
+        sortedSnapshotIds
+                .sort(CanonicalJson::compareCodePoints);
+        Map<String, Object> source = legalNoticeHelper
+                .source(
+                        published
+                                .project(),
+                        published
+                                .exactVersion(),
+                        copy,
+                        copy == null ? null : LegalGatePolicy.LICENSE_NAMES
+                                .get(copy
+                                        .license()),
+                        notices,
+                        sortedSnapshotIds
+                );
+        Map<String, String> expected = new LinkedHashMap<>();
+        Map<String, String> stored = new HashMap<>();
+        compareSource(
+                published,
+                source,
+                pack,
+                expected,
+                stored
+        );
+        compareMeta(
+                copy,
+                sortedSnapshotIds,
+                pack,
+                expected,
+                stored
+        );
+
+        List<String> violations = legalGatePolicy
+                .violations(new LegalEvidence(
+                        published
+                                .project(),
+                        published
+                                .exactVersion(),
+                        copy,
+                        expected,
+                        stored,
+                        urls,
+                        unreadable,
+                        List
+                                .copyOf(unpreserved)
+                ));
+        LegalReport report = report(
+                published,
+                violations,
+                (List<?>) source
+                        .get("retainedNotices")
+        );
+        publish(
+                report,
+                published,
+                includes
+        );
+        log(
+                report,
+                published
+        );
+
+        return report;
+    }
+
+    // 요청 원본마다 읽은 bytes, 읽지 못한 원본은 없음
+    private static Map<SourceEntry, byte[]> raws(
+            BuildRequest request,
+            List<SourceRead> reads
+    ) {
+
+        List<SourceEntry> entries = new ArrayList<>(request
+                .sources());
+        entries
+                .addAll(request
+                        .includes());
+        Map<SourceEntry, byte[]> raws = new HashMap<>();
+        int count = entries
+                .size();
+
+        for (int index = 0; index < count; index++) {
+            SourceRead read = reads
+                    .get(index);
+
+            if (read
+                    .outcome() == SourceReadOutcome.READ) {
+                raws
+                        .put(
+                                entries
+                                        .get(index),
+                                read
+                                        .document()
+                                        .rawBytes()
+                        );
+            }
+        }
+
+        return raws;
+    }
+
+    // Pack include와 url, rawSha256이 같은 요청 include, 없으면 null
+    private static SourceEntry includeEntry(
+            BuildRequest request,
+            IncludeRef include
+    ) {
+
+        for (SourceEntry entry : request
+                .includes()) {
+            if (entry
+                    .canonicalUrl()
+                    .equals(include
+                            .url()) && entry
+                                    .rawSha256()
+                                    .equals(include
+                                            .rawSha256())) {
+                return entry;
+            }
+        }
+
+        return null;
+    }
+
+    // sources 항목 필드마다 기대 값과 Pack 메타 값, Pack의 출처 버전 목록
+    private static void compareSource(
+            BuildRow published,
+            Map<String, Object> source,
+            PublishedPackView pack,
+            Map<String, String> expected,
+            Map<String, String> stored
+    ) {
+
+        String version = published
+                .project() + "-" + published
+                        .exactVersion();
+        JsonNode storedSources = metaNode(
+                pack,
+                PackMetaKey.SOURCES
+        );
+        JsonNode storedSource = null;
+        List<String> storedVersions = new ArrayList<>();
+
+        if (storedSources != null) {
+            for (JsonNode entry : storedSources) {
+                String entryVersion = entry
+                        .path("project")
+                        .asString("") + "-" + entry
+                                .path("exactVersion")
+                                .asString("");
+                storedVersions
+                        .add(entryVersion);
+
+                if (entryVersion
+                        .equals(version)) {
+                    storedSource = entry;
+                }
+            }
+        }
+
+        put(
+                expected,
+                stored,
+                "sources.versions",
+                List
+                        .of(version),
+                storedSources == null ? null : CanonicalJson
+                        .write(storedVersions)
+        );
+
+        List<String> fields = new ArrayList<>(source
+                .keySet());
+        fields
+                .sort(CanonicalJson::compareCodePoints);
+
+        for (String field : fields) {
+            put(
+                    expected,
+                    stored,
+                    "sources[" + version + "]." + field,
+                    source
+                            .get(field),
+                    storedSource == null ? null : canonical(storedSource
+                            .get(field))
+            );
+        }
+    }
+
+    // licenses, 원본 snapshot 목록, 고정본 요약값, 변경 표시, 비보증 문구의 기대 값과 Pack 메타 값
+    private void compareMeta(
+            LegalCopy copy,
+            List<String> snapshotIds,
+            PublishedPackView pack,
+            Map<String, String> expected,
+            Map<String, String> stored
+    ) {
+
+        JsonNode embedding = metaNode(
+                pack,
+                PackMetaKey.EMBEDDING
+        );
+        boolean vectors = embedding != null && embedding
+                .isObject();
+
+        put(
+                expected,
+                stored,
+                PackMetaKey.LICENSES
+                        .key(),
+                copy == null ? List
+                        .of() : List
+                                .of(legalNoticeHelper
+                                        .license(copy)),
+                storedValue(
+                        pack,
+                        PackMetaKey.LICENSES
+                )
+        );
+        put(
+                expected,
+                stored,
+                PackMetaKey.SOURCE_SNAPSHOT_IDS
+                        .key(),
+                snapshotIds,
+                storedValue(
+                        pack,
+                        PackMetaKey.SOURCE_SNAPSHOT_IDS
+                )
+        );
+        put(
+                expected,
+                stored,
+                PackMetaKey.LEGAL_DIGEST
+                        .key(),
+                legalCopyStore
+                        .digest(),
+                storedValue(
+                        pack,
+                        PackMetaKey.LEGAL_DIGEST
+                )
+        );
+        put(
+                expected,
+                stored,
+                PackMetaKey.MODIFICATIONS
+                        .key(),
+                vectors ? ProcessingConfigPolicy
+                        .modifications(
+                                embedding
+                                        .path("model")
+                                        .asString(""),
+                                embedding
+                                        .path("revision")
+                                        .asString("")
+                        ) : ProcessingConfigPolicy
+                                .modifications(
+                                        null,
+                                        null
+                                ),
+                storedValue(
+                        pack,
+                        PackMetaKey.MODIFICATIONS
+                )
+        );
+        put(
+                expected,
+                stored,
+                PackMetaKey.DISCLAIMER
+                        .key(),
+                ProcessingConfigPolicy.DISCLAIMER,
+                storedValue(
+                        pack,
+                        PackMetaKey.DISCLAIMER
+                )
+        );
+    }
+
+    // 키 하나의 기대 canonical JSON과 저장 canonical JSON, 저장 값이 없으면 넣지 않음
+    private static void put(
+            Map<String, String> expected,
+            Map<String, String> stored,
+            String key,
+            Object expectedValue,
+            String storedValue
+    ) {
+
+        expected
+                .put(
+                        key,
+                        CanonicalJson
+                                .write(expectedValue)
+                );
+
+        if (storedValue != null) {
+            stored
+                    .put(
+                            key,
+                            storedValue
+                    );
+        }
+    }
+
+    // Pack 메타 키 하나의 canonical JSON, 없으면 null
+    private static String storedValue(
+            PublishedPackView pack,
+            PackMetaKey key
+    ) {
+
+        return canonical(metaNode(
+                pack,
+                key
+        ));
+    }
+
+    // Pack 메타 키 하나의 JSON 트리, 없으면 null
+    private static JsonNode metaNode(
+            PublishedPackView pack,
+            PackMetaKey key
+    ) {
+
+        String value = pack
+                .meta()
+                .get(key
+                        .key());
+
+        return value == null ? null : json(value);
+    }
+
+    // JSON 값의 canonical JSON, 없으면 null
+    private static String canonical(JsonNode node) {
+
+        return node == null ? null : CanonicalJson
+                .canonicalize(node
+                        .toString());
+    }
+
+    // 위반과 retainedNotices 묶음 수, 경로 수, 바이트 수
+    private static LegalReport report(
+            BuildRow published,
+            List<String> violations,
+            List<?> retained
+    ) {
+
+        int paths = 0;
+
+        for (Object group : retained) {
+            paths += ((List<?>) ((Map<?, ?>) group)
+                    .get("paths"))
+                    .size();
+        }
+
+        return new LegalReport(
+                published
+                        .pack()
+                        .objectKey() + REPORT_SUFFIX,
+                violations,
+                retained
+                        .size(),
+                paths,
+                CanonicalJson
+                        .write(retained)
+                        .getBytes(StandardCharsets.UTF_8).length
+        );
+    }
+
+    // 보고 JSON을 Pack 옆에 한 번만 게시, 같은 bytes면 채택
+    private void publish(
+            LegalReport report,
+            BuildRow published,
+            Map<String, SourceEntry> includes
+    ) {
+
+        List<Object> includeList = new ArrayList<>();
+
+        for (SourceEntry include : includes
+                .values()) {
+            includeList
+                    .add(Map
+                            .of(
+                                    "url",
+                                    include
+                                            .canonicalUrl(),
+                                    "rawSha256",
+                                    include
+                                            .rawSha256(),
+                                    "rawObjectKey",
+                                    include
+                                            .rawObjectKey()
+                            ));
+        }
+
+        Map<String, Object> json = new HashMap<>();
+        json
+                .put(
+                        "kind",
+                        KIND
+                );
+        json
+                .put(
+                        "mode",
+                        LegalGatePolicy.MODE
+                );
+        json
+                .put(
+                        "buildId",
+                        published
+                                .buildId()
+                                .toString()
+                );
+        json
+                .put(
+                        "project",
+                        published
+                                .project()
+                );
+        json
+                .put(
+                        "exactVersion",
+                        published
+                                .exactVersion()
+                );
+        json
+                .put(
+                        "packObjectKey",
+                        published
+                                .pack()
+                                .objectKey()
+                );
+        json
+                .put(
+                        "packChecksum",
+                        published
+                                .pack()
+                                .checksum()
+                );
+        json
+                .put(
+                        "violations",
+                        report
+                                .violations()
+                );
+        json
+                .put(
+                        "includes",
+                        includeList
+                );
+        json
+                .put(
+                        "retainedNotices",
+                        Map
+                                .of(
+                                        "groups",
+                                        report
+                                                .retainedNoticeGroups(),
+                                        "paths",
+                                        report
+                                                .retainedNoticePaths(),
+                                        "bytes",
+                                        report
+                                                .retainedNoticesBytes()
+                                )
+                );
+
+        String text = CanonicalJson
+                .write(json);
+
+        try {
+            Path file = Files
+                    .createTempFile(
+                            "legal-report-",
+                            ".json"
+                    );
+
+            try {
+                Files
+                        .writeString(
+                                file,
+                                text
+                        );
+                objectStore
+                        .publish(
+                                report
+                                        .objectKey(),
+                                file,
+                                CanonicalJson
+                                        .sha256(text)
+                        );
+            } finally {
+                Files
+                        .deleteIfExists(file);
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    // 위반마다 WARN 한 줄(상한까지)과 요약 INFO 한 줄
+    private static void log(
+            LegalReport report,
+            BuildRow published
+    ) {
+
+        List<String> violations = report
+                .violations();
+        int logged = Math
+                .min(
+                        violations
+                                .size(),
+                        LOGGED_VIOLATIONS
+                );
+
+        for (int index = 0; index < logged; index++) {
+            log
+                    .warn(
+                            "legalGate buildId={} violation={}",
+                            published
+                                    .buildId(),
+                            violations
+                                    .get(index)
+                    );
+        }
+
+        log
+                .info(
+                        "legalGate buildId={} mode={} violations={} retainedNoticeGroups={} retainedNoticePaths={} retainedNoticesBytes={} report={}",
+                        published
+                                .buildId(),
+                        LegalGatePolicy.MODE,
+                        violations
+                                .size(),
+                        report
+                                .retainedNoticeGroups(),
+                        report
+                                .retainedNoticePaths(),
+                        report
+                                .retainedNoticesBytes(),
+                        report
+                                .objectKey()
+                );
+    }
+
+    // 발행한 Pack의 메타, 문서별 include, 문서별 청크와 탭 변형 글, 로컬 Pack이 없으면 객체 저장소에서 받음
+    private PublishedPackView read(BuildRow published) {
+
+        String objectKey = published
+                .pack()
+                .objectKey();
+        Path local = localObjectStore
+                .resolve(objectKey);
+
+        if (Files
+                .isRegularFile(local)) {
+            return read(local);
+        }
+
+        byte[] bytes = objectStore
+                .read(objectKey)
+                .orElseThrow(() -> new IllegalStateException("published pack is missing: " + objectKey));
+
+        try {
+            Path file = Files
+                    .createTempFile(
+                            "legal-gate-",
+                            ".pack"
+                    );
+
+            try {
+                Files
+                        .write(
+                                file,
+                                bytes
+                        );
+
+                return read(file);
+            } finally {
+                Files
+                        .deleteIfExists(file);
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    // Pack 파일 하나의 메타, include, 청크 글
+    private static PublishedPackView read(Path file) {
+
+        try (PackReader reader = PackReader
+                .open(file)) {
+            return reader
+                    .query(connection -> {
+                        try (Statement statement = connection
+                                .createStatement()) {
+                            return new PublishedPackView(
+                                    meta(statement),
+                                    includes(statement),
+                                    chunkTexts(statement)
+                            );
+                        }
+                    });
+        } catch (SQLException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    // pack_meta 키별 JSON 텍스트
+    private static Map<String, String> meta(Statement statement) throws SQLException {
+
+        Map<String, String> meta = new HashMap<>();
+
+        try (ResultSet rows = statement
+                .executeQuery("SELECT key, value FROM pack_meta")) {
+            while (rows
+                    .next()) {
+                meta
+                        .put(
+                                rows
+                                        .getString(1),
+                                rows
+                                        .getString(2)
+                        );
+            }
+        }
+
+        return meta;
+    }
+
+    // 문서별 source_map_json includes의 url과 rawSha256
+    private static Map<String, List<IncludeRef>> includes(Statement statement) throws SQLException {
+
+        Map<String, List<IncludeRef>> includes = new HashMap<>();
+
+        try (ResultSet rows = statement
+                .executeQuery("SELECT document_id, source_map_json FROM documents")) {
+            while (rows
+                    .next()) {
+                List<IncludeRef> list = new ArrayList<>();
+
+                for (JsonNode include : json(rows
+                        .getString(2))
+                        .path("includes")) {
+                    list
+                            .add(new IncludeRef(
+                                    include
+                                            .path("url")
+                                            .asString(""),
+                                    include
+                                            .path("rawSha256")
+                                            .asString("")
+                            ));
+                }
+
+                includes
+                        .put(
+                                rows
+                                        .getString(1),
+                                list
+                        );
+            }
+        }
+
+        return includes;
+    }
+
+    // 문서별 청크 본문과 탭 변형 코드
+    private static Map<String, List<String>> chunkTexts(Statement statement) throws SQLException {
+
+        Map<String, List<String>> texts = new HashMap<>();
+
+        try (ResultSet rows = statement
+                .executeQuery("""
+                        SELECT document_id, content FROM chunks
+                        UNION ALL
+                        SELECT c.document_id, v.code FROM code_variants v JOIN chunks c ON c.rowid = v.chunk_rowid
+                        """)) {
+            while (rows
+                    .next()) {
+                texts
+                        .computeIfAbsent(
+                                rows
+                                        .getString(1),
+                                documentId -> new ArrayList<>()
+                        )
+                        .add(rows
+                                .getString(2));
+            }
+        }
+
+        return texts;
+    }
+
+    // JSON 텍스트의 트리
+    private static JsonNode json(String text) {
+
+        try {
+            return JSON
+                    .readTree(text);
+        } catch (JacksonException exception) {
+            throw new IllegalStateException(
+                    "pack JSON is invalid",
+                    exception
+            );
+        }
+    }
+}
