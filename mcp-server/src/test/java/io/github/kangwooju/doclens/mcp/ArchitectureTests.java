@@ -53,6 +53,7 @@ class ArchitectureTests {
         List<String[]> layers = List
                 .of(
                         new String[] {"..tool..", "Tool"},
+                        new String[] {"..resource..", "Resource"},
                         new String[] {"..facade..", "Facade"},
                         new String[] {"..service..", "Service"},
                         new String[] {"..policy..", "Policy"},
@@ -75,16 +76,20 @@ class ArchitectureTests {
     }
 
     @Test
-    @DisplayName("A1 Tool 진입부는 Facade, DTO, 공통, 프레임워크에만 의존")
+    @DisplayName("A1 Tool과 resource 진입부는 Facade, DTO, 공통, 프레임워크에만 의존")
     void toolEntryPointsDependOnFacadeOnly() {
 
         check(classes()
                 .that()
-                .resideInAPackage("..tool..")
+                .resideInAnyPackage(
+                        "..tool..",
+                        "..resource.."
+                )
                 .should()
                 .onlyDependOnClassesThat()
                 .resideInAnyPackage(
                         "..tool..",
+                        "..resource..",
                         "..facade..",
                         "..dto..",
                         BASE + ".global..",
