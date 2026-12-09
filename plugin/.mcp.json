@@ -1,10 +1,10 @@
 {
   "mcpServers": {
     "doclens": {
-      "command": "${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/runtime/bin/java",
+      "command": "${CLAUDE_PLUGIN_DATA}/0.5.0-rc.1/runtime/bin/java",
       "args": [
         "-jar",
-        "${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/app/mcp-server.jar"
+        "${CLAUDE_PLUGIN_DATA}/0.5.0-rc.1/app/mcp-server.jar"
       ],
       "env": {
         "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache",
