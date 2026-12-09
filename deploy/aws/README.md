@@ -19,6 +19,7 @@ Private names used by every VM, certificate and URL: `collector.doclens.internal
 | `env/*.env.example` | Service env files for `/etc/doclens/` (templates; secrets left empty) |
 | `postgres/pg_hba.conf.template` | Whole `pg_hba.conf` (template) |
 | `postgres/doclens.conf`, `postgres/bootstrap.sql` | PostgreSQL settings, databases, roles and schemas |
+| `postgres/ops-ro-grant.sql` | Read-only operator role `doclens_ops_ro` for the maintenance CLI (idempotent) |
 | `systemd/*.service` | Units for `/etc/systemd/system/` |
 | `ssh/00-doclens.conf` | sshd drop-in for all three VMs |
 | `ssh/99-doclens-tunnel.conf` | sshd `Match` block for the tunnel user, VM3 only |
@@ -98,7 +99,7 @@ REPO=$PWD
 
    Check: `openssl x509 -in ~/doclens-ops/tls/ca.crt -noout -ext basicConstraints,keyUsage,nameConstraints` shows `CA:TRUE, pathlen:0`, `Certificate Sign, CRL Sign` and `Permitted: DNS:doclens.internal`. OpenSSL clients (libpq, curl, `openssl s_client`) enforce this constraint; Java's PKIX validation does not apply a trust anchor's own name constraints, so for the JVM services it adds no protection (checked with JDK 21.0.2 on 2026-12-01).
 
-2. Tokens (`scheduler`, `operator`) and four PG passwords, never printed:
+2. Tokens (`scheduler`, `operator`) and five PG passwords, never printed:
 
    ```bash
    # PC
@@ -106,7 +107,7 @@ REPO=$PWD
      (umask 077; python3 -c "import secrets,hashlib;t=secrets.token_urlsafe(32);print(t, hashlib.sha256(t.encode()).hexdigest())" > ~/doclens-ops/$c.token)
    done
    (umask 077; printf 'Authorization: Bearer %s\n' "$(cut -d' ' -f1 ~/doclens-ops/operator.token)" > ~/doclens-ops/operator.header)
-   for r in doclens_migrator collector_app scheduler_app pipeline_app; do (umask 077; openssl rand -hex 32 > ~/doclens-ops/$r.pw); done
+   for r in doclens_migrator collector_app scheduler_app pipeline_app doclens_ops_ro; do (umask 077; openssl rand -hex 32 > ~/doclens-ops/$r.pw); done
    ```
 
    Move each value into your password manager through the clipboard, never with `cat`: `cut -d' ' -f1 ~/doclens-ops/scheduler.token | pbcopy` (raw token), paste, then `cut -d' ' -f2 … | pbcopy` (its SHA-256 hex), paste; `tr -d '\n' < ~/doclens-ops/collector_app.pw | pbcopy` for a password. Clear the clipboard with `pbcopy < /dev/null`, then delete the `.token` and `.pw` files (keep `operator.header`).
@@ -351,14 +352,16 @@ Check: `openssl x509 -in /etc/doclens/tls/$n.crt -noout -pubkey | cmp - <(sudo o
    ```bash
    # VM3 ubuntu
    sudo -u postgres psql -X -f "$R/deploy/aws/postgres/bootstrap.sql"
+   sudo -u postgres psql -X -d doclens -f "$R/deploy/aws/postgres/ops-ro-grant.sql"
    sudo -u postgres psql -X -d doclens
    #   \password doclens_migrator
    #   \password collector_app
    #   \password scheduler_app
    #   \password pipeline_app
+   #   \password doclens_ops_ro
    ```
 
-   Check: `sudo -u postgres psql -XAt -d doclens -c "SELECT rolname, rolpassword LIKE 'SCRAM%' FROM pg_authid WHERE rolname IN ('doclens_migrator','collector_app','scheduler_app','pipeline_app')"` shows four `t`.
+   Check: `sudo -u postgres psql -XAt -d doclens -c "SELECT rolname, rolpassword LIKE 'SCRAM%' FROM pg_authid WHERE rolname IN ('doclens_migrator','collector_app','scheduler_app','pipeline_app','doclens_ops_ro')"` shows five `t`. On an existing deployment: re-render and install `pg_hba.conf` (R1-5, R4-2), `sudo systemctl reload postgresql@17-main`, then run `ops-ro-grant.sql` (idempotent) and set the password.
 4. Users `doclens-migrate` and `doclens-tunnel`:
 
    ```bash
