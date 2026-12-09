@@ -141,4 +141,74 @@ class CacheDirectoryTests {
                         )
         );
     }
+
+    @Test
+    @DisplayName("채널 URL이 있으면 packs, tmp, install.lock, update-state.json만 channels/<URL sha256 앞 12자> 아래, 로그와 루트는 그대로")
+    void scopesInstallFilesByChannel() {
+
+        CacheDirectory cache = new CacheDirectory(Path
+                .of("/data/doclens-cache"))
+                .forChannel("https://github.com/KangWooJu/DocLens/releases/download");
+        Path channel = Path
+                .of("/data/doclens-cache/channels/e5f3e42bca78");
+
+        assertEquals(
+                Path
+                        .of("/data/doclens-cache"),
+                cache
+                        .root()
+        );
+        assertEquals(
+                Path
+                        .of("/data/doclens-cache/logs"),
+                cache
+                        .logs()
+        );
+        assertEquals(
+                channel
+                        .resolve("packs"),
+                cache
+                        .packs()
+        );
+        assertEquals(
+                channel
+                        .resolve("tmp"),
+                cache
+                        .tmp()
+        );
+        assertEquals(
+                channel
+                        .resolve("install.lock"),
+                cache
+                        .installLock()
+        );
+        assertEquals(
+                channel
+                        .resolve("update-state.json"),
+                cache
+                        .updateState()
+        );
+    }
+
+    @Test
+    @DisplayName("채널 URL이 없으면 S3 방식의 지금 경로 그대로")
+    void keepsTheRootWithoutAChannel() {
+
+        CacheDirectory cache = new CacheDirectory(Path
+                .of("/data/doclens-cache"))
+                .forChannel(null);
+
+        assertEquals(
+                Path
+                        .of("/data/doclens-cache/packs"),
+                cache
+                        .packs()
+        );
+        assertEquals(
+                Path
+                        .of("/data/doclens-cache/update-state.json"),
+                cache
+                        .updateState()
+        );
+    }
 }
