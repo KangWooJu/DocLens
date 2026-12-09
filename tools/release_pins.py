@@ -6,8 +6,9 @@ Asset hashes exist only after the tagged build, so these files change only in a 
 C4 report, PR CI (report only):
     python3 tools/release_pins.py report [--base-ref <branch>] [--head-ref <branch>] [<changed file>...]
 pin-check, release workflow on pull requests into main (blocking):
-    python3 tools/release_pins.py pin-check <changed file>...
-    Passes at once when no pinned file changed. Otherwise only the pinned files may change, and every asset must match
+    python3 tools/release_pins.py pin-check [--added <pinned file>]... <changed file>...
+    Passes at once when no pinned file changed, and when the PR adds all three with placeholders (the first sync into main).
+    Otherwise only the pinned files may change, and every asset must match
     the published Release of that version (size, digest) and answer 200 without a token.
 pin, release workflow after the Release is published:
     python3 tools/release_pins.py pin <tag>
@@ -151,10 +152,16 @@ def check_release(version, rows, assets, status=reach):
     return problems
 
 
-def pin_check(root, changed, api=github_api, status=reach):
+def pin_check(root, changed, api=github_api, status=reach, added=()):
     changed_pins = set(changed) & set(PINNED)
     if not changed_pins:
         return "No pinned file changed; nothing to check.\n", []
+    if changed_pins == set(PINNED) <= set(added):
+        # the first sync into main adds the pinned files; they must still be placeholders, the pin PR follows the release
+        version, _, problems = check_files(root)
+        if version != PLACEHOLDER:
+            problems.append((PLUGIN_JSON, f"pinned files added with version {version!r}; the first sync carries placeholders only"))
+        return "Pinned files added with placeholders (first sync before the first release); nothing published to check.\n", problems
     problems = [(path, "only the pinned files may change in a pin PR") for path in sorted(set(changed) - set(PINNED))]
     version, rows, file_problems = check_files(root)
     problems += file_problems
@@ -232,7 +239,11 @@ def main(argv):
         options = parser.parse_args(args)
         text, problems = report(ROOT, options.changed, options.base_ref, options.head_ref)
     elif command == "pin-check":
-        text, problems = pin_check(ROOT, args)
+        parser = argparse.ArgumentParser(prog="release_pins.py pin-check")
+        parser.add_argument("--added", action="append", default=[])
+        parser.add_argument("changed", nargs="*")
+        options = parser.parse_args(args)
+        text, problems = pin_check(ROOT, options.changed, added=options.added)
     elif command == "pin":
         text, problems = pin(ROOT, args[0])
     else:

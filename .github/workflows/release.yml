@@ -38,14 +38,18 @@ jobs:
         with:
           fetch-depth: 2
 
-      # C4, blocking: a PR that leaves the three pinned files alone passes at once; a pin PR changes only them,
-      # and they must match the published Release (size, digest) and answer 200 without a token
+      # C4, blocking: a PR that leaves the three pinned files alone passes at once, and so does the first sync that adds
+      # them as placeholders; a pin PR changes only them, and they must match the published Release (size, digest)
+      # and answer 200 without a token
       - name: Pinned plugin files (C4)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          git diff --name-only HEAD^1 HEAD | xargs python3 tools/release_pins.py pin-check | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            git diff --name-only --diff-filter=A HEAD^1 HEAD -- plugin/.claude-plugin/plugin.json plugin/.mcp.json plugin/scripts/assets.lock | sed 's/^/--added=/'
+            git diff --name-only HEAD^1 HEAD
+          } | xargs python3 tools/release_pins.py pin-check | tee -a "$GITHUB_STEP_SUMMARY"
 
   plan:
     runs-on: ubuntu-latest

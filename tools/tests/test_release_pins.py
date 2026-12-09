@@ -106,6 +106,17 @@ class ReleasePinsTest(unittest.TestCase):
         _, problems = pins.pin_check(self.root, [pins.ASSETS_LOCK], fake_api("0.5.0"), lambda url: 404 if "model" in url else 200)
         self.assertEqual(["mcp-server-0.5.0.jar", f"{HF}/onnx/model.onnx"], [item for item, _ in problems])
 
+    def test_pin_check_passes_the_first_sync_that_adds_placeholders_only(self):
+        changed = [*pins.PINNED, "README.md"]
+        text, problems = pins.pin_check(self.root, changed, api=None, status=None, added=pins.PINNED)
+        self.assertEqual([], problems)
+        self.assertIn("first sync", text)
+        _, problems = pins.pin_check(self.root, changed, api=None, status=None, added=[pins.PLUGIN_JSON])
+        self.assertIn(pins.PLUGIN_JSON, [item for item, _ in problems])
+        pins.pin(self.root, "v0.5.0", fake_api("0.5.0"), self.status)
+        _, problems = pins.pin_check(self.root, changed, api=None, status=None, added=pins.PINNED)
+        self.assertEqual([pins.PLUGIN_JSON], [item for item, _ in problems])
+
     def test_static_checks_catch_version_drift_and_bad_rows(self):
         mcp = self.root / pins.MCP_JSON
         mcp.write_text(MCP.replace("0.0.0-unpinned/app", "0.4.0/app"))
