@@ -7,7 +7,7 @@ Runs one Spring Boot question through Claude Code headless (`claude -p`) in an i
 | 1 Research | `/web-research` (`eval/skills/web-research`) | `WebSearch`, `WebFetch` | none |
 | 2 Capped research | `/web-research` | `WebSearch`, `WebFetch` | PreToolUse hook `eval/hooks/cap_web_calls.py` |
 | 3 DocLens | `/spring-research` as frozen for P3-6 (`eval/skills/spring-research-p36`) | DocLens MCP server | the skill's own caps |
-| 4 DocLens + gap web | `/spring-research` (`skills/spring-research`) | DocLens MCP server, `WebSearch`, `WebFetch` on `raw.githubusercontent.com`, `github.com` and `docs.spring.io` only | the skill's own caps; the same hook caps web calls at 1 search and 2 fetches |
+| 4 DocLens + gap web | `/research`, the plugin's skill (`plugin/skills/research`) | DocLens MCP server, `WebSearch`, `WebFetch` on `raw.githubusercontent.com`, `github.com` and `docs.spring.io` only | the skill's own caps; the same hook caps web calls at 1 search and 2 fetches |
 
 All cases also get `Skill`, plus `Read`, `Glob` and `Grep` for the version lookup in the run's `build.gradle.kts`, and the same Stop hook `eval/hooks/final_answer_guard.py` (below). The answer contract is the same: the user's language, URL + heading path + version for every claim, and a plain statement when evidence is missing. The Case 2 caps come from the hook, not from the skill text.
 

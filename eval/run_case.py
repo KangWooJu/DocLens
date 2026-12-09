@@ -84,8 +84,8 @@ CASES = {
     },
     "4": {
         "method": "doclens-mcp-gap-web",
-        "skill": "spring-research",
-        "skill_dir": REPO / "skills" / "spring-research",
+        "skill": "research",
+        "skill_dir": REPO / "plugin" / "skills" / "research",
         "tools": ["Skill", "Read", "Glob", "Grep", "WebSearch", "WebFetch"],
         "allowed": [
             "Skill",

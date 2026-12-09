@@ -97,8 +97,9 @@ class RunCaseTests(unittest.TestCase):
         self.assertIn("DOCLENS_EVAL_MAX_SEARCHES=1", command["hooks"][0]["command"])
         self.assertIn("DOCLENS_EVAL_MAX_FETCHES=2", command["hooks"][0]["command"])
         self.assertEqual(run_case.caps(args), {"WebSearch": 1, "WebFetch": 2})
-        skill = files[RUN_DIR / "project" / ".claude" / "skills" / "spring-research" / "SKILL.md"]
+        skill = files[RUN_DIR / "project" / ".claude" / "skills" / "research" / "SKILL.md"]
         self.assertIn("Further lookups", skill)
+        self.assertIn("/research q", cmd)
 
     def test_case_3_keeps_the_p3_6_frozen_skill(self):
         args = run_case.parse_args(["--case", "3", "--question", "q", "--jar", "/x/mcp.jar", "--dry-run"])

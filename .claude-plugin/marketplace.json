@@ -1,0 +1,13 @@
+{
+  "name": "doclens",
+  "owner": {
+    "name": "KangWooJu"
+  },
+  "plugins": [
+    {
+      "name": "doclens",
+      "source": "./plugin",
+      "description": "Version-exact search over official technical documentation (Spring Boot first) through a local MCP server, with citations"
+    }
+  ]
+}

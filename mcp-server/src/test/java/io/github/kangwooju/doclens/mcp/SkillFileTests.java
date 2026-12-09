@@ -26,7 +26,7 @@ import io.github.kangwooju.doclens.mcp.global.mcp.McpToolEndpoint;
 
 @SpringBootTest
 @Import(McpServerApplicationTests.TestStreams.class)
-@DisplayName("spring-research Skill 파일")
+@DisplayName("research Skill 파일")
 class SkillFileTests {
 
     // mcp__<등록 이름>__ 접두어를 뗀 Tool 이름 모양의 낱말, 하이픈 모양도 잡아 실패 처리
@@ -60,7 +60,7 @@ class SkillFileTests {
                         .keySet()
         );
         assertEquals(
-                "spring-research",
+                "research",
                 keys
                         .get("name")
         );
@@ -164,7 +164,7 @@ class SkillFileTests {
         );
     }
 
-    // 저장소 skills 디렉터리의 spring-research Skill 전체, 줄바꿈은 \n
+    // plugin skills 디렉터리의 research Skill 전체, 줄바꿈은 \n
     private static String skill() throws IOException {
 
         String skillsDir = System
@@ -179,7 +179,7 @@ class SkillFileTests {
                 .readString(Path
                         .of(
                                 skillsDir,
-                                "spring-research",
+                                "research",
                                 "SKILL.md"
                         )));
     }
