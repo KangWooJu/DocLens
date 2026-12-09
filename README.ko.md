@@ -314,6 +314,7 @@ DocLens 코드는 [Apache License 2.0](LICENSE)을 따릅니다. `v0.4.0`까지�
 
 - [LICENSE](LICENSE): DocLens 코드의 Apache License 2.0 전문.
 - [NOTICE](NOTICE): 필수 고지. Pack에 담긴 문서의 Spring Boot NOTICE를 포함합니다.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): `mcp-server` jar에 묶인 라이브러리의 라이선스와 고지.
 - [Disclaimer](docs/legal/DISCLAIMER.md): 목적, 비제휴, 상표 귀속.
 - [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): Pack 내용의 출처와 수집 방식.
 - [Model attribution](docs/legal/MODEL_ATTRIBUTION.md): 검색 모델, 그 라이선스, 받는 방식.
