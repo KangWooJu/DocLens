@@ -28,6 +28,7 @@ import io.github.kangwooju.doclens.core.pack.dto.CodeVariant;
 import io.github.kangwooju.doclens.core.pack.dto.DocLink;
 import io.github.kangwooju.doclens.core.pack.dto.PackChunk;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
+import io.github.kangwooju.doclens.core.pack.dto.PackLegal;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackSection;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
@@ -916,6 +917,42 @@ public final class PackWriter implements AutoCloseable {
                         meta
                                 .createdBy()
                 );
+
+        PackLegal legal = meta
+                .legal();
+
+        if (legal != null) {
+            values
+                    .put(
+                            PackMetaKey.SOURCES,
+                            legal
+                                    .sources()
+                    );
+            values
+                    .put(
+                            PackMetaKey.LICENSES,
+                            legal
+                                    .licenses()
+                    );
+            values
+                    .put(
+                            PackMetaKey.LEGAL_DIGEST,
+                            legal
+                                    .legalDigest()
+                    );
+            values
+                    .put(
+                            PackMetaKey.MODIFICATIONS,
+                            legal
+                                    .modifications()
+                    );
+            values
+                    .put(
+                            PackMetaKey.DISCLAIMER,
+                            legal
+                                    .disclaimer()
+                    );
+        }
 
         for (Map.Entry<PackMetaKey, Object> entry : values
                 .entrySet()) {

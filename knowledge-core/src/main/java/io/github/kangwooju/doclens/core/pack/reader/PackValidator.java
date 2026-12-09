@@ -5,8 +5,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -34,6 +36,15 @@ final class PackValidator {
     private static final JsonMapper JSON_MAPPER = JsonMapper
             .builder()
             .build();
+    // 출처 기록 키, 이전 Pack에는 없어서 선택
+    private static final Set<PackMetaKey> OPTIONAL_KEYS = EnumSet
+            .of(
+                    PackMetaKey.SOURCES,
+                    PackMetaKey.LICENSES,
+                    PackMetaKey.LEGAL_DIGEST,
+                    PackMetaKey.MODIFICATIONS,
+                    PackMetaKey.DISCLAIMER
+            );
 
     // 정적 메서드 전용
     private PackValidator() {
@@ -217,15 +228,18 @@ final class PackValidator {
         }
     }
 
-    // 필수 키, packType, capabilities, embedding 확인과 embedding 요약 반환(없으면 null)
+    // 선택 키를 뺀 필수 키, packType, capabilities, embedding 확인과 embedding 요약 반환(없으면 null)
     private static PackEmbedding requireMetaFields(Map<String, JsonNode> meta) {
 
         for (PackMetaKey key : PackMetaKey
                 .values()) {
-            required(
-                    meta,
-                    key
-            );
+            if (!OPTIONAL_KEYS
+                    .contains(key)) {
+                required(
+                        meta,
+                        key
+                );
+            }
         }
 
         if (!"DOCUMENT"

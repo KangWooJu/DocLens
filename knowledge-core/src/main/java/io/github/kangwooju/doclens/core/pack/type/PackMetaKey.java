@@ -19,7 +19,12 @@ public enum PackMetaKey {
     LOGICAL_CONTENT_SHA256("logicalContentSha256"),
     CAPABILITIES("capabilities"),
     EMBEDDING("embedding"),
-    CREATED_BY("createdBy");
+    CREATED_BY("createdBy"),
+    SOURCES("sources"),
+    LICENSES("licenses"),
+    LEGAL_DIGEST("legalDigest"),
+    MODIFICATIONS("modifications"),
+    DISCLAIMER("disclaimer");
 
     private final String key;
 
