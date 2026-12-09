@@ -1,0 +1,22 @@
+spring:
+  main:
+    banner-mode: off
+    web-application-type: none
+  # Commands call Flyway after the ready line; never at start-up
+  flyway:
+    enabled: false
+  datasource:
+    url: ${DOCLENS_DB_URL:}
+    username: ${DOCLENS_DB_USER:}
+    password: ${DOCLENS_DB_PASSWORD:}
+    hikari:
+      # Flyway holds one connection and opens a second
+      maximum-pool-size: 2
+      data-source-properties:
+        ApplicationName: doclens-maint
+        options: -c lock_timeout=30s
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+    # Rows map to records through their constructor parameter names
+    arg-name-based-constructor-auto-mapping: true

@@ -8,6 +8,7 @@ asciidoctorj = "3.0.1"
 aws-sdk = "2.59.7"
 onnxruntime = "1.32.0"
 djl = "0.41.0"
+mybatis-spring-boot = "4.1.0"
 
 [libraries]
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -19,6 +20,7 @@ asciidoctorj = { module = "org.asciidoctor:asciidoctorj", version.ref = "asciido
 aws-sdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
 onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
 djl-tokenizers = { module = "ai.djl.huggingface:tokenizers", version.ref = "djl" }
+mybatis-spring-boot-starter = { module = "org.mybatis.spring.boot:mybatis-spring-boot-starter", version.ref = "mybatis-spring-boot" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
 
 [plugins]

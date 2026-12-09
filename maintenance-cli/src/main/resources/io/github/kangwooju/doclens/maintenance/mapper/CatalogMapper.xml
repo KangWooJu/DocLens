@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.kangwooju.doclens.maintenance.mapper.CatalogMapper">
+
+    <select id="countRows" resultType="io.github.kangwooju.doclens.maintenance.dto.TableRows">
+        SELECT tablename AS table_name,
+               (xpath('/row/n/text()',
+                      query_to_xml(format('SELECT count(*) AS n FROM %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint
+                   AS row_count
+        FROM pg_tables
+        WHERE schemaname = #{schema}
+        ORDER BY tablename
+    </select>
+
+    <select id="flywayVersion" resultType="java.lang.Long">
+        SELECT (xpath('/row/v/text()',
+                      query_to_xml(format('SELECT max(version::int) AS v FROM %I.flyway_schema_history WHERE success AND version IS NOT NULL',
+                                          CAST(#{schema} AS text)), false, true, '')))[1]::text::bigint
+    </select>
+
+    <select id="latestSequences" resultType="io.github.kangwooju.doclens.maintenance.dto.PackSequence">
+        SELECT pack_id, max(publication_sequence) AS latest_sequence
+        FROM pipeline.builds
+        GROUP BY pack_id
+        ORDER BY pack_id COLLATE "C"
+    </select>
+
+    <select id="findLatestPublications" resultType="io.github.kangwooju.doclens.maintenance.dto.LatestPublication">
+        SELECT b.pack_id, b.publication_sequence AS sequence, b.build_id
+        FROM pipeline.builds b
+        WHERE b.publication_sequence = (
+            SELECT max(p.publication_sequence)
+            FROM pipeline.builds p
+            WHERE p.pack_id = b.pack_id
+        )
+        ORDER BY b.pack_id COLLATE "C"
+    </select>
+</mapper>

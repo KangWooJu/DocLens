@@ -1,6 +1,27 @@
-// Experiment base (#194): the shared black-box suite only. Each candidate branch adds its main code and dependencies.
+// Candidate M3 (#194): Spring Boot + MyBatis (mapper XML). Flyway is called from command code, never by auto-configuration.
+plugins {
+    alias(libs.plugins.spring.boot)
+}
 
 dependencies {
+    implementation(libs.mybatis.spring.boot.starter)
+    implementation("org.springframework.boot:spring-boot-starter-jackson")
+    implementation("org.flywaydb:flyway-core")
+    implementation("org.flywaydb:flyway-database-postgresql")
+    implementation(platform(libs.aws.sdk.bom))
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
+    runtimeOnly("org.postgresql:postgresql")
+
+    compileOnly(platform(libs.spring.boot.dependencies))
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor(platform(libs.spring.boot.dependencies))
+    annotationProcessor("org.projectlombok:lombok")
+
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.postgresql:postgresql")
@@ -19,4 +40,9 @@ tasks.named<Test>("test") {
     dependsOn(tasks.matching { it.name == "bootJar" })
     systemProperty("doclens.maint.jar", layout.buildDirectory.file("libs/maintenance-cli.jar").get().asFile.absolutePath)
     systemProperty("doclens.repoRoot", rootDir.absolutePath)
+}
+
+tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    // The suite and the measurement pick the jar by this fixed name.
+    archiveFileName = "maintenance-cli.jar"
 }

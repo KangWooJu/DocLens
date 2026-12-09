@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.kangwooju.doclens.maintenance.mapper.HistoryMapper">
+
+    <!-- History rows are written by doclens_migrator only; schema is one of the three fixed schema names -->
+    <update id="revoke">
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ${schema}.flyway_schema_history FROM ${schema}_app
+    </update>
+</mapper>

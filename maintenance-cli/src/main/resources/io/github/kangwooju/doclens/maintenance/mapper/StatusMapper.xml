@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.kangwooju.doclens.maintenance.mapper.StatusMapper">
+
+    <select id="countBuildsByStatus" resultType="io.github.kangwooju.doclens.maintenance.dto.StatusCount">
+        SELECT status, count(*) AS builds
+        FROM pipeline.builds
+        WHERE created_at &gt;= #{from} AND created_at &lt; #{to}
+        GROUP BY status
+        ORDER BY status COLLATE "C"
+    </select>
+
+    <select id="findBuilds" resultType="io.github.kangwooju.doclens.maintenance.dto.BuildRow">
+        SELECT build_id, pack_id, status, created_at, publication_sequence, published_at
+        FROM pipeline.builds
+        WHERE created_at &gt;= #{from} AND created_at &lt; #{to}
+        ORDER BY created_at DESC, build_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findStages" resultType="io.github.kangwooju.doclens.maintenance.dto.StageRow">
+        SELECT build_id, stage, item_count
+        FROM pipeline.verified_stage_results
+        WHERE build_id IN
+        <foreach collection="buildIds" item="buildId" open="(" separator="," close=")">#{buildId}::uuid</foreach>
+        ORDER BY build_id, stage COLLATE "C"
+    </select>
+
+    <select id="findPublications" resultType="io.github.kangwooju.doclens.maintenance.dto.StatusReport$Publication">
+        SELECT pack_id, max(publication_sequence) AS latest_sequence, count(publication_sequence) AS published_count
+        FROM pipeline.builds
+        GROUP BY pack_id
+        ORDER BY pack_id COLLATE "C"
+    </select>
+
+    <select id="countRuns" resultType="long">
+        SELECT count(*)
+        FROM collector.collection_runs
+        WHERE started_at &gt;= #{from} AND started_at &lt; #{to}
+    </select>
+
+    <select id="findRuns" resultType="io.github.kangwooju.doclens.maintenance.dto.RunRow">
+        SELECT r.run_id, r.job_id, j.state AS job_state, r.discovery_state, r.started_at, r.readiness_sequence,
+               s.state AS scheduler_state
+        FROM collector.collection_runs r
+        JOIN collector.jobs j ON j.job_id = r.job_id
+        LEFT JOIN scheduler.runs s ON s.collector_job_id = r.job_id
+        WHERE r.started_at &gt;= #{from} AND r.started_at &lt; #{to}
+        ORDER BY r.started_at DESC, r.run_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>
