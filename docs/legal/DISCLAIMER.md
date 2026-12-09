@@ -34,3 +34,7 @@ Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
 DocLens names Spring Boot only to describe the source of its content, for example
 "a tool that searches the Spring Boot documentation". Pack and project identifiers such as
 `spring-boot-4.1.2` name the upstream project and version a Pack was built from.
+
+The DocLens Java runtime archives are built from Eclipse Temurin™ and are not official Eclipse
+Temurin binaries. Eclipse Temurin, Eclipse Adoptium and Adoptium are trademarks of Eclipse
+Foundation AISBL. Java and OpenJDK are trademarks or registered trademarks of Oracle and/or its affiliates.

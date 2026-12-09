@@ -44,6 +44,28 @@ repository, its releases or its Packs; it is downloaded from Hugging Face
 on the user's machine. See docs/legal/MODEL_ATTRIBUTION.md.
 
 -----------------------------------------------------------------------
+Java runtime (release assets doclens-runtime-*.tar.gz)
+
+The DocLens Java runtime archives for macOS (arm64) and Linux (x64 and
+arm64) are jlink images built from Eclipse Temurin™ 21 by Eclipse
+Adoptium (OpenJDK), licensed under the GNU General Public License,
+version 2, with the Classpath Exception. They are not official Eclipse
+Temurin binaries and are not endorsed by the Eclipse Foundation. Each
+archive keeps the upstream license and notice files under legal/ and the
+release file unchanged. The Eclipse Temurin source archive of the same
+build (OpenJDK21U-jdk-sources_<ver>_<build>.tar.gz, with its .sha256.txt
+and .sig files) is attached to the same GitHub release as the runtime
+archives. THIRD_PARTY_NOTICES.md lists the exact build, its
+adoptium/jdk21u source tag and temurin-build commit; the jlink command is
+in .github/workflows/release.yml at the release tag.
+DocLens distributes no Java runtime for Windows: on Windows the plugin
+copies the user's own Java installation on the user's machine.
+
+Eclipse Temurin, Eclipse Adoptium and Adoptium are trademarks of Eclipse
+Foundation AISBL. Java and OpenJDK are trademarks or registered
+trademarks of Oracle and/or its affiliates.
+
+-----------------------------------------------------------------------
 Third-party software
 
 The mcp-server jar bundles third-party libraries, including native
