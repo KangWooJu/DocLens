@@ -67,6 +67,13 @@ Every database connection sets `application_name=doclens-maint` and `lock_timeou
                               "startedAt": "2026-11-30T03:00:00Z", "readinessSequence": 7, "schedulerState": "DONE"}]}}
 ```
 
+## `status --report-date=<yyyy-MM-dd> --window-days=<n> --out=<dir>` (file mode)
+
+- `--out` selects file mode; `--as-of`, `--days` and `--page-size` are then refused, and `--report-date`, `--window-days` (1 to 36500) are required.
+- Window on `pipeline.builds.created_at`: `[to - windowDays * 24 h, to)` with `to` = the day after `reportDate` at 00:00Z.
+- One line per `pipeline.verified_stage_results` row of the window's Builds, ordered by `build_id`, then `stage`, read by keyset pages of 1,000. TAB-separated fields: `build_id`, `stage`, `item_count`, `byte_count`, `output_digest`, receipt `created_at`, `pack_id`, `status`, `publication_sequence` (`-` if null), `published_at` (`-` if null). Times are UTC with 6 fraction digits. Every line ends with LF.
+- The file is written to `<out>/status-<reportDate>-<windowDays>.part` and renamed to `.tsv` when complete. An existing `.tsv` is reused (exit 0). stdout is `{"command":"status","file":"<absolute .tsv path>"}`.
+
 ## `drill compare --mode=drill|s3 --out=<dir>`
 
 - Each run creates its own directory `<out>/drill-<yyyyMMdd'T'HHmmssSSS'Z'>` (UTC; an existing directory is a failure) and never reads an older one. `result.json` is written last and holds the stdout document; a directory without it is an interrupted run.
