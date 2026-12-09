@@ -4,14 +4,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * CLI 한 번 실행 결과, 종료 코드, 출력, 시작과 작업 시간(ms)
+ * CLI 한 번 실행 결과, 종료 코드와 출력
  */
 public record CliResult(
         int exitCode,
         String stdout,
-        String stderr,
-        long startupMillis,
-        long workMillis
+        String stderr
 ) {
 
     private static final JsonMapper JSON = JsonMapper

@@ -13,8 +13,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 후보 CLI jar를 자식 프로세스로 실행, stdout 전체와 stderr의 ready 줄 시각 기록
- * 시작 시간은 프로세스 시작부터 ready 줄, 작업 시간은 ready 줄부터 종료
+ * CLI jar를 자식 프로세스로 실행, stdout 전체와 stderr 수집
  */
 public final class CliProcess {
 
@@ -22,8 +21,6 @@ public final class CliProcess {
     public static final String READY_MARK = "ready command=";
 
     private final Process process;
-
-    private final long startNanos;
 
     private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
 
@@ -33,16 +30,10 @@ public final class CliProcess {
 
     private final Thread stderrReader;
 
-    private volatile long readyNanos;
-
     // 시작한 프로세스와 두 출력 읽기 스레드
-    private CliProcess(
-            Process process,
-            long startNanos
-    ) {
+    private CliProcess(Process process) {
 
         this.process = process;
-        this.startNanos = startNanos;
         this.stdoutReader = Thread
                 .ofPlatform()
                 .daemon()
@@ -96,14 +87,8 @@ public final class CliProcess {
                 .putAll(env);
 
         try {
-            long startNanos = System
-                    .nanoTime();
-
-            return new CliProcess(
-                    builder
-                            .start(),
-                    startNanos
-            );
+            return new CliProcess(builder
+                    .start());
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
@@ -130,12 +115,6 @@ public final class CliProcess {
                 .pid();
     }
 
-    /** ready 줄을 이미 남겼는지 여부 */
-    public boolean ready() {
-
-        return readyNanos != 0;
-    }
-
     /** 종료까지 기다린 결과, 시간 초과면 강제 종료 뒤 IllegalStateException */
     public CliResult await(Duration timeout) {
 
@@ -150,24 +129,17 @@ public final class CliProcess {
                 throw new IllegalStateException("CLI did not exit within " + timeout + ", stderr: " + stderr());
             }
 
-            long endNanos = System
-                    .nanoTime();
             stdoutReader
                     .join();
             stderrReader
                     .join();
-            long ready = readyNanos == 0 ? endNanos : readyNanos;
 
             return new CliResult(
                     process
                             .exitValue(),
                     stdout
                             .toString(StandardCharsets.UTF_8),
-                    stderr(),
-                    TimeUnit.NANOSECONDS
-                            .toMillis(ready - startNanos),
-                    TimeUnit.NANOSECONDS
-                            .toMillis(endNanos - ready)
+                    stderr()
             );
         } catch (InterruptedException exception) {
             Thread
@@ -217,7 +189,7 @@ public final class CliProcess {
         }
     }
 
-    // stderr 줄 단위 복사와 첫 ready 줄 시각 기록
+    // stderr 줄 단위 복사
     private void readStderr() {
 
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
@@ -229,12 +201,6 @@ public final class CliProcess {
 
             while ((line = reader
                     .readLine()) != null) {
-                if (readyNanos == 0 && line
-                        .contains(READY_MARK)) {
-                    readyNanos = System
-                            .nanoTime();
-                }
-
                 synchronized (stderr) {
                     stderr
                             .append(line)

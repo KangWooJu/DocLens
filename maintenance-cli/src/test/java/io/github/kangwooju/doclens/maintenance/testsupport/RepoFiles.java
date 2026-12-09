@@ -19,7 +19,7 @@ public final class RepoFiles {
                 .of(required("doclens.repoRoot"));
     }
 
-    /** 후보 브랜치의 실행 jar */
+    /** bootJar가 만든 실행 jar */
     public static Path cliJar() {
 
         Path jar = Path
@@ -27,7 +27,7 @@ public final class RepoFiles {
 
         if (!Files
                 .isRegularFile(jar)) {
-            throw new IllegalStateException("no CLI jar at " + jar + ", the candidate branch builds it with bootJar");
+            throw new IllegalStateException("no CLI jar at " + jar + ", run :maintenance-cli:bootJar");
         }
 
         return jar;

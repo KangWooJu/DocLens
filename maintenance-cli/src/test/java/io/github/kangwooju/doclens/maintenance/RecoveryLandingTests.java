@@ -30,7 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
 @DisplayName("복구 착지, kill 뒤 재실행")
 class RecoveryLandingTests {
 
-    // 이 정합성 시험의 착지 시도 상한, 측정의 20회 상한과 별개
+    // 착지 시도 상한
     private static final int ATTEMPTS = 5;
 
     private static final Duration BLOCK_DEADLINE = Duration
@@ -49,8 +49,8 @@ class RecoveryLandingTests {
     Path out;
 
     @Test
-    @DisplayName("migrate K2 창: collector Flyway commit 뒤 REVOKE가 막힌 채 kill, 재실행이 REVOKE와 나머지 스키마를 마침")
-    void migrateRecoversFromK2Window() throws Exception {
+    @DisplayName("migrate REVOKE 창: collector Flyway commit 뒤 REVOKE가 막힌 채 kill, 재실행이 REVOKE와 나머지 스키마를 마침")
+    void migrateRecoversFromRevokeWindow() throws Exception {
 
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try (PostgresCluster cluster = PostgresCluster
@@ -166,7 +166,7 @@ class RecoveryLandingTests {
             }
         }
 
-        fail("migrate K2 window not landed in " + ATTEMPTS + " attempts");
+        fail("migrate REVOKE window not landed in " + ATTEMPTS + " attempts");
     }
 
     @Test

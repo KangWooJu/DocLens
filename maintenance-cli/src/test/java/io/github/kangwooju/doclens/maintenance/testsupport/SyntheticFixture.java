@@ -28,7 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 고정 seed 합성 fixture, 모든 ID와 시각을 명시해 열 기본값(무작위 UUID, clock_timestamp)에 기대지 않음
- * 크기는 설계 고정값, builds 5,000(발행 2,500), verified_stage_results 20,000, collector job과 run 2,000, scheduler run 1,800
+ * 크기는 고정값, builds 5,000(발행 2,500), verified_stage_results 20,000, collector job과 run 2,000, scheduler run 1,800
  */
 public final class SyntheticFixture {
 

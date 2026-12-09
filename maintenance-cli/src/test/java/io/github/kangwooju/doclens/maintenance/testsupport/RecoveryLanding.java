@@ -9,8 +9,8 @@ import java.time.Duration;
 import java.util.Optional;
 
 /**
- * 복구 측정 착지 harness, harness가 쥔 상태로 CLI를 멈추고 pg_blocking_pids로 확인
- * migrate는 K2 창(Flyway commit 뒤 REVOKE 전), drill compare는 drill DB pipeline.builds 읽기
+ * 복구 시험 착지 harness, harness가 쥔 상태로 CLI를 멈추고 pg_blocking_pids로 확인
+ * migrate는 Flyway commit 뒤 REVOKE 전 창, drill compare는 drill DB pipeline.builds 읽기
  * 순서는 CLI kill, doclens-maint backend 종료와 사라짐 확인, harness 해제
  */
 public final class RecoveryLanding implements AutoCloseable {

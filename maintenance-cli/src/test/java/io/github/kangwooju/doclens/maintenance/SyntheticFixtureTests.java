@@ -16,8 +16,8 @@ import io.github.kangwooju.doclens.maintenance.testsupport.SyntheticFixture;
 class SyntheticFixtureTests {
 
     @Test
-    @DisplayName("같은 seed면 같은 행, 설계 크기 그대로")
-    void isDeterministicWithDesignSizes() {
+    @DisplayName("같은 seed면 같은 행, 정한 크기 그대로")
+    void isDeterministicWithFixedSizes() {
 
         SyntheticFixture first = SyntheticFixture
                 .generate();
