@@ -1,0 +1,448 @@
+name: Release
+
+# Release (tag push v*, or workflow_dispatch once this file is on the default branch main):
+#   plan -> jar (Linux, once) -> runtime (3 runners) + source -> check -> publish (draft, then public) -> pin -> rc end to end
+# Pull requests: pin-check (into main, blocking, the main-only ruleset requires it) and a dry run of the build jobs
+# when a release input changed or the PR goes into main.
+# The Eclipse Temurin build comes from licenses/java-runtime.md, so the runtimes, the source archive and the notices
+# always name the same build.
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, vX.Y.Z or vX.Y.Z-rc.N
+        required: true
+      issue:
+        description: Issue number for the pin branch <issue>-chore-pin-<tag>
+        required: true
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || inputs.tag || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pin-check:
+    name: pin-check
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # C4, blocking: a PR that leaves the three pinned files alone passes at once; a pin PR changes only them,
+      # and they must match the published Release (size, digest) and answer 200 without a token
+      - name: Pinned plugin files (C4)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          git diff --name-only HEAD^1 HEAD | xargs python3 tools/release_pins.py pin-check | tee -a "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      build: ${{ steps.plan.outputs.build }}
+      ref: ${{ steps.plan.outputs.ref }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      issue: ${{ steps.plan.outputs.issue }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      temurin: ${{ steps.plan.outputs.temurin }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || '' }}
+          fetch-depth: 2
+
+      # release: the tag, its issue (dispatch input, or "#<n>" in the annotated tag message on a tag push) and the Release state;
+      # a draft left by an earlier run is deleted and rebuilt, a published Release only gets the pin job again
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_ISSUE: ${{ inputs.issue }}
+        run: |
+          gradle_version=$(sed -n 's/^version=//p' gradle.properties)
+          temurin=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import third_party_notices as n; print(n.runtime_values(n.JAVA_RUNTIME_MD)["Eclipse Temurin build"])')
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            inputs='^(\.github/workflows/release\.yml|licenses/java-runtime\.md|tools/(third_party_notices|release_pins|mcp_smoke)\.py|gradle/libs\.versions\.toml|([^/]+/)?build\.gradle\.kts|settings\.gradle\.kts)$'
+            if [ "$BASE_REF" = main ] || printf '%s\n' "$changed" | grep -qE "$inputs"; then
+              mode=dry-run build=true
+            else
+              mode=skip build=false
+            fi
+            ref="" tag="v$gradle_version" version=$gradle_version issue="" prerelease=false
+          else
+            mode=release ref="refs/tags/${INPUT_TAG:-$GITHUB_REF_NAME}"
+            tag=${ref#refs/tags/} version=${tag#v}
+            printf '%s\n' "$tag" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' || { echo "::error::tag $tag is not vX.Y.Z or vX.Y.Z-rc.N"; exit 1; }
+            [ "${version%%-*}" = "$gradle_version" ] || { echo "::error::gradle.properties version $gradle_version does not match $tag"; exit 1; }
+            issue=$INPUT_ISSUE
+            if [ -z "$issue" ]; then
+              object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha')
+              [ "${object%% *}" = tag ] && issue=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/${object#* }" --jq .message | grep -oE '#[0-9]+' | head -n 1 | tr -d '#')
+            fi
+            printf '%s\n' "$issue" | grep -qE '^[0-9]+$' || { echo "::error::no issue number: pass it as input issue or write #<n> in the annotated tag message"; exit 1; }
+            case $version in *-*) prerelease=true ;; *) prerelease=false ;; esac
+            draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+            case $draft in
+              true) gh release delete "$tag" --yes; build=true ;;
+              false) build=false ;;
+              *) build=true ;;
+            esac
+          fi
+          printf '%s\n' "mode=$mode" "build=$build" "ref=$ref" "tag=$tag" "version=$version" "issue=$issue" "prerelease=$prerelease" "temurin=$temurin" | tee -a "$GITHUB_OUTPUT"
+
+  jar:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.modules.outputs.modules }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - run: ./gradlew :mcp-server:bootJar :mcp-server:generateLicenseReport -Pversion="$VERSION" --console=plain
+
+      # C2 release stage, report only until the switch to blocking: the committed THIRD_PARTY_NOTICES.md
+      # (inside the jar) equals the file generated from this jar
+      - name: Third-party licenses and committed notices (C2, report only)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python3 tools/third_party_notices.py --jar "mcp-server/build/libs/mcp-server-$VERSION.jar" --committed THIRD_PARTY_NOTICES.md | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # jdeps on the unpacked bootJar (a fat jar cannot be passed as is), plus jdk.crypto.ec: the TLS key exchange
+      # provider is found by service lookup, which jdeps does not see, and without it the github.com handshake fails
+      - id: modules
+        name: Module list (jdeps)
+        run: |
+          boot="$RUNNER_TEMP/boot"
+          mkdir "$boot"
+          unzip -q "mcp-server/build/libs/mcp-server-$VERSION.jar" -d "$boot"
+          deps=$(jdeps --multi-release 21 --ignore-missing-deps --print-module-deps --class-path "$boot/BOOT-INF/lib/*" "$boot/BOOT-INF/classes")
+          modules=$(printf '%s,jdk.crypto.ec\n' "$deps" | tr , '\n' | sort -u | paste -sd , -)
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          printf '## Module list\n\n- jdeps: `%s`\n- jlink `--add-modules`: `%s`\n' "$deps" "$modules" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jar
+          path: mcp-server/build/libs/mcp-server-${{ needs.plan.outputs.version }}.jar
+          if-no-files-found: error
+
+  runtime:
+    needs: [plan, jar]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: osx-aarch64
+            runner: macos-latest
+            adoptium: aarch64_mac
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            adoptium: x64_linux
+          - platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+            adoptium: aarch64_linux
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TEMURIN: ${{ needs.plan.outputs.temurin }}
+      MODULES: ${{ needs.jar.outputs.modules }}
+      ASSET: doclens-runtime-${{ needs.plan.outputs.version }}-${{ matrix.platform }}.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: jar
+          path: ${{ runner.temp }}/app
+
+      # The exact build of licenses/java-runtime.md from the same Adoptium Release as the source archive, checksum checked
+      - name: Eclipse Temurin JDK
+        run: |
+          file="OpenJDK21U-jdk_${{ matrix.adoptium }}_hotspot_${TEMURIN/+/_}.tar.gz"
+          url="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${TEMURIN/+/%2B}/$file"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$file" "$url" -o "$file.sha256.txt" "$url.sha256.txt"
+          shasum -a 256 -c "$file.sha256.txt"
+          mkdir jdk
+          tar -xzf "$file" -C jdk --strip-components=1
+          home="$RUNNER_TEMP/jdk"
+          [ -d "$home/Contents/Home" ] && home="$home/Contents/Home"
+          echo "JDK=$home" >> "$GITHUB_ENV"
+
+      # --release-info copies the JDK's release file (IMPLEMENTOR, JAVA_RUNTIME_VERSION, ...); jlink writes MODULES itself
+      - name: jlink
+        run: |
+          "$JDK/bin/jlink" --add-modules "$MODULES" --strip-debug --no-header-files --no-man-pages --release-info "$JDK/release" --output "$RUNNER_TEMP/image"
+          cat "$RUNNER_TEMP/image/release"
+
+      # TLS from github.com to release-assets.githubusercontent.com with the image's modules only, then the server over STDIO
+      - name: Smoke test
+        env:
+          DOCLENS_CACHE: ${{ runner.temp }}/cache
+          DOCLENS_CHANNEL_URL: https://github.com/KangWooJu/DocLens/releases/download
+          DOCLENS_PACKS: spring-boot-4.1.2
+        run: |
+          mkdir "$RUNNER_TEMP/tls" "$DOCLENS_CACHE"
+          cat > "$RUNNER_TEMP/tls/TlsFetch.java" <<'EOF'
+          public class TlsFetch {
+              public static void main(String[] args) throws Exception {
+                  var connection = (java.net.HttpURLConnection) new java.net.URI(args[0]).toURL().openConnection();
+                  try (var in = connection.getInputStream()) {
+                      System.out.println(connection.getResponseCode() + " " + connection.getURL().getHost() + " " + in.readAllBytes().length);
+                  }
+              }
+          }
+          EOF
+          "$JDK/bin/javac" -d "$RUNNER_TEMP/tls" "$RUNNER_TEMP/tls/TlsFetch.java"
+          "$RUNNER_TEMP/image/bin/java" -cp "$RUNNER_TEMP/tls" TlsFetch https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS | tee "$RUNNER_TEMP/tls.txt"
+          grep -q '^200 release-assets.githubusercontent.com ' "$RUNNER_TEMP/tls.txt"
+          set -o pipefail
+          python3 tools/mcp_smoke.py -- "$RUNNER_TEMP/image/bin/java" -jar "$RUNNER_TEMP/app/mcp-server-$VERSION.jar" | tee "$RUNNER_TEMP/smoke.json"
+
+      # Tar layout contract (C4, blocking): the image's own top level, no wrapping folder
+      - name: Archive
+        run: |
+          mkdir dist
+          if [ "$RUNNER_OS" = macOS ]; then
+            COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -czf "dist/$ASSET" -C "$RUNNER_TEMP/image" .
+          else
+            tar -czf "dist/$ASSET" -C "$RUNNER_TEMP/image" .
+          fi
+          top=$(tar -tzf "dist/$ASSET" | sed 's#^\./##' | cut -d / -f 1 | grep -v '^\.\{0,1\}$' | sort -u | paste -sd ' ' -)
+          [ "$top" = "bin conf legal lib release" ] || { echo "::error::top level of $ASSET is: $top"; exit 1; }
+          {
+            echo "## Runtime ${{ matrix.platform }}"
+            echo
+            echo "- \`$ASSET\`: $(wc -c < "dist/$ASSET" | tr -d ' ') bytes; image on disk $(du -sk "$RUNNER_TEMP/image" | cut -f 1) KiB"
+            echo "- TLS: $(cat "$RUNNER_TEMP/tls.txt")"
+            echo "- Server: \`$(cat "$RUNNER_TEMP/smoke.json")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-${{ matrix.platform }}
+          path: dist/${{ env.ASSET }}
+          if-no-files-found: error
+
+  source:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TEMURIN: ${{ needs.plan.outputs.temurin }}
+    steps:
+      # GPLv2 section 3: the source of the exact build, unchanged, next to the runtimes (P7-1)
+      - name: Eclipse Temurin source archive
+        run: |
+          name="OpenJDK21U-jdk-sources_${TEMURIN/+/_}.tar.gz"
+          base="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${TEMURIN/+/%2B}"
+          mkdir dist
+          cd dist
+          for file in "$name" "$name.sha256.txt" "$name.sig"; do
+            curl -fsSL --retry 3 -o "$file" "$base/$file"
+          done
+          sha256sum -c "$name.sha256.txt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: dist/
+          if-no-files-found: error
+
+  check:
+    needs: [plan, jar, runtime, source]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      TEMURIN: ${{ needs.plan.outputs.temurin }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      # C2 release stage, report only until the switch to blocking: every MODULES entry has legal/<module>/,
+      # legal/java.base/LICENSE, IMPLEMENTOR and versions = licenses/java-runtime.md = source archive name and sha256
+      - name: Java runtime archives (C2, report only)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python3 tools/third_party_notices.py runtime dist/OpenJDK21U-jdk-sources_*.tar.gz dist/doclens-runtime-*.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Notices, SHA256SUMS and release notes
+        run: |
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          blob="https://github.com/$GITHUB_REPOSITORY/blob/$TAG"
+          cat > notes.md <<EOF
+          ### License and notices
+          DocLens code: [Apache License 2.0]($blob/LICENSE).
+          [NOTICE]($blob/NOTICE),
+          [third-party notices]($blob/THIRD_PARTY_NOTICES.md),
+          [disclaimer]($blob/docs/legal/DISCLAIMER.md),
+          [sources and collection policy]($blob/docs/legal/SOURCES_AND_COLLECTION_POLICY.md),
+          [model attribution]($blob/docs/legal/MODEL_ATTRIBUTION.md).
+          \`LICENSE\`, \`NOTICE\` and \`THIRD_PARTY_NOTICES.md\` are attached to this release.
+          The Java runtime archives (macOS arm64, Linux x64 and arm64) are jlink images built from Eclipse Temurin™ $TEMURIN
+          by Eclipse Adoptium; they are not official Eclipse Temurin binaries and are not endorsed by the Eclipse Foundation.
+          They keep their upstream license files under \`legal/\`, and the Eclipse Temurin source archive of the same build
+          (\`OpenJDK21U-jdk-sources_${TEMURIN/+/_}.tar.gz\` with \`.sha256.txt\` and \`.sig\`) is attached to this release.
+          Eclipse Temurin, Eclipse Adoptium and Adoptium are trademarks of Eclipse Foundation AISBL.
+          Java and OpenJDK are trademarks or registered trademarks of Oracle and/or its affiliates.
+          EOF
+          mv notes.md dist-notes.md
+          {
+            echo "## Release assets"
+            echo
+            echo '```'
+            (cd dist && ls -l)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            dist/
+            dist-notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, check]
+    if: needs.plan.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+
+      # Every asset goes to a draft first; the Release becomes public only after all uploads, never with --clobber
+      - name: Draft Release with all assets, then publish
+        run: |
+          if [ "${{ needs.plan.outputs.prerelease }}" = true ]; then
+            latest="--prerelease --latest=false"
+          else
+            latest="--latest"
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes-file dist-notes.md dist/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false $latest
+
+  pin:
+    needs: [plan, publish]
+    if: always() && needs.plan.outputs.mode == 'release' && (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.plan.outputs.build == 'false'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      BRANCH: ${{ needs.plan.outputs.issue }}-chore-pin-${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      # C4, blocking: writes the pinned files from the Release API, then checks them against it
+      - name: Pin plugin files (C4)
+        run: |
+          set -o pipefail
+          python3 tools/release_pins.py pin "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Fallback when a pin PR from this branch needs an extra approval: the operator commits these files instead
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pinned-files
+          path: |
+            plugin/.claude-plugin/plugin.json
+            plugin/.mcp.json
+            plugin/scripts/assets.lock
+
+      # No PR here: a PR opened with GITHUB_TOKEN starts no workflows, so the operator opens it; a rerun finds the same tree
+      - name: Push the pin branch
+        run: |
+          git add plugin/.claude-plugin/plugin.json plugin/.mcp.json plugin/scripts/assets.lock
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: pin plugin assets to $TAG"
+          if git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH" 2>/dev/null; then
+            git diff --quiet FETCH_HEAD HEAD || { echo "::error::$BRANCH exists with other content"; exit 1; }
+            echo "$BRANCH already holds these files"
+          else
+            git push origin "HEAD:refs/heads/$BRANCH"
+          fi
+          echo "Pin branch \`$BRANCH\`: gh pr create --base main --head $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+
+  rc-e2e:
+    needs: [plan, pin]
+    if: needs.plan.outputs.prerelease == 'true' && needs.pin.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.issue }}-chore-pin-${{ needs.plan.outputs.tag }}
+
+      # Windows has no DocLens runtime: fetch.sh copies the user's Java 21 (the local row of assets.lock)
+      - if: runner.os == 'Windows'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Real assets.lock into an empty data directory, then the server exactly as .mcp.json starts it (no Claude login)
+      - name: fetch.sh, initialize and one search
+        run: |
+          export CLAUDE_PLUGIN_ROOT="$PWD/plugin" CLAUDE_PLUGIN_DATA="$RUNNER_TEMP/plugin-data"
+          mkdir -p "$CLAUDE_PLUGIN_DATA"
+          sh plugin/scripts/fetch.sh runtime server model
+          cat "$CLAUDE_PLUGIN_DATA/fetch.log"
+          python=python3
+          command -v python3 > /dev/null || python=python
+          set -o pipefail
+          "$python" tools/mcp_smoke.py --require-ready --mcp-json plugin/.mcp.json | tee -a "$GITHUB_STEP_SUMMARY"
