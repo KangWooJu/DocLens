@@ -1,0 +1,50 @@
+DocLens
+Copyright 2026 woojuice1102 (KangWooJu)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Releases up to and including v0.4.0 were published under the MIT License.
+
+-----------------------------------------------------------------------
+Documentation in Knowledge Packs
+
+Knowledge Packs built by this project contain text and code examples
+from the Spring Boot reference documentation
+(https://github.com/spring-projects/spring-boot), licensed under the
+Apache License, Version 2.0. Every document URL in a Pack pins the
+source commit. The upstream NOTICE below is rendered from the template
+buildSrc/src/main/resources/org/springframework/boot/build/legal/NOTICE.txt
+at tag v4.1.2 (commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec), the same
+way the Spring Boot build renders it. The rendered text is byte-identical
+to META-INF/NOTICE.txt in spring-boot-4.1.2.jar.
+
+Spring Boot 4.1.2
+Copyright (c) 2012-2026 VMware, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
+DocLens converted these files from AsciiDoc, split them into sections and
+chunks, and, for Packs with vectors, computed search vectors for them.
+The original files are unchanged at the commits pinned in each Pack.
+
+-----------------------------------------------------------------------
+Trademarks
+
+Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+DocLens is not affiliated with or endorsed by the Spring project, VMware
+or Broadcom. See docs/legal/DISCLAIMER.md.
+
+-----------------------------------------------------------------------
+Search model (not distributed)
+
+DocLens uses intfloat/multilingual-e5-small (MIT License, according to its
+model card) at a pinned revision. The model is not included in this
+repository, its releases or its Packs; it is downloaded from Hugging Face
+on the user's machine. See docs/legal/MODEL_ATTRIBUTION.md.
+
+-----------------------------------------------------------------------
+Third-party software
+
+The mcp-server jar bundles third-party libraries, including native
+libraries of ONNX Runtime and DJL tokenizers, each under its own license.
