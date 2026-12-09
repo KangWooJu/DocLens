@@ -284,7 +284,10 @@ jobs:
               server.stdin.flush()
           def call(message):
               send(message)
-              return json.loads(server.stdout.readline())
+              while True:
+                  reply = json.loads(server.stdout.readline())
+                  if "id" in reply:
+                      return reply
           call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}})
           send({"jsonrpc": "2.0", "method": "notifications/initialized"})
           for attempt in range(1200):
