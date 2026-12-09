@@ -27,8 +27,15 @@ ROOT = Path(__file__).resolve().parents[2]
 FETCH = ROOT / "plugin" / "scripts" / "fetch.sh"
 LOCK = ROOT / "plugin" / "scripts" / "assets.lock"
 VERSION = "9.9.9"
-SHELLS = [shell for shell in (["sh"], ["dash"], ["bash", "--posix"]) if shutil.which(shell[0])]
 WINDOWS = platform.system() == "Windows"
+# Windows: every shell from Git's usr/bin, because CreateProcess looks in System32 (bash.exe there is the WSL launcher)
+# before PATH
+SHELL_DIR = os.path.dirname(shutil.which("sh") or "") if WINDOWS else None
+SHELLS = [
+    [shutil.which(shell[0], path=SHELL_DIR), *shell[1:]]
+    for shell in (["sh"], ["dash"], ["bash", "--posix"])
+    if shutil.which(shell[0], path=SHELL_DIR)
+]
 SUPPORTED_HOST = (platform.system(), platform.machine()) in {
     ("Darwin", "arm64"),
     ("Linux", "x86_64"),
@@ -120,6 +127,10 @@ class FetchShTests(unittest.TestCase):
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.base = f"https://localhost:{cls.server.server_address[1]}"
         cls.cert = cert
+        # Schannel curl (Git for Windows) ignores CURL_CA_BUNDLE and reads a CA file only from --cacert or a config file
+        cls.curl_home = cls.work / "curl-home"
+        cls.curl_home.mkdir()
+        (cls.curl_home / ".curlrc").write_text(f'cacert = "{cert.as_posix()}"\nssl-revoke-best-effort\n')
         cls.runtime = runtime_tar()
         cls.jar = os.urandom(300_000)
         cls.model = os.urandom(50_000)
@@ -175,6 +186,7 @@ class FetchShTests(unittest.TestCase):
             "CLAUDE_PLUGIN_DATA": str(data),
             "DOCLENS_ASSETS_LOCK": str(lock_file),
             "CURL_CA_BUNDLE": str(self.cert),
+            **({"CURL_HOME": str(self.curl_home)} if WINDOWS else {}),
             "FAKE_SLEEP_LOG": str(data.parent / f"{data.name}.sleep"),
             **(env or {}),
         }
