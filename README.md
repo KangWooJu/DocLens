@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
-  <img src="https://img.shields.io/badge/license-MIT-F3E7D3?style=flat-square&labelColor=0E1512" alt="MIT license">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F3E7D3?style=flat-square&labelColor=0E1512" alt="Apache-2.0 license"></a>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
   <a href="#status">Status</a> ·
   <a href="#repository-layout">Layout</a> ·
   <a href="#build-from-source">Build</a> ·
-  <a href="#license">License</a>
+  <a href="#license-and-notices">License</a>
 </p>
 
 <p align="center">
@@ -160,6 +160,8 @@ The pipeline and scheduler containers run the jars in `pipeline/build/libs` and 
 The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when given a certificate and key (`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), and the collector signs S3 requests for `DOCLENS_S3_REGION` (unset means `us-east-1`).
 
 ## Use the MCP server
+
+Supported platforms: macOS on Apple silicon (arm64), and Linux x64 and arm64 with glibc. Windows x64 is being tested and becomes supported once the Windows CI job passes. **Intel Mac (osx-x64) is not supported**: ONNX Runtime 1.32.0 ships no osx-x64 native library. Linux distributions with musl libc, such as Alpine, are not supported.
 
 Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.4.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
@@ -305,12 +307,49 @@ One real run on 2026-11-27 (KST): Spring Boot `v4.1.2` reference docs at commit 
 
 The Build stays well under the 120 s processing read timeout, so the timeout is unchanged.
 
-## License
+## License and notices
 
-[MIT](LICENSE)
+DocLens code is licensed under the [Apache License 2.0](LICENSE). Releases up to and including
+`v0.4.0` were published under the MIT License, and those grants stay as they were.
 
-DocLens code is MIT. The documentation inside a Pack is not: it comes from the Spring Boot reference documentation and examples in [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot), Copyright 2012-present the original author or authors, licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). DocLens converts the AsciiDoc sources and splits them into sections and chunks; every Pack records this notice, and every document URL pins the source commit.
+- [LICENSE](LICENSE): Apache License 2.0 for DocLens code.
+- [NOTICE](NOTICE): required notices, including the Spring Boot NOTICE for the documentation in Packs.
+- [Disclaimer](docs/legal/DISCLAIMER.md): purpose, non-affiliation and trademark attribution.
+- [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): where Pack content comes from and how it is collected.
+- [Model attribution](docs/legal/MODEL_ATTRIBUTION.md): the search model, its license and how it is downloaded.
 
-DocLens does not collect from docs.spring.io. Citation links may point there so you can read the rendered page.
+<details>
+<summary>Documentation inside Packs</summary>
 
-DocLens is not affiliated with or endorsed by the Spring project or Broadcom. Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+Packs contain text and code examples from the Spring Boot reference documentation in
+[spring-projects/spring-boot](https://github.com/spring-projects/spring-boot), licensed under the
+Apache License 2.0. DocLens converts the AsciiDoc sources and splits them into sections and chunks.
+Every Pack carries this attribution, and every document URL pins the source commit.
+
+The source is GitHub only: DocLens does not collect from docs.spring.io. Citation links may point
+there so you can read the rendered page. Automated access follows the GitHub Terms of Service and
+rate limits, a fixed allow-list of hosts and paths, and a minimum interval between requests to the
+same host.
+
+</details>
+
+<details>
+<summary>Purpose, trademarks and affiliation</summary>
+
+DocLens is a non-commercial personal project that aims to cut the tokens AI agents spend on
+documentation lookups and to make their answers more reliable. Rights to the source documentation
+stay with its original authors (the Spring project contributors, VMware and Broadcom).
+This describes the project; it does not restrict anyone's use under the licenses above.
+DocLens is not affiliated with or endorsed by the Spring project, VMware or Broadcom.
+Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+
+</details>
+
+<details>
+<summary>Search model</summary>
+
+The `hybrid` search mode uses `intfloat/multilingual-e5-small` (MIT, per its model card) at revision
+`ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3`. It is never bundled; it is downloaded from Hugging Face
+on your machine, and the server checks its SHA-256.
+
+</details>

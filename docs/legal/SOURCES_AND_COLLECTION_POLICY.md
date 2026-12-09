@@ -1,0 +1,48 @@
+# Sources and collection policy
+
+## Where Pack content comes from
+
+- DocLens collects documentation only from the source repositories on GitHub, at a pinned
+  commit (for Spring Boot 4.1.2: spring-projects/spring-boot at
+  634e6fd6bc2e475d745c0bdceb8e775864f7f2ec, through raw.githubusercontent.com). Every document
+  URL in a Pack pins that commit.
+- DocLens does not collect from docs.spring.io. Its terms of use do not fit automated
+  collection for this project, so citation links may point there only for people to read
+  the rendered page.
+- When a Pack cannot confirm an answer, the Agent Skill lets the user's own agent read the
+  Spring Boot source on GitHub at the same version and then the docs.spring.io page of that
+  version (at most two fetches per question). That is a read for one user question, made by the
+  user's agent; it is not collection by DocLens and nothing from it goes into a Pack.
+
+## Automated access
+
+Automated access follows the GitHub Terms of Service and rate limits, a fixed allow-list of
+hosts and paths per source, and a minimum interval between requests to the same host
+(2 seconds by default, longer when the host's robots.txt crawl delay or a `Retry-After`
+response asks for it).
+
+## Never altered
+
+DocLens never edits, shortens, translates or reformats copyright, license, patent, trademark or
+attribution text from a source. The upstream LICENSE and NOTICE files are kept as byte-exact
+copies of the files at the pinned commit; CI compares each copy with the upstream file at that
+commit whenever it changes. Every Build checks the Pack's notices against these pinned copies
+and against the source files it collected before a Pack can be published.
+
+Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison, the per-Build
+check and the per-source records below are being added in the Phase 5.5 pull requests. The checks
+start in report-only mode and block publication once their results have been reviewed.
+
+- The upstream LICENSE and NOTICE template of every source version are kept byte for byte in
+  this repository (pipeline/src/main/resources/legal/), pinned by commit and SHA-256. CI
+  compares each copy with the upstream file at the pinned commit whenever the copy changes.
+- Copyright, license, patent, trademark and attribution text from a source is never altered.
+  Every Build checks the Pack's notices against the pinned copies and against the collected
+  source files.
+- Every Pack records every source version it contains: project, version, repository, tag,
+  commit, license, license file hash, upstream NOTICE, retained notices and snapshot ids.
+
+## Adding another documentation source
+
+Add its pinned LICENSE and NOTICE copies, add a section to [NOTICE](../../NOTICE) and to this
+file, and keep the existing entries unchanged.
