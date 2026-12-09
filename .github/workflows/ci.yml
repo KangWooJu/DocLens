@@ -101,6 +101,20 @@ jobs:
           fi
           uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py legal $changed
 
+      # C4 report-only (job summary): the pinned plugin files agree on one version, assets.lock rows are well formed and its
+      # model rows match the model contract; a PR into dev that changes a pinned file gets a warning. The blocking C4 is
+      # pin-check in release.yml on PRs into main
+      - name: Pinned plugin files (C4, report-only)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          changed=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+            changed=$(git diff --name-only FETCH_HEAD HEAD)
+          fi
+          python3 tools/release_pins.py report --base-ref "$GITHUB_BASE_REF" --head-ref "$GITHUB_HEAD_REF" $changed | tee -a "$GITHUB_STEP_SUMMARY"
+
   eval:
     name: Eval harness tests
     runs-on: ubuntu-latest
