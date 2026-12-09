@@ -229,6 +229,7 @@ class PackUpdateSearchTests {
                         null,
                         null
                 ),
+                null,
                 new UpdateProperties.Update(Duration
                         .ofSeconds(30)),
                 List

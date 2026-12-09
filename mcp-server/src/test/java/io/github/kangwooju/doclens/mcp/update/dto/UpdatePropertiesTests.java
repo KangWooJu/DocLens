@@ -3,6 +3,7 @@ package io.github.kangwooju.doclens.mcp.update.dto;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.List;
@@ -127,5 +128,47 @@ class UpdatePropertiesTests {
                 update
                         .invalidValue()
         );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "https://github.com/KangWooJu/DocLens/releases/download",
+            "https://github.com/KangWooJu/DocLens/releases/download/",
+            " https://github.com/KangWooJu/DocLens/releases/download/ "
+    })
+    @DisplayName("DOCLENS_CHANNEL_URL은 공백과 끝의 / 하나를 떼서 같은 채널, 채널만 있어도 갱신 켜짐")
+    void normalizesTheChannelUrl(String value) {
+
+        UpdateProperties properties = UpdateProperties
+                .from(Map
+                        .of(
+                                "DOCLENS_CHANNEL_URL",
+                                value
+                        ));
+
+        assertEquals(
+                "https://github.com/KangWooJu/DocLens/releases/download",
+                properties
+                        .channelUrl()
+        );
+        assertTrue(properties
+                .enabled());
+        assertFalse(properties
+                .s3()
+                .enabled());
+    }
+
+    @Test
+    @DisplayName("버킷도 채널 URL도 없으면 갱신 꺼짐")
+    void disablesUpdatesWithoutASource() {
+
+        UpdateProperties properties = UpdateProperties
+                .from(Map
+                        .of());
+
+        assertNull(properties
+                .channelUrl());
+        assertFalse(properties
+                .enabled());
     }
 }

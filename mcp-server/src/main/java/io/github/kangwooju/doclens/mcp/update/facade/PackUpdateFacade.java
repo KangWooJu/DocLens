@@ -34,7 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * 시작 시 Pack 갱신 Facade
- * 잠금, 임시 파일 정리, 로컬 훑기, S3 순번 탐색, 필요한 설치와 다시 훑기, 상태 기록, 잠금 풀기, 검색 모델 적재, 스냅숏 한 번 공개 순서
+ * 잠금, 임시 파일 정리, 로컬 훑기, S3나 공개 채널 순번 탐색, 필요한 설치와 다시 훑기, 상태 기록, 잠금 풀기, 검색 모델 적재, 스냅숏 한 번 공개 순서
  * 전체 상한(잠금 대기 포함) 안에서 실행, 실패해도 스냅숏은 공개
  */
 @Slf4j
@@ -73,7 +73,6 @@ public class PackUpdateFacade {
                 );
 
         if (!updateProperties
-                .s3()
                 .enabled()) {
             publishLocal(
                     previous,
