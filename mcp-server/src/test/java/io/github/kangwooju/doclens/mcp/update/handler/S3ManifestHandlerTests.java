@@ -71,6 +71,7 @@ class S3ManifestHandlerTests {
                         FakeS3.PROFILE,
                         null
                 ),
+                null,
                 new UpdateProperties.Update(Duration
                         .ofSeconds(10)),
                 List
@@ -118,6 +119,7 @@ class S3ManifestHandlerTests {
                         s3
                                 .endpoint()
                 ),
+                null,
                 new UpdateProperties.Update(Duration
                         .ofSeconds(10)),
                 List

@@ -7,6 +7,7 @@ public enum UpdateFailure {
     LOCK_FAILED,
     INVALID_PACK_ID,
     S3_ERROR,
+    REDIRECT_REFUSED,
     NOT_PUBLISHED,
     MANIFEST_CHANGED,
     MANIFEST_INVALID,
