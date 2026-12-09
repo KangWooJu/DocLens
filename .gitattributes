@@ -1,0 +1,2 @@
+# Pinned upstream legal copies stay byte-exact on every checkout (no line-ending conversion)
+pipeline/src/main/resources/legal/** -text
