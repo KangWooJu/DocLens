@@ -76,7 +76,8 @@ def main(argv):
     failed = require_ready and status["readiness"] != "READY"
     if attributes.get("installedBuilds"):
         build = attributes["installedBuilds"][0]
-        search = tool("search_docs", {"query": "server port", "project": build["packId"].rsplit("-", 1)[0], "exactVersion": build["exactVersion"], "topK": 2})
+        # includeProvenance always returns retrieval (requested and used mode); without it only a fallback does
+        search = tool("search_docs", {"query": "server port", "project": build["packId"].rsplit("-", 1)[0], "exactVersion": build["exactVersion"], "topK": 2, "includeProvenance": True})
         result["search"] = {"status": search["status"], "results": len(search.get("results") or []), "retrieval": search.get("retrieval")}
         failed |= search["status"] != "OK" or not search.get("results")
     server.stdin.close()
