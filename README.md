@@ -322,6 +322,7 @@ DocLens code is licensed under the [Apache License 2.0](LICENSE). Releases up to
 
 - [LICENSE](LICENSE): Apache License 2.0 for DocLens code.
 - [NOTICE](NOTICE): required notices, including the Spring Boot NOTICE for the documentation in Packs.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): licenses and notices of the libraries bundled in the `mcp-server` jar.
 - [Disclaimer](docs/legal/DISCLAIMER.md): purpose, non-affiliation and trademark attribution.
 - [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): where Pack content comes from and how it is collected.
 - [Model attribution](docs/legal/MODEL_ATTRIBUTION.md): the search model, its license and how it is downloaded.
