@@ -44,10 +44,14 @@ def main(argv):
         request = {"jsonrpc": "2.0", "id": next(ids), "method": method, "params": params or {}}
         server.stdin.write(json.dumps(request) + "\n")
         server.stdin.flush()
-        line = server.stdout.readline()
-        if not line:
-            raise SystemExit(f"no answer to {method}; server exit code {server.wait(30)}")
-        return json.loads(line)
+        # notifications such as resources/list_changed carry no id; the answer is the next line with one
+        while True:
+            line = server.stdout.readline()
+            if not line:
+                raise SystemExit(f"no answer to {method}; server exit code {server.wait(30)}")
+            message = json.loads(line)
+            if "id" in message:
+                return message
 
     def tool(name, arguments):
         return call("tools/call", {"name": name, "arguments": arguments})["result"]["structuredContent"]
