@@ -140,7 +140,7 @@ Docker와 Compose가 필요합니다. `.env.example`을 `.env`로 복사해 coll
    mkdir -p .local && (cd collector && uv run python -m collector request <sourceId>...) > .local/collection-request.json
    ```
 
-3. 띄운 뒤 `docker compose logs pipeline | grep 'processing config'`의 `sha256:…`를 `.env`의 `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH`에 넣고 scheduler를 다시 띄웁니다(`docker compose --profile app up -d scheduler`).
+3. 띄운 뒤 `docker compose logs pipeline | grep 'processing config'`의 `sha256:…`를 `.env`의 `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH`에 넣고 scheduler를 다시 띄웁니다(`docker compose --profile app up -d scheduler`). hash가 바뀌는 업데이트(파서, 프로필, 법적 원본 고정본, 고정 법적 문구 변경) 뒤에도 같은 절차를 다시 밟습니다. 그 전까지 pipeline은 처리 요청을 `processingConfigHash` 불일치로 거절합니다.
 
    ```bash
    ./gradlew :pipeline:bootJar :scheduler-server:bootJar

@@ -29,9 +29,13 @@ copies of the files at the pinned commit; CI compares each copy with the upstrea
 commit whenever it changes. Every Build checks the Pack's notices against these pinned copies
 and against the source files it collected before a Pack can be published.
 
-Status: the pinned copies (pipeline/src/main/resources/legal/) and the CI comparison with upstream
-are in place. The per-Build check and the per-source records below are being added in the Phase 5.5
-pull requests. The checks start in report-only mode and block once their results have been reviewed.
+Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison with upstream,
+the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
+`disclaimer` in `pack_meta`) and the per-Build check are in place. The per-Build check runs after
+upload and before the Pack is published, re-reads every source file and every resolved include of
+the Build, and writes a `.legal-report.json` next to the Pack. It is report-only for now: a
+violation is logged and recorded in the report but does not stop publication. It will block once
+its results have been reviewed.
 
 - The upstream LICENSE and NOTICE template of every source version are kept byte for byte in
   this repository (pipeline/src/main/resources/legal/), pinned by commit and SHA-256. CI
