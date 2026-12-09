@@ -130,6 +130,13 @@ public final class CliProcess {
                 .pid();
     }
 
+    /** 프로세스가 아직 살아 있는지 여부 */
+    public boolean alive() {
+
+        return process
+                .isAlive();
+    }
+
     /** ready 줄을 이미 남겼는지 여부 */
     public boolean ready() {
 

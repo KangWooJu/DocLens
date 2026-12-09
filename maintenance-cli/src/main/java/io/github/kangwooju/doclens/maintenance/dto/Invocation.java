@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.maintenance.dto;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
@@ -27,7 +28,10 @@ public record Invocation(
                             .of(
                                     "as-of",
                                     "days",
-                                    "page-size"
+                                    "page-size",
+                                    "report-date",
+                                    "window-days",
+                                    "out"
                             ),
                     "drill compare",
                     Set
@@ -155,6 +159,26 @@ public record Invocation(
         } catch (DateTimeParseException exception) {
             throw new UsageException("--" + name + " is not an ISO-8601 instant: " + value);
         }
+    }
+
+    /** yyyy-MM-dd 날짜 필수 옵션 */
+    public LocalDate date(String name) {
+
+        String value = required(name);
+
+        try {
+            return LocalDate
+                    .parse(value);
+        } catch (DateTimeParseException exception) {
+            throw new UsageException("--" + name + " is not a yyyy-MM-dd date: " + value);
+        }
+    }
+
+    /** 옵션이 주어졌는지 여부 */
+    public boolean has(String name) {
+
+        return options
+                .containsKey(name);
     }
 
     /** 허용 값 중 하나인 필수 옵션 */

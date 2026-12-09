@@ -2,6 +2,7 @@ package io.github.kangwooju.doclens.maintenance.runner;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,10 +20,12 @@ import io.github.kangwooju.doclens.maintenance.dto.CommandOutcome;
 import io.github.kangwooju.doclens.maintenance.dto.DrillReport;
 import io.github.kangwooju.doclens.maintenance.dto.Invocation;
 import io.github.kangwooju.doclens.maintenance.dto.S3Report;
+import io.github.kangwooju.doclens.maintenance.dto.StatusFileRequest;
 import io.github.kangwooju.doclens.maintenance.exception.UsageException;
 import io.github.kangwooju.doclens.maintenance.service.AclCheckService;
 import io.github.kangwooju.doclens.maintenance.service.DrillCompareService;
 import io.github.kangwooju.doclens.maintenance.service.MigrateService;
+import io.github.kangwooju.doclens.maintenance.service.StatusFileService;
 import io.github.kangwooju.doclens.maintenance.service.StatusService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,9 +46,26 @@ public class CommandRunner implements ApplicationRunner, ExitCodeGenerator {
 
     private static final int FAILURE = 3;
 
+    // status 파일 모드 전용 옵션
+    private static final List<String> FILE_OPTIONS = List
+            .of(
+                    "report-date",
+                    "window-days"
+            );
+
+    // status JSON 모드 전용 옵션
+    private static final List<String> JSON_OPTIONS = List
+            .of(
+                    "as-of",
+                    "days",
+                    "page-size"
+            );
+
     private final MigrateService migrateService;
 
     private final StatusService statusService;
+
+    private final StatusFileService statusFileService;
 
     private final DrillCompareService drillCompareService;
 
@@ -125,6 +145,39 @@ public class CommandRunner implements ApplicationRunner, ExitCodeGenerator {
         return options;
     }
 
+    // status 파일 모드 값, JSON 모드 옵션과 섞이면 UsageException
+    private static StatusFileRequest statusFileRequest(Invocation invocation) {
+
+        for (String name : JSON_OPTIONS) {
+            if (invocation
+                    .has(name)) {
+                throw new UsageException("--" + name + " cannot be combined with --out");
+            }
+        }
+
+        LocalDate reportDate = invocation
+                .date("report-date");
+        invocation
+                .required("window-days");
+        int windowDays = invocation
+                .number(
+                        "window-days",
+                        0,
+                        1,
+                        36_500
+                );
+
+        return new StatusFileRequest(
+                reportDate,
+                windowDays,
+                Path
+                        .of(invocation
+                                .required("out"))
+                        .toAbsolutePath()
+                        .normalize()
+        );
+    }
+
     // 명령별 값 검사 뒤 작업, 검사 실패는 UsageException
     private Supplier<CommandOutcome> prepare(Invocation invocation) {
 
@@ -142,6 +195,24 @@ public class CommandRunner implements ApplicationRunner, ExitCodeGenerator {
                 );
             }
             case "status" -> {
+                if (invocation
+                        .has("out")) {
+                    StatusFileRequest request = statusFileRequest(invocation);
+
+                    yield () -> new CommandOutcome(
+                            statusFileService
+                                    .write(request),
+                            true
+                    );
+                }
+
+                for (String name : FILE_OPTIONS) {
+                    if (invocation
+                            .has(name)) {
+                        throw new UsageException("--" + name + " needs --out");
+                    }
+                }
+
                 Instant asOf = invocation
                         .instant(
                                 "as-of",
