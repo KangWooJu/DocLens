@@ -30,6 +30,9 @@ class ProcessingConfigPolicyTests {
 
     private static final ParserProfile PROFILE = ParserProfileStore.SPRING_BOOT_REFERENCE;
 
+    private static final String LEGAL_DIGEST = "sha256:" + "a"
+            .repeat(64);
+
     private final ProcessingConfigPolicy policy = new ProcessingConfigPolicy();
 
     @Test
@@ -146,7 +149,13 @@ class ProcessingConfigPolicyTests {
                         original
                                 .createdBy(),
                         original
-                                .profiles()
+                                .profiles(),
+                        original
+                                .legalDigest(),
+                        original
+                                .disclaimer(),
+                        original
+                                .licenseNames()
                 ))
         );
         assertNotEquals(
@@ -187,7 +196,13 @@ class ProcessingConfigPolicyTests {
                         original
                                 .createdBy(),
                         original
-                                .profiles()
+                                .profiles(),
+                        original
+                                .legalDigest(),
+                        original
+                                .disclaimer(),
+                        original
+                                .licenseNames()
                 ))
         );
         assertNotEquals(
@@ -227,7 +242,13 @@ class ProcessingConfigPolicyTests {
                         original
                                 .createdBy(),
                         original
-                                .profiles()
+                                .profiles(),
+                        original
+                                .legalDigest(),
+                        original
+                                .disclaimer(),
+                        original
+                                .licenseNames()
                 ))
         );
     }
@@ -430,6 +451,84 @@ class ProcessingConfigPolicyTests {
     }
 
     @Test
+    @DisplayName("법적 고정본 요약값, 비보증 문구, 라이선스 이름표가 바뀌면 다른 hash, 변경 표시는 임베딩 모델 구절만 다르고 buildId 없음")
+    void hashesLegalBlock() {
+
+        ProcessingConfigInputs original = inputs(PROFILE);
+        String base = hash(original);
+
+        assertNotEquals(
+                base,
+                hash(legal(
+                        original,
+                        "sha256:" + "b"
+                                .repeat(64),
+                        original
+                                .disclaimer(),
+                        original
+                                .licenseNames()
+                ))
+        );
+        assertNotEquals(
+                base,
+                hash(legal(
+                        original,
+                        original
+                                .legalDigest(),
+                        original
+                                .disclaimer() + " ",
+                        original
+                                .licenseNames()
+                ))
+        );
+        assertNotEquals(
+                base,
+                hash(legal(
+                        original,
+                        original
+                                .legalDigest(),
+                        original
+                                .disclaimer(),
+                        Map
+                                .of(
+                                        "Apache-2.0",
+                                        "Apache License 2.0"
+                                )
+                ))
+        );
+
+        ProcessingConfig off = policy
+                .create(original);
+        ProcessingConfig on = policy
+                .create(
+                        original,
+                        new EmbeddingProfile(
+                                FakeTextEmbedder.CONTRACT,
+                                16
+                        )
+                );
+
+        assertTrue(off
+                .preimageJson()
+                .contains("\"legalDigest\":\"" + LEGAL_DIGEST + "\""));
+        assertTrue(off
+                .preimageJson()
+                .contains("\"modifications\":\"Converted from AsciiDoc, split into sections and chunks by DocLens."));
+        assertTrue(on
+                .preimageJson()
+                .contains("and embedded with " + FakeTextEmbedder.CONTRACT
+                        .model() + "@"));
+        assertEquals(
+                "Converted from AsciiDoc, split into sections and chunks, and embedded with intfloat/multilingual-e5-small@ccc66d3 by DocLens. The original files are unchanged at the commits listed in sources.",
+                ProcessingConfigPolicy
+                        .modifications(
+                                "intfloat/multilingual-e5-small",
+                                "ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3"
+                        )
+        );
+    }
+
+    @Test
     @DisplayName("preimage는 canonical JSON이고 hash는 그 SHA-256")
     void hashesCanonicalPreimage() {
 
@@ -501,7 +600,64 @@ class ProcessingConfigPolicyTests {
                 original
                         .createdBy(),
                 original
-                        .profiles()
+                        .profiles(),
+                original
+                        .legalDigest(),
+                original
+                        .disclaimer(),
+                original
+                        .licenseNames()
+        );
+    }
+
+    // 법적 고정본 요약값과 고정 문구만 바꾼 입력
+    private static ProcessingConfigInputs legal(
+            ProcessingConfigInputs original,
+            String legalDigest,
+            String disclaimer,
+            Map<String, String> licenseNames
+    ) {
+
+        return new ProcessingConfigInputs(
+                original
+                        .parserPolicyVersion(),
+                original
+                        .chunkerPolicyVersion(),
+                original
+                        .jsoupVersion(),
+                original
+                        .asciidoctorjVersion(),
+                original
+                        .jrubyVersion(),
+                original
+                        .structuredDocumentSchemaVersion(),
+                original
+                        .codeMaxBytes(),
+                original
+                        .targetBytes(),
+                original
+                        .maxBytes(),
+                original
+                        .maxBlocks(),
+                original
+                        .overlapMaxBytes(),
+                original
+                        .headerRepeatMaxBytes(),
+                original
+                        .separator(),
+                original
+                        .identifierPatterns(),
+                original
+                        .identifierMaxLength(),
+                original
+                        .sourceAttribution(),
+                original
+                        .createdBy(),
+                original
+                        .profiles(),
+                legalDigest,
+                disclaimer,
+                licenseNames
         );
     }
 
@@ -528,7 +684,10 @@ class ProcessingConfigPolicyTests {
                 ProcessingConfigPolicy.SOURCE_ATTRIBUTION,
                 ProcessingConfigPolicy.CREATED_BY,
                 List
-                        .of(profile)
+                        .of(profile),
+                LEGAL_DIGEST,
+                ProcessingConfigPolicy.DISCLAIMER,
+                LegalGatePolicy.LICENSE_NAMES
         );
     }
 

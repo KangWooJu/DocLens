@@ -137,7 +137,7 @@ class RecoveryLandingTests {
                                         {"command": "migrate",
                                          "schemas": [{"schema": "collector", "applied": 0, "version": 2},
                                                      {"schema": "scheduler", "applied": 1, "version": 1},
-                                                     {"schema": "pipeline", "applied": 4, "version": 4}]}
+                                                     {"schema": "pipeline", "applied": 5, "version": 5}]}
                                         """),
                         rerun
                                 .json()

@@ -1,0 +1,147 @@
+package io.github.kangwooju.doclens.pipeline.pack.store;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
+import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
+import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
+import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
+import io.github.kangwooju.doclens.pipeline.parse.store.ParserProfileStore;
+
+@DisplayName("법적 원본 고정본과 처리 설정 hash")
+class LegalCopyStoreTests {
+
+    private final LegalCopyStore store = new LegalCopyStore();
+
+    @Test
+    @DisplayName("classpath legal 아래 Spring Boot 4.1.2 고정본 세 파일, source.json 값과 파일 sha256이 같음")
+    void loadsPinnedCopies() {
+
+        LegalCopy copy = store
+                .copy(
+                        "spring-boot",
+                        "4.1.2"
+                )
+                .orElseThrow();
+
+        assertEquals(
+                List
+                        .of(
+                                "spring-boot-4.1.2/LICENSE.txt",
+                                "spring-boot-4.1.2/NOTICE.txt",
+                                "spring-boot-4.1.2/source.json"
+                        ),
+                List
+                        .copyOf(store
+                                .files()
+                                .keySet())
+        );
+        assertTrue(copy
+                .filesMatch());
+        assertEquals(
+                "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec",
+                copy
+                        .commit()
+        );
+        assertEquals(
+                "buildSrc/src/main/resources/org/springframework/boot/build/legal/NOTICE.txt",
+                copy
+                        .noticePath()
+        );
+        assertTrue(copy
+                .noticeText()
+                .startsWith("Spring Boot ${version}\n"));
+        assertEquals(
+                Optional
+                        .empty(),
+                store
+                        .copy(
+                                "spring-boot",
+                                "9.9.9"
+                        )
+        );
+    }
+
+    @Test
+    @DisplayName("legal 아래 파일 한 바이트를 바꾸거나 파일을 더하면 고정본 요약값과 처리 설정 hash가 바뀜, 같은 내용이면 같음")
+    void legalChangeChangesConfigHash() {
+
+        Map<String, byte[]> changed = store
+                .files();
+        byte[] notice = changed
+                .get("spring-boot-4.1.2/NOTICE.txt");
+        notice[notice.length - 1] = '!';
+        changed
+                .put(
+                        "spring-boot-4.1.2/NOTICE.txt",
+                        notice
+                );
+        Map<String, byte[]> added = store
+                .files();
+        added
+                .put(
+                        "spring-framework-7.0.0/source.json",
+                        "{}"
+                                .getBytes(StandardCharsets.UTF_8)
+                );
+        LegalCopyStore changedStore = new LegalCopyStore(changed);
+
+        assertEquals(
+                store
+                        .digest(),
+                new LegalCopyStore(store
+                        .files())
+                        .digest()
+        );
+        assertEquals(
+                hash(store),
+                hash(new LegalCopyStore(store
+                        .files()))
+        );
+        assertNotEquals(
+                hash(store),
+                hash(changedStore)
+        );
+        assertNotEquals(
+                hash(store),
+                hash(new LegalCopyStore(added))
+        );
+        assertFalse(changedStore
+                .copy(
+                        "spring-boot",
+                        "4.1.2"
+                )
+                .orElseThrow()
+                .filesMatch());
+    }
+
+    // 고정본 저장소 하나로 만든 임베딩 꺼짐 처리 설정 hash
+    private static String hash(LegalCopyStore legalCopyStore) {
+
+        return new ProcessingConfigService(
+                new ParserProfileStore(),
+                legalCopyStore,
+                new ProcessingConfigPolicy(),
+                Optional
+                        .empty(),
+                16
+        )
+                .current(
+                        DocumentParseService.PARSER_POLICY_VERSION,
+                        ChunkService.CHUNKER_POLICY_VERSION
+                )
+                .hash();
+    }
+}

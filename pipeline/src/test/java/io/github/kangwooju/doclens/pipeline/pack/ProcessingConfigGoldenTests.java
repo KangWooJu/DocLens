@@ -29,6 +29,7 @@ import io.github.kangwooju.doclens.pipeline.pack.converter.PackDocumentConverter
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.parse.converter.StructuredDocumentConverter;
 import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
 import io.github.kangwooju.doclens.pipeline.parse.store.ParserProfileStore;
@@ -46,7 +47,7 @@ class ProcessingConfigGoldenTests {
     private static final String GOLDEN = "pipeline/src/test/resources/golden/processing-outputs.jsonl";
 
     // 현재 정책 버전, 배포 임베딩 계약, 묶음 16의 처리 설정 hash
-    private static final String ENABLED_HASH = "sha256:b130d79412d862f080a1b7fcd3a6466fd4ec46078e28b39d1f59496c17f3ab1c";
+    private static final String ENABLED_HASH = "sha256:572ff455a094cf346e51f9a7f1d0b0e31da262d39f22ccd2d3f0bdadbc89e4d1";
 
     private static final JsonMapper JSON = JsonMapper
             .builder()
@@ -89,6 +90,7 @@ class ProcessingConfigGoldenTests {
                 .multilingualE5Small();
         ProcessingConfig enabled = new ProcessingConfigService(
                 new ParserProfileStore(),
+                new LegalCopyStore(),
                 new ProcessingConfigPolicy(),
                 Optional
                         .of(new ContractOnlyEmbedder(contract)),
