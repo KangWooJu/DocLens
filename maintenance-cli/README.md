@@ -69,6 +69,7 @@ Every database connection sets `application_name=doclens-maint` and `lock_timeou
 - Window on `pipeline.builds.created_at`: `[to - windowDays * 24 h, to)` with `to` = the day after `reportDate` at 00:00Z.
 - One line per `pipeline.verified_stage_results` row of the window's Builds, ordered by `build_id`, then `stage`, read by keyset pages of 1,000. TAB-separated fields: `build_id`, `stage`, `item_count`, `byte_count`, `output_digest`, receipt `created_at`, `pack_id`, `status`, `publication_sequence` (`-` if null), `published_at` (`-` if null). Times are UTC with 6 fraction digits. Every line ends with LF.
 - The file is written to `<out>/status-<reportDate>-<windowDays>.part` and renamed to `.tsv` when complete. An existing `.tsv` is reused (exit 0). stdout is `{"command":"status","file":"<absolute .tsv path>"}`.
+- Batch arm (`194-exp-maint-batch`): the same mode runs as Spring Batch job `statusReport` (role `doclens_ops_batch`, JobRepository in schema `batch` from `ops-batch-grant.sql`, V900 and V901; `migrate` adds a fourth entry `batch`). The repository is checked first: a run left running by a kill is recovered and restarted from the last committed chunk; a different `--out` for an existing run is a usage error.
 
 ## `drill compare --mode=drill|s3 --out=<dir>`
 

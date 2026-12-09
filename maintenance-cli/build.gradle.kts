@@ -1,4 +1,5 @@
 // Candidate M2 (#194): Spring Boot + JdbcClient. Flyway is called from command code, never by auto-configuration.
+// Spring Batch arm (#194): status file mode runs as a Batch job; core only, configured by StatusBatchConfig.
 plugins {
     alias(libs.plugins.spring.boot)
 }
@@ -6,6 +7,7 @@ plugins {
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-jackson")
+    implementation("org.springframework.batch:spring-batch-core")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation(platform(libs.aws.sdk.bom))

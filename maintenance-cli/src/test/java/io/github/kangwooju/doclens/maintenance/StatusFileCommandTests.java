@@ -144,7 +144,7 @@ class StatusFileCommandTests {
     }
 
     @Test
-    @DisplayName("50,000행 보고를 10,000줄 이후 SIGKILL한 뒤 재실행하면 기대 파일과 바이트 단위로 같음")
+    @DisplayName("50,000행 보고를 10,000줄 이후 SIGKILL한 뒤 다른 --out은 거절, 재실행은 recover 뒤 commit 다음 행부터 이어 써서 기대 파일과 같음")
     void rerunAfterKillGivesSameBytes() throws Exception {
 
         BatchFixture fixture = BatchFixture
@@ -189,6 +189,25 @@ class StatusFileCommandTests {
                     continue;
                 }
 
+                long committed = Long
+                        .parseLong(killed
+                                .single(
+                                        PostgresCluster.DATABASE,
+                                        "SELECT write_count FROM batch.batch_step_execution WHERE step_name = 'statusStep'"
+                                ));
+                CliResult otherOut = runStatus(
+                        killed,
+                        out
+                                .resolve("other-" + attempt)
+                );
+
+                assertEquals(
+                        2,
+                        otherOut
+                                .exitCode(),
+                        otherOut::describe
+                );
+
                 CliResult rerun = runStatus(
                         killed,
                         attemptOut
@@ -207,6 +226,42 @@ class StatusFileCommandTests {
                 );
                 assertFalse(Files
                         .exists(partFile(attemptOut)));
+                assertTrue(
+                        committed < KILL_ROWS,
+                        "committed " + committed
+                );
+                assertTrue(
+                        rerun
+                                .stderr()
+                                .contains("stage=RECOVER"),
+                        rerun::describe
+                );
+
+                // 재시작 실행은 commit된 행 다음부터만 읽고 씀
+                assertEquals(
+                        (KILL_ROWS - committed) + "," + (KILL_ROWS - committed),
+                        killed
+                                .single(
+                                        PostgresCluster.DATABASE,
+                                        "SELECT read_count || ',' || write_count FROM batch.batch_step_execution WHERE step_name = 'statusStep' ORDER BY step_execution_id DESC LIMIT 1"
+                                )
+                );
+                assertEquals(
+                        "FAILED,COMPLETED",
+                        killed
+                                .single(
+                                        PostgresCluster.DATABASE,
+                                        "SELECT string_agg(status, ',' ORDER BY job_execution_id) FROM batch.batch_job_execution"
+                                )
+                );
+                assertEquals(
+                        "FAILED,COMPLETED",
+                        killed
+                                .single(
+                                        PostgresCluster.DATABASE,
+                                        "SELECT string_agg(status, ',' ORDER BY step_execution_id) FROM batch.batch_step_execution WHERE step_name = 'statusStep'"
+                                )
+                );
 
                 return;
             }
@@ -306,11 +361,11 @@ class StatusFileCommandTests {
         return started;
     }
 
-    // 파일 모드 status 실행 환경, 읽기 전용 역할
+    // 파일 모드 status 실행 환경, Spring Batch arm 역할
     private static Map<String, String> env(PostgresCluster target) {
 
         return target
-                .opsEnv();
+                .batchEnv();
     }
 
     // 보고 날짜, 창 일수, 출력 폴더 인자

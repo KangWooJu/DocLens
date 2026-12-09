@@ -47,6 +47,13 @@ public final class RepoFiles {
                 .resolve("deploy/aws/postgres/ops-ro-grant.sql");
     }
 
+    /** Spring Batch arm 역할과 batch 스키마 grant 스크립트 */
+    public static Path opsBatchGrantSql() {
+
+        return root()
+                .resolve("deploy/aws/postgres/ops-batch-grant.sql");
+    }
+
     // 비어 있으면 IllegalStateException인 시스템 속성 값
     private static String required(String name) {
 

@@ -54,7 +54,7 @@ class MigrateCommandTests {
 
     @Test
     @Order(1)
-    @DisplayName("빈 DB에 세 스키마를 collector, scheduler, pipeline 순서로 적용하고 이력 표마다 REVOKE")
+    @DisplayName("빈 DB에 collector, scheduler, pipeline을 순서대로 적용해 이력 표마다 REVOKE하고 마지막에 batch 스키마 적용")
     void appliesSchemasInOrderAndRevokes() {
 
         CliResult result = migrate();
@@ -71,7 +71,8 @@ class MigrateCommandTests {
                                 {"command": "migrate",
                                  "schemas": [{"schema": "collector", "applied": 2, "version": 2},
                                              {"schema": "scheduler", "applied": 1, "version": 1},
-                                             {"schema": "pipeline", "applied": 4, "version": 4}]}
+                                             {"schema": "pipeline", "applied": 4, "version": 4},
+                                             {"schema": "batch", "applied": 2, "version": 901}]}
                                 """),
                 result
                         .json()
@@ -111,7 +112,8 @@ class MigrateCommandTests {
                                 {"command": "migrate",
                                  "schemas": [{"schema": "collector", "applied": 0, "version": 2},
                                              {"schema": "scheduler", "applied": 0, "version": 1},
-                                             {"schema": "pipeline", "applied": 0, "version": 4}]}
+                                             {"schema": "pipeline", "applied": 0, "version": 4},
+                                             {"schema": "batch", "applied": 0, "version": 901}]}
                                 """),
                 result
                         .json()

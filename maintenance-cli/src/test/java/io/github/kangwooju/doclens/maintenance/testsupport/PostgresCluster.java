@@ -18,7 +18,7 @@ import org.testcontainers.utility.MountableFile;
 
 /**
  * 실행마다 새로 띄우는 PostgreSQL 17 + pgvector 컨테이너
- * bootstrap.sql과 ops-ro-grant.sql을 psql로 적용한 뒤 상태, 같은 컨테이너에서 bootstrap 재실행 불가
+ * bootstrap.sql, ops-ro-grant.sql, ops-batch-grant.sql을 psql로 적용한 뒤 상태, 같은 컨테이너에서 bootstrap 재실행 불가
  */
 public final class PostgresCluster implements AutoCloseable {
 
@@ -34,6 +34,9 @@ public final class PostgresCluster implements AutoCloseable {
     /** 읽기 전용 운영 역할 */
     public static final String OPS_RO = "doclens_ops_ro";
 
+    /** Spring Batch arm status 역할 */
+    public static final String OPS_BATCH = "doclens_ops_batch";
+
     private static final String SUPERUSER = "postgres";
 
     private final PostgreSQLContainer container;
@@ -42,19 +45,23 @@ public final class PostgresCluster implements AutoCloseable {
 
     private final String opsPassword;
 
+    private final String batchPassword;
+
     // 시작한 컨테이너와 시험용 역할 암호
     private PostgresCluster(
             PostgreSQLContainer container,
             String migratorPassword,
-            String opsPassword
+            String opsPassword,
+            String batchPassword
     ) {
 
         this.container = container;
         this.migratorPassword = migratorPassword;
         this.opsPassword = opsPassword;
+        this.batchPassword = batchPassword;
     }
 
-    /** 새 컨테이너 시작, bootstrap.sql과 ops-ro-grant.sql 적용, 두 역할 시험 암호 설정 */
+    /** 새 컨테이너 시작, bootstrap.sql, ops-ro-grant.sql, ops-batch-grant.sql 적용, 세 역할 시험 암호 설정 */
     public static PostgresCluster start() {
 
         PostgreSQLContainer container = new PostgreSQLContainer(DockerImageName
@@ -67,6 +74,9 @@ public final class PostgresCluster implements AutoCloseable {
 
         PostgresCluster cluster = new PostgresCluster(
                 container,
+                UUID
+                        .randomUUID()
+                        .toString(),
                 UUID
                         .randomUUID()
                         .toString(),
@@ -87,10 +97,17 @@ public final class PostgresCluster implements AutoCloseable {
                                 .opsRoGrantSql()
                 );
         cluster
+                .psql(
+                        DATABASE,
+                        RepoFiles
+                                .opsBatchGrantSql()
+                );
+        cluster
                 .execute(
                         DATABASE,
                         "ALTER ROLE " + MIGRATOR + " PASSWORD '" + cluster.migratorPassword + "'",
-                        "ALTER ROLE " + OPS_RO + " PASSWORD '" + cluster.opsPassword + "'"
+                        "ALTER ROLE " + OPS_RO + " PASSWORD '" + cluster.opsPassword + "'",
+                        "ALTER ROLE " + OPS_BATCH + " PASSWORD '" + cluster.batchPassword + "'"
                 );
 
         return cluster;
@@ -225,6 +242,20 @@ public final class PostgresCluster implements AutoCloseable {
                         OPS_RO,
                         "DOCLENS_DB_PASSWORD",
                         opsPassword
+                );
+    }
+
+    /** status 파일 모드 환경 변수, doclens_ops_batch */
+    public Map<String, String> batchEnv() {
+
+        return Map
+                .of(
+                        "DOCLENS_DB_URL",
+                        jdbcUrl(DATABASE),
+                        "DOCLENS_DB_USER",
+                        OPS_BATCH,
+                        "DOCLENS_DB_PASSWORD",
+                        batchPassword
                 );
     }
 
