@@ -45,7 +45,7 @@ jobs:
 
       - run: ./gradlew build --console=plain
 
-      - name: Third-party notices tool tests
+      - name: Tool tests
         run: python3 -m unittest discover -s tools/tests -v
 
       # C2 report only: POM license and license text for every bundled library, allow list, bootJar META-INF files.
