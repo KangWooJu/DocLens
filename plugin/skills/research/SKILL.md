@@ -1,5 +1,5 @@
 ---
-name: spring-research
+name: research
 description: Answer a Spring Boot question from the official reference docs for the exact version the project uses, through the local DocLens MCP server, with citations and a per-question budget. Use for Spring Boot configuration, API or behaviour questions.
 ---
 
@@ -9,7 +9,15 @@ Question: $ARGUMENTS
 
 If the line above is empty or still shows a placeholder, use the user's latest message as the question, or ask for one.
 
-Claude Code lists the DocLens tools as `mcp__<server name>__<tool>`, for example `mcp__doclens__search_docs` when the server was added as `doclens`. The steps below use the plain tool names.
+Claude Code lists the DocLens tools as `mcp__plugin_doclens_doclens__<tool>` when DocLens is installed as the plugin, for example `mcp__plugin_doclens_doclens__search_docs`, or as `mcp__<server name>__<tool>` when the server was added by hand, for example `mcp__doclens__search_docs`. The steps below use the plain tool names.
+
+## If the DocLens tools are missing
+
+- Do not call DocLens tools again and again. Tell the user that the first session after installing the plugin downloads the Java runtime and the server in the background, and that this session's connection to DocLens has already failed.
+- If the context has a note that starts with `DocLens: server ready`, ask the user to run `/mcp` and reconnect `plugin:doclens:doclens`. Otherwise ask them to wait for the download to finish, or to look for an `ok` line for `mcp-server.jar` in `~/.claude/plugins/data/doclens-doclens/fetch.log`.
+- Do not suggest restarting Claude Code: it skips a plugin server that failed in the last 15 minutes, so a new session has no DocLens tools either. `/mcp` reconnects it.
+- If it is still not ready after 10 minutes, point the user to the last line of `fetch.log` (`fail`, `busy` or `unpinned`), the Supported platforms section of the DocLens README, and `claude mcp list` in a terminal.
+- If the context has a DocLens note that the platform `is not supported` or that Windows `needs Java 21`, explain that note to the user.
 
 ## Rules
 
