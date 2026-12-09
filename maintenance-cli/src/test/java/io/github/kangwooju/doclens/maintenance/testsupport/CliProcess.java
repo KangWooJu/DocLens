@@ -115,6 +115,13 @@ public final class CliProcess {
                 .pid();
     }
 
+    /** 프로세스가 아직 살아 있는지 여부 */
+    public boolean alive() {
+
+        return process
+                .isAlive();
+    }
+
     /** 종료까지 기다린 결과, 시간 초과면 강제 종료 뒤 IllegalStateException */
     public CliResult await(Duration timeout) {
 
