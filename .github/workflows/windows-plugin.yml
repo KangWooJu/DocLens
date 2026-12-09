@@ -1,0 +1,271 @@
+# Windows check of the Claude Code plugin (design §5.5, PR9), report-only: Windows stays "testing" with the user's own
+# Java 21 (P7-2), so no job here fails the workflow and none is a required check. No Claude login secret (V6): only
+# what runs without a login (plugin install, claude mcp list, an idle stream-json session)
+name: Windows plugin
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - plugin/**
+      - tools/**
+      - .github/workflows/windows-plugin.yml
+  push:
+    branches: [dev, main]
+    paths:
+      - plugin/**
+      - tools/**
+      - .github/workflows/windows-plugin.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jar:
+    name: Server jar (Linux)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # the release builds the jar once on Linux too; Windows only runs it
+      - run: |
+          ./gradlew :mcp-server:bootJar --console=plain
+          cp "$(ls mcp-server/build/libs/mcp-server-*.jar | grep -v -- '-plain.jar$')" mcp-server.jar
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mcp-server-jar
+          path: mcp-server.jar
+          retention-days: 1
+
+  windows:
+    name: Windows plugin (report-only)
+    needs: jar
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      CC_VERSION: "2.1.335"
+    steps:
+      - name: Line endings as a Windows user has them
+        run: git config --global core.autocrlf true
+
+      - uses: actions/checkout@v7
+
+      # the last version is JAVA_HOME, the user's Java; JAVA_HOME_17_X64 is the too-old case
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: mcp-server-jar
+          path: ${{ runner.temp }}/jar
+
+      - name: Environment
+        run: |
+          W=$(cygpath -u "$RUNNER_TEMP")/w
+          mkdir -p "$W"
+          {
+            echo "W=$W"
+            echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP\\claude-cfg"
+            # the data path in the Windows form Claude Code passes (PR0 #7)
+            echo "DATA=$RUNNER_TEMP\\claude-cfg\\plugins\\data\\doclens-doclens"
+          } >> "$GITHUB_ENV"
+          uname -a
+          git --version
+          java -version 2>&1
+          python --version
+          curl --version | head -1
+
+      - name: fetch.sh tests on Git Bash (real cygpath, kill -0 and Java copy)
+        run: python -m unittest discover -s tools/tests -p test_fetch_sh.py -v
+
+      - name: Claude Code CLI, plugin installed from this checkout (core.autocrlf true)
+        run: |
+          npm install -g "@anthropic-ai/claude-code@$CC_VERSION"
+          claude --version
+          claude plugin marketplace add "$(cygpath -w "$GITHUB_WORKSPACE")"
+          claude plugin install doclens@doclens
+          claude plugin list --json > "$W/plugin-list.json"
+          root=$(python -c 'import json,sys; print(next(p["installPath"] for p in json.load(open(sys.argv[1])) if p["id"] == "doclens@doclens"))' "$(cygpath -w "$W/plugin-list.json")")
+          echo "ROOT=$root" >> "$GITHUB_ENV"
+          {
+            echo "## CR count after a core.autocrlf=true checkout (PR0 #11)"
+            echo "| file | checkout | installed plugin |"
+            echo "|---|---|---|"
+            for f in scripts/fetch.sh scripts/assets.lock .mcp.json hooks/hooks.json; do
+              echo "| $f | $(tr -cd '\r' < "plugin/$f" | wc -c) | $(tr -cd '\r' < "$(cygpath -u "$root")/$f" | wc -c) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # the SessionStart hook command by hand: test lock with the local runtime row, the jar from a local HTTPS server
+      # and the real model rows
+      - name: fetch.sh runtime, then server and model
+        run: |
+          set -o pipefail
+          mkdir -p "$W/serve"
+          cp "$(cygpath -u "$RUNNER_TEMP")/jar/mcp-server.jar" "$W/serve/"
+          cat > "$W/serve.py" <<'EOF'
+          # HTTPS file server on a free localhost port, self-signed; prints the port
+          import functools, http.server, ssl, subprocess, sys
+          root, cert, key = sys.argv[1:4]
+          subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+                          "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", cert], check=True, capture_output=True)
+          server = http.server.ThreadingHTTPServer(("localhost", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=root))
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain(cert, key)
+          server.socket = context.wrap_socket(server.socket, server_side=True)
+          print(server.server_address[1], flush=True)
+          server.serve_forever()
+          EOF
+          python "$(cygpath -w "$W/serve.py")" "$(cygpath -w "$W/serve")" "$(cygpath -w "$W/cert.pem")" "$(cygpath -w "$W/key.pem")" > "$W/port" &
+          serve=$!
+          for _ in $(seq 100); do [ -s "$W/port" ] && break; sleep 0.2; done
+          jar="$W/serve/mcp-server.jar"
+          awk -v b="$(wc -c < "$jar" | tr -d ' ')" -v s="$(sha256sum "$jar" | cut -d ' ' -f 1)" -v u="https://localhost:$(cat "$W/port")/mcp-server.jar" \
+            '$1 == "server" { $4 = b; $5 = s; $6 = u } { print }' plugin/scripts/assets.lock > "$W/test.lock"
+          grep -v '^#' "$W/test.lock"
+          export CLAUDE_PLUGIN_DATA="$DATA" DOCLENS_ASSETS_LOCK="$(cygpath -w "$W/test.lock")" CURL_CA_BUNDLE="$(cygpath -w "$W/cert.pem")"
+          fetch="$ROOT\\scripts\\fetch.sh"
+          t0=$(date +%s%N)
+          sh "$fetch" runtime | tee "$W/out-runtime.txt"
+          t1=$(date +%s%N)
+          sh "$fetch" server model | tee "$W/out-server.txt"
+          t2=$(date +%s%N)
+          kill "$serve" || true
+          d=$(cygpath -u "$DATA")
+          cat "$d/fetch.log"
+          cp "$d/fetch.log" "$W/fetch.log"
+          python -c 'import json,sys; c=json.loads(open(sys.argv[1]).read())["hookSpecificOutput"]["additionalContext"]; assert c.startswith("DocLens: server ready"), c' "$(cygpath -w "$W/out-server.txt")"
+          test ! -s "$W/out-runtime.txt"
+          test "$(cat "$d/0.0.0-unpinned/runtime.sha256")" = local
+          {
+            echo "## fetch.sh on Windows"
+            echo "| measure | value |"
+            echo "|---|---|"
+            echo "| runtime group: Java 21 check and JDK copy | $(( (t1 - t0) / 1000000 )) ms |"
+            echo "| copied JDK | $(du -sb "$d/0.0.0-unpinned/runtime" | cut -f 1) B, $(find "$d/0.0.0-unpinned/runtime" -type f | wc -l) files |"
+            echo "| server and model groups (local jar, model from Hugging Face) | $(( (t2 - t1) / 1000000 )) ms |"
+            echo "| fetch.log | $(awk '{ printf "%s %s %s B %s s; ", $4, $5, $7, $8 }' "$d/fetch.log") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Server started as plugin/.mcp.json starts it, initialize, READY and one hybrid search
+        run: |
+          set -o pipefail
+          export CLAUDE_PLUGIN_DATA="$DATA" CLAUDE_PLUGIN_ROOT="$ROOT"
+          # Node (libuv), as Claude Code spawns it: the java path without .exe (PR0 #9)
+          node -e 'const r=require("child_process").spawnSync(process.argv[1],["-version"]);console.log("node spawn without .exe:",r.error?r.error.code:"exit "+r.status);process.exit(r.status===0?0:1)' "$DATA\\0.0.0-unpinned\\runtime\\bin\\java"
+          # the first run has an empty Pack cache and installs pack-spring-boot-4.1.2 from the public Release
+          for run in 1 2 3; do
+            python tools/mcp_smoke.py --require-ready --mcp-json plugin/.mcp.json | tee -a "$W/smoke.jsonl"
+          done
+          python - "$(cygpath -w "$W/smoke.jsonl")" <<'EOF'
+          import json, os, sys
+          runs = [json.loads(line) for line in open(sys.argv[1])]
+          for run in runs:
+              assert run["readiness"] == "READY" and run["search"]["retrieval"]["used"].lower() == "hybrid", run
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Server from plugin/.mcp.json (Windows, java path without .exe)\n| run | initialize | READY | update | search |\n|---|---|---|---|---|\n")
+              for n, run in enumerate(runs, 1):
+                  search = run["search"]
+                  summary.write(f"| {n}{' (empty Pack cache)' if n == 1 else ''} | {run['initializeSeconds']} s | {run['readySeconds']} s | {run['updateStatus']} | {search['status']}, {search['results']} results, {search['retrieval']['used']} |\n")
+          EOF
+
+      - name: claude mcp list (Claude Code starts the plugin server)
+        run: |
+          claude mcp list 2>&1 | tee "$W/mcp-list.txt"
+          ls "$(cygpath -u "$CLAUDE_CONFIG_DIR")/plugins/data" | tee -a "$W/mcp-list.txt"
+          {
+            echo "## claude mcp list"
+            echo '```'
+            cat "$W/mcp-list.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'plugin:doclens:doclens.*Connected' "$W/mcp-list.txt"
+
+      # first-session path: the server fails without a runtime, the async hook copies Java and prints the ready JSON,
+      # then the SDK mcp_reconnect connects (no prompt, so no login and no model call)
+      - name: Idle Claude Code session, SessionStart hook in Git Bash, then mcp_reconnect
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          d=$(cygpath -u "$DATA")
+          rm -f "$d/0.0.0-unpinned/runtime.sha256"
+          rm -rf "$d/0.0.0-unpinned/runtime"
+          export DOCLENS_ASSETS_LOCK="$(cygpath -w "$W/test.lock")"
+          cat > "$W/idle-session.cjs" <<'JS'
+          // idle stream-json session; prints the hook results and the server status before and after mcp_reconnect
+          const { spawn, execSync } = require('child_process');
+          const server = process.argv[2];
+          const p = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-hook-events'],
+            { stdio: ['pipe', 'pipe', 'inherit'], shell: process.platform === 'win32' });
+          const end = (code) => { try { execSync(`taskkill /pid ${p.pid} /T /F`); } catch {} process.exit(code); };
+          const send = (id, request) => p.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request }) + '\n');
+          const status = (r) => (r.mcpServers || []).filter((s) => s.name === server).map((s) => `${s.name} ${s.status} ${s.error || ''}`).join('; ');
+          const started = Date.now();
+          let buf = '', hooks = 0, timer;
+          p.stdout.on('data', (d) => {
+            buf += d;
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, i); buf = buf.slice(i + 1);
+              let m; try { m = JSON.parse(line); } catch { continue; }
+              if (m.subtype === 'hook_response') {
+                hooks++;
+                console.log(`hook ${m.hook_name} after ${Date.now() - started} ms exit=${m.exit_code} stdout=${JSON.stringify(m.stdout)} stderr=${JSON.stringify(m.stderr)}`);
+                clearTimeout(timer);
+                timer = setTimeout(() => send('s1', { subtype: 'mcp_status' }), 3000);
+              }
+              if (m.type === 'control_response') {
+                const id = m.response.request_id, r = m.response.response || {};
+                if (id === 's1') { console.log('before reconnect:', status(r)); send('r1', { subtype: 'mcp_reconnect', serverName: server }); }
+                if (id === 'r1') { console.log('reconnect:', m.response.subtype, m.response.error || '', `${Date.now() - started} ms`); send('s2', { subtype: 'mcp_status' }); }
+                if (id === 's2') { console.log('after reconnect:', status(r)); end(0); }
+              }
+            }
+          });
+          setTimeout(() => { console.log(`timeout, hooks seen: ${hooks}`); end(1); }, 480000);
+          JS
+          node "$(cygpath -w "$W/idle-session.cjs")" plugin:doclens:doclens 2>&1 | tee "$W/idle-session.txt"
+          cp "$d/fetch.log" "$W/fetch-idle.log"
+          {
+            echo "## Idle session: SessionStart hook and mcp_reconnect"
+            echo '```'
+            cat "$W/idle-session.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -q 'DocLens: server ready' "$W/idle-session.txt"
+          grep -q 'after reconnect: plugin:doclens:doclens connected' "$W/idle-session.txt"
+
+      - name: Raw files
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-plugin
+          path: |
+            ${{ runner.temp }}/w/*.txt
+            ${{ runner.temp }}/w/*.log
+            ${{ runner.temp }}/w/*.jsonl
+            ${{ runner.temp }}/w/*.json
+            ${{ runner.temp }}/w/test.lock
+          if-no-files-found: ignore
