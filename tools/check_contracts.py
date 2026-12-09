@@ -4,14 +4,20 @@ Checks schema validity, every example against its declared schema, that every
 example file is listed in examples/index.json, and that the golden vectors are
 internally consistent. Language implementations are tested against the same
 files in their own test suites.
+
+`check_contracts.py legal [changed paths...]` runs C3 instead: the pinned
+upstream legal copies under pipeline/src/main/resources/legal/ (design 7).
 """
 
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
+import time
 import unicodedata
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -209,7 +215,172 @@ def check_url_vectors() -> int:
     return len(vectors)
 
 
+REPO = Path(__file__).resolve().parents[1]
+LEGAL_DIR = "pipeline/src/main/resources/legal/"
+LEGAL = REPO / LEGAL_DIR
+REGISTRY = REPO / "collector" / "registry"
+LEGAL_SPDX = {"Apache-2.0"}
+# source.json key of each pinned file and its local name
+LEGAL_FILES = {"licenseFile": "LICENSE.txt", "noticeTemplate": "NOTICE.txt"}
+SOURCE_KEYS = {"project", "exactVersion", "repository", "tag", "commit", "license", *LEGAL_FILES}
+GITHUB = "https://github.com/"
+COMMIT = re.compile(r"[0-9a-f]{40}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+# Collection policy: at least 2 s between requests to the same host
+UPSTREAM_INTERVAL_SECONDS = 2
+
+
+def sha256_hex(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+
+def load_pinned(problems: list[str]) -> dict[str, dict]:
+    pinned = {}
+
+    for path in sorted(LEGAL.glob("*/source.json")):
+        name = path.parent.name
+
+        try:
+            source = load_json(path)
+        except ValueError as error:
+            problems.append(f"{name}/source.json: not JSON ({error})")
+            continue
+
+        missing = SOURCE_KEYS - set(source)
+        if missing:
+            problems.append(f"{name}/source.json: missing {sorted(missing)}")
+            continue
+
+        if name != f"{source['project']}-{source['exactVersion']}":
+            problems.append(f"{name}: directory must be <project>-<exactVersion> from source.json")
+
+        if not source["repository"].startswith(GITHUB) or COMMIT.fullmatch(source["commit"]) is None:
+            problems.append(f"{name}/source.json: repository must be {GITHUB}<owner>/<repo> and commit 40 hex")
+            continue
+
+        if source["license"] not in LEGAL_SPDX:
+            problems.append(f"{name}/source.json: license {source['license']} is not in {sorted(LEGAL_SPDX)}")
+
+        for key, file_name in LEGAL_FILES.items():
+            entry = source[key]
+            local = path.parent / file_name
+
+            if not isinstance(entry, dict) or not entry.get("path") or SHA256.fullmatch(str(entry.get("sha256"))) is None:
+                problems.append(f"{name}/source.json: {key} needs path and a 64 hex sha256")
+            elif not local.is_file():
+                problems.append(f"{name}/{file_name}: missing")
+            elif sha256_hex(local.read_bytes()) != entry["sha256"]:
+                problems.append(f"{name}/{file_name}: sha256 differs from source.json")
+
+        pinned[name] = source
+
+    return pinned
+
+
+def check_registry_coverage(
+    pinned: dict[str, dict],
+    problems: list[str],
+) -> None:
+    for registry in sorted(REGISTRY.glob("*.json")):
+        for entry in load_json(registry)["sources"]:
+            name = f"{entry['project']}-{entry['exactVersion']}"
+            source = pinned.get(name)
+
+            if source is None:
+                problems.append(f"{registry.name} {entry['sourceId']}: no pinned legal copy {LEGAL_DIR}{name}/")
+                continue
+
+            # Registry URLs pin the commit as /<owner>/<repo>/<commit>/...
+            expected = f"/{source['repository'].removeprefix(GITHUB)}/{source['commit']}/"
+            stray = [
+                prefix
+                for prefix in entry["allowedPathPrefixes"]
+                if not prefix.startswith(expected)
+            ]
+            if stray:
+                problems.append(f"{registry.name} {entry['sourceId']}: {len(stray)} path prefixes are not under {expected}")
+
+
+def check_upstream(
+    pinned: dict[str, dict],
+    changed: list[str],
+    problems: list[str],
+) -> list[str]:
+    names = sorted(
+        {
+            path.removeprefix(LEGAL_DIR).split("/")[0]
+            for path in changed
+            if path.startswith(LEGAL_DIR)
+        }
+    )
+    compared = []
+    requests = 0
+
+    for name in names:
+        # A removed directory, or a source.json already reported as broken
+        source = pinned.get(name)
+        if source is None or not all(isinstance(source[key], dict) and source[key].get("path") for key in LEGAL_FILES):
+            continue
+
+        for key, file_name in LEGAL_FILES.items():
+            url = (
+                "https://raw.githubusercontent.com/"
+                f"{source['repository'].removeprefix(GITHUB)}/{source['commit']}/{source[key]['path']}"
+            )
+            if requests:
+                time.sleep(UPSTREAM_INTERVAL_SECONDS)
+            requests += 1
+
+            try:
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    upstream = sha256_hex(response.read())
+            except OSError as error:
+                problems.append(f"{name}/{file_name}: upstream fetch failed: {url} ({error})")
+                continue
+
+            local_path = LEGAL / name / file_name
+            local = sha256_hex(local_path.read_bytes()) if local_path.is_file() else "missing"
+            compared.append(f"{name}/{file_name} {url} sha256 {upstream}")
+
+            if upstream != local:
+                problems.append(f"{name}/{file_name}: local {local} differs from upstream {upstream} at {url}")
+
+    return compared
+
+
+def check_legal_copies(changed: list[str]) -> None:
+    """C3: pinned upstream legal copies; the upstream comparison runs for changed copies only."""
+    problems = []
+    pinned = load_pinned(problems)
+    check_registry_coverage(pinned, problems)
+    compared = check_upstream(pinned, changed, problems)
+
+    lines = [
+        "### C3 pinned legal copies",
+        "",
+        f"- Pinned copies: {', '.join(sorted(pinned)) or 'none'}",
+        f"- Upstream comparisons: {len(compared)}" + ("" if compared else " (no change under legal/)"),
+        *[f"  - `{line}`" for line in compared],
+        f"- Violations: {len(problems)}",
+        *[f"  - {problem}" for problem in problems],
+    ]
+    report = "\n".join(lines) + "\n"
+    print(report)
+
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write(report)
+
+    if problems:
+        sys.exit(f"legal copies: {len(problems)} violations")
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["legal"]:
+        check_legal_copies(sys.argv[2:])
+        return
+
     schemas = load_schemas()
     examples = check_examples(schemas)
     canonical = check_canonical_vectors()

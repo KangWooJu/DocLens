@@ -89,6 +89,18 @@ jobs:
 
       - run: uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py
 
+      # C3 pinned legal copies, report-only (job summary) until the switch to blocking removes continue-on-error;
+      # a pull request that changes legal/** also compares the changed copies with upstream at the pinned commit
+      - name: Pinned legal copies (C3, report-only)
+        continue-on-error: true
+        run: |
+          changed=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+            changed=$(git diff --name-only FETCH_HEAD HEAD -- pipeline/src/main/resources/legal/)
+          fi
+          uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py legal $changed
+
   eval:
     name: Eval harness tests
     runs-on: ubuntu-latest
