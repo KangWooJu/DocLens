@@ -140,7 +140,7 @@ Requires Docker with Compose. Copy `.env.example` to `.env` and fill in the coll
    mkdir -p .local && (cd collector && uv run python -m collector request <sourceId>...) > .local/collection-request.json
    ```
 
-3. Start, then copy the `sha256:…` from `docker compose logs pipeline | grep 'processing config'` into `.env` as `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH` and restart the scheduler (`docker compose --profile app up -d scheduler`):
+3. Start, then copy the `sha256:…` from `docker compose logs pipeline | grep 'processing config'` into `.env` as `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH` and restart the scheduler (`docker compose --profile app up -d scheduler`). Repeat this after every update that changes the hash (a parser, profile, pinned legal copy or fixed legal text change); until then the pipeline rejects processing requests with a `processingConfigHash` mismatch:
 
    ```bash
    ./gradlew :pipeline:bootJar :scheduler-server:bootJar

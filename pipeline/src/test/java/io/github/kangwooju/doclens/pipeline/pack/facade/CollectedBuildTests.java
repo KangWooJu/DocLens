@@ -36,6 +36,7 @@ import io.github.kangwooju.doclens.pipeline.collected.exception.CollectedRunInco
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
+import io.github.kangwooju.doclens.pipeline.pack.service.LegalGateService;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.testsupport.CollectedRunFixtures;
@@ -50,6 +51,8 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(properties = "doclens.pipeline.object-store=s3")
 @Import({
@@ -233,7 +236,74 @@ class CollectedBuildTests {
     }
 
     @Test
-    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 manifest 게시까지 순서대로 남김, 새 Pack은 adopted=false")
+    @DisplayName("발행 관문 C1은 보고 전용, 원본 URL이 고정본 커밋과 달라도 발행하고 위반과 include 목록을 Pack 옆 보고 JSON에 남김")
+    void reportsLegalGateWithoutBlocking() {
+
+        BuildResult result = process(CollectedRunFixtures
+                .write(CollectedRunFixtures
+                        .gitParts(CollectedRunFixtures
+                                .succeededGitDocuments())));
+
+        assertEquals(
+                BuildStatus.SUCCEEDED,
+                result
+                        .status()
+        );
+
+        JsonNode report = JsonMapper
+                .builder()
+                .build()
+                .readTree(s3Client
+                        .getObjectAsBytes(GetObjectRequest
+                                .builder()
+                                .bucket(S3MockTestConfiguration.BUCKET)
+                                .key(result
+                                        .pack()
+                                        .objectKey() + LegalGateService.REPORT_SUFFIX)
+                                .build())
+                        .asByteArray());
+        List<String> violations = new ArrayList<>();
+
+        for (JsonNode violation : report
+                .path("violations")) {
+            violations
+                    .add(violation
+                            .asString());
+        }
+
+        assertEquals(
+                "report",
+                report
+                        .path("mode")
+                        .asString()
+        );
+        assertTrue(violations
+                .stream()
+                .anyMatch(violation -> violation
+                        .startsWith("source url does not pin commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec: " + ParseFixtures.RAW_ROOT)));
+        assertTrue(violations
+                .stream()
+                .noneMatch(violation -> violation
+                        .startsWith("pack_meta ")));
+        assertTrue(report
+                .path("includes")
+                .size() > 0);
+
+        for (JsonNode include : report
+                .path("includes")) {
+            assertTrue(include
+                    .path("url")
+                    .asString()
+                    .startsWith(ParseFixtures.RAW_ROOT));
+            assertTrue(include
+                    .path("rawObjectKey")
+                    .asString()
+                    .startsWith("raw/spring-boot/4.1.2/"));
+        }
+    }
+
+    @Test
+    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 발행 관문, manifest 게시까지 순서대로 남김, 새 Pack은 adopted=false")
     void logsStageTimings(CapturedOutput output) {
 
         process(CollectedRunFixtures
@@ -268,6 +338,7 @@ class CollectedBuildTests {
                                 "UPLOAD",
                                 "MARK_SUCCEEDED",
                                 "PRUNE",
+                                "LEGAL_GATE",
                                 "MANIFEST"
                         ),
                 stages

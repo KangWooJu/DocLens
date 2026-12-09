@@ -761,7 +761,7 @@ Check: `aws s3api head-object --profile doclens-backup --region ap-northeast-2 -
 4. VM1: switch → `sudo systemctl restart doclens-collector-api doclens-collector-worker` → `/healthz`.
 5. VM2: switch → `sudo systemctl start doclens-scheduler` → `curl http://127.0.0.1:8081/actuator/health` → R6 `s_client` loop. After the next collect-now: `SELECT last_error FROM scheduler.runs ORDER BY created_at DESC LIMIT 5` has no `transport CONNECT`.
 6. Failure: switch `current` back to the old release and restart. Migrations are never rolled back; contract migrations ship only after no old jar remains.
-7. A changed processing config hash (parser or profile change): update `scheduler.env`, restart the scheduler.
+7. A changed processing config hash (a parser, profile, pinned legal copy or fixed legal text change): read the new hash on VM3 with the R4 step 7 `journalctl` command, put it in `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH` in `/etc/doclens/scheduler.env` (`sudoedit`), restart the scheduler. Until then the pipeline rejects each processing request with a `processingConfigHash` mismatch. The release that adds Pack source records (`sources`, `licenses`, `legalDigest`, `modifications`, `disclaimer` in `pack_meta`) changes the hash, so it needs this step.
 
 Install changed units with `sudo install … /etc/systemd/system/`, then `sudo systemctl daemon-reload`, `sudo systemd-analyze verify` and the hardened-unit check.
 

@@ -467,7 +467,11 @@ class EmbedIngestTests {
                                 "sha256:" + "0"
                                         .repeat(64),
                                 target
-                                        .embedReceipt()
+                                        .embedReceipt(),
+                                target
+                                        .notices(),
+                                target
+                                        .legalTexts()
                         ))
         );
     }

@@ -15,6 +15,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -36,6 +37,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
+import io.github.kangwooju.doclens.core.pack.dto.PackLegal;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
@@ -49,6 +51,8 @@ import io.github.kangwooju.doclens.pipeline.parse.dto.SourceDocument;
 import io.github.kangwooju.doclens.testsupport.IngestThenWaitMain;
 import io.github.kangwooju.doclens.testsupport.PackRequestFixtures;
 import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 구조 산출물 영속 완료 조건: CHUNK 뒤 kill, 다른 프로세스가 원본 없이 Export
@@ -58,6 +62,10 @@ import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
 @Import(PostgresTestConfiguration.class)
 @DisplayName("CHUNK 뒤 kill한 Build를 다른 프로세스가 Export")
 class KillAndExportTests {
+
+    private static final JsonMapper JSON = JsonMapper
+            .builder()
+            .build();
 
     private static final List<String> ROW_QUERIES = List
             .of(
@@ -408,6 +416,50 @@ class KillAndExportTests {
                     metaText(
                             reader,
                             "createdBy"
+                    ),
+                    new PackLegal(
+                            JSON
+                                    .readValue(
+                                            metaJson(
+                                                    reader,
+                                                    "sources"
+                                            ),
+                                            new TypeReference<List<Map<String, Object>>>() {
+                                            }
+                                    ),
+                            JSON
+                                    .readValue(
+                                            metaJson(
+                                                    reader,
+                                                    "licenses"
+                                            ),
+                                            new TypeReference<List<Map<String, Object>>>() {
+                                            }
+                                    ),
+                            JSON
+                                    .readValue(
+                                            metaJson(
+                                                    reader,
+                                                    "legalDigest"
+                                            ),
+                                            String.class
+                                    ),
+                            JSON
+                                    .readValue(
+                                            metaJson(
+                                                    reader,
+                                                    "modifications"
+                                            ),
+                                            String.class
+                                    ),
+                            JSON
+                                    .readValue(
+                                            metaJson(
+                                                    reader,
+                                                    "disclaimer"
+                                            ),
+                                            String.class
+                                    )
                     )
             );
         }
@@ -552,8 +604,27 @@ class KillAndExportTests {
             String key
     ) {
 
+        String json = metaJson(
+                reader,
+                key
+        );
+
+        return json
+                .substring(
+                        1,
+                        json
+                                .length() - 1
+                );
+    }
+
+    // pack_meta 값의 JSON 텍스트 그대로
+    private static String metaJson(
+            PackReader reader,
+            String key
+    ) {
+
         try {
-            String json = reader
+            return reader
                     .query(connection -> {
                         try (PreparedStatement statement = connection
                                 .prepareStatement("SELECT value FROM pack_meta WHERE key = ?")) {
@@ -573,13 +644,6 @@ class KillAndExportTests {
                             }
                         }
                     });
-
-            return json
-                    .substring(
-                            1,
-                            json
-                                    .length() - 1
-                    );
         } catch (Exception exception) {
             throw new IllegalStateException(exception);
         }

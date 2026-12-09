@@ -415,10 +415,15 @@ class IngestTests {
         );
         ArtifactRow different = buildService
                 .prepareArtifact(
+                        ParseFixtures
+                                .source(ParseFixtures
+                                        .html("f16-sections-tabs-table-links.html")),
                         BuildFixtures
                                 .structured("f16-sections-tabs-table-links.html"),
                         BuildFixtures
-                                .packDocument("f16-sections-tabs-table-links.html")
+                                .packDocument("f16-sections-tabs-table-links.html"),
+                        Map
+                                .of()
                 );
 
         assertThrows(

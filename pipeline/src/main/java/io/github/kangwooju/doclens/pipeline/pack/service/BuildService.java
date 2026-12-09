@@ -3,10 +3,13 @@ package io.github.kangwooju.doclens.pipeline.pack.service;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -34,12 +37,14 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SnapshotDiff;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SourceNotice;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceRead;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StageDigest;
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildInputConflictException;
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildNotExportableException;
 import io.github.kangwooju.doclens.pipeline.pack.exception.StageNondeterminismException;
 import io.github.kangwooju.doclens.pipeline.pack.helper.BuildDigestHelper;
+import io.github.kangwooju.doclens.pipeline.pack.helper.LegalNoticeHelper;
 import io.github.kangwooju.doclens.pipeline.pack.policy.BuildRequestPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.repository.BuildRepository;
@@ -47,6 +52,7 @@ import io.github.kangwooju.doclens.pipeline.pack.type.ArtifactOutcome;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.pack.type.SourceReadOutcome;
 import io.github.kangwooju.doclens.pipeline.parse.converter.StructuredDocumentConverter;
+import io.github.kangwooju.doclens.pipeline.parse.dto.ResolvedInclude;
 import io.github.kangwooju.doclens.pipeline.parse.dto.SourceDocument;
 import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredDocument;
 import io.github.kangwooju.doclens.pipeline.parse.type.HoldReason;
@@ -63,6 +69,7 @@ public class BuildService {
     private final BuildRepository buildRepository;
     private final BuildRequestPolicy buildRequestPolicy;
     private final BuildDigestHelper buildDigestHelper;
+    private final LegalNoticeHelper legalNoticeHelper;
     private final ObjectStore objectStore;
     private final StructuredDocumentConverter structuredDocumentConverter;
     private final PackDocumentConverter packDocumentConverter;
@@ -282,10 +289,15 @@ public class BuildService {
         );
     }
 
-    /** 구조 산출물과 Pack 문서의 canonical JSON과 hash, JSON 왕복이 같지 않으면 IllegalStateException */
+    /**
+     * 구조 산출물과 Pack 문서의 canonical JSON과 hash, 원본과 문서가 푼 include의 알림 줄
+     * JSON 왕복이 같지 않으면 IllegalStateException, inputs는 canonicalUrl로 찾는 파싱 입력
+     */
     public ArtifactRow prepareArtifact(
+            SourceDocument document,
             StructuredDocument structured,
-            PackDocument packDocument
+            PackDocument packDocument,
+            Map<String, SourceDocument> inputs
     ) {
 
         String structuredJson = roundTrip(
@@ -307,8 +319,63 @@ public class BuildService {
                         .sha256(structuredJson),
                 packDocumentJson,
                 CanonicalJson
-                        .sha256(packDocumentJson)
+                        .sha256(packDocumentJson),
+                notices(
+                        document,
+                        structured,
+                        inputs
+                )
         );
+    }
+
+    // 원본과 문서가 푼 include마다 알림 줄이 있는 파일, include는 URL 하나에 한 번
+    private List<SourceNotice> notices(
+            SourceDocument document,
+            StructuredDocument structured,
+            Map<String, SourceDocument> inputs
+    ) {
+
+        List<SourceDocument> files = new ArrayList<>();
+        files
+                .add(document);
+        Set<String> urls = new HashSet<>();
+
+        for (ResolvedInclude include : structured
+                .provenance()
+                .includes()) {
+            SourceDocument input = inputs
+                    .get(include
+                            .url());
+
+            if (input != null && urls
+                    .add(include
+                            .url())) {
+                files
+                        .add(input);
+            }
+        }
+
+        List<SourceNotice> notices = new ArrayList<>();
+
+        for (SourceDocument file : files) {
+            List<String> lines = legalNoticeHelper
+                    .notices(file
+                            .rawBytes());
+
+            if (!lines
+                    .isEmpty()) {
+                notices
+                        .add(new SourceNotice(
+                                file
+                                        .canonicalUrl(),
+                                file
+                                        .rawSha256(),
+                                lines
+                        ));
+            }
+        }
+
+        return notices;
     }
 
     /** 보류 문서의 산출물 행 */
@@ -320,7 +387,9 @@ public class BuildService {
                 null,
                 null,
                 null,
-                null
+                null,
+                List
+                        .of()
         );
     }
 
@@ -337,6 +406,13 @@ public class BuildService {
                         documentId,
                         artifact
                 )) {
+            buildRepository
+                    .insertNotices(
+                            buildId,
+                            artifact
+                                    .notices()
+                    );
+
             return;
         }
 
@@ -460,6 +536,11 @@ public class BuildService {
                                 buildId,
                                 "EMBED"
                         )
+                        .orElse(null),
+                buildRepository
+                        .notices(buildId),
+                buildRepository
+                        .legalTexts(buildId)
                         .orElse(null)
         );
     }

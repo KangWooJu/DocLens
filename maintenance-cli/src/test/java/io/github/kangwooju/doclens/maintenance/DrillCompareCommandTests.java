@@ -68,7 +68,7 @@ class DrillCompareCommandTests {
                         "INSERT INTO scheduler.runs (run_id, schedule_key, slot_key, collection_request, created_at, updated_at, next_attempt_at) "
                                 + "VALUES ('00000000-0000-0000-0000-000000000001', 'daily', 'manual:extra', '{}', "
                                 + "'2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')",
-                        "DELETE FROM pipeline.flyway_schema_history WHERE version::int = 4",
+                        "DELETE FROM pipeline.flyway_schema_history WHERE version::int = 5",
                         "SET session_replication_role = replica",
                         "UPDATE pipeline.builds SET publication_sequence = NULL, published_at = NULL WHERE build_id = '" + FIXTURE
                                 .latestPublished()
@@ -216,8 +216,8 @@ class DrillCompareCommandTests {
                 JSON
                         .readTree("""
                                 [{"kind": "rows", "object": "scheduler.runs", "production": %d, "drill": %d},
-                                 {"kind": "flyway", "object": "pipeline", "production": 4, "drill": 3},
-                                 {"kind": "rows", "object": "pipeline.flyway_schema_history", "production": 4, "drill": 3},
+                                 {"kind": "flyway", "object": "pipeline", "production": 5, "drill": 4},
+                                 {"kind": "rows", "object": "pipeline.flyway_schema_history", "production": 5, "drill": 4},
                                  {"kind": "publication", "object": "%s", "production": %d, "drill": %d}]
                                 """
                                 .formatted(

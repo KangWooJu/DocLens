@@ -33,6 +33,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildState;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ExportTarget;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
@@ -43,6 +44,7 @@ import io.github.kangwooju.doclens.pipeline.pack.exception.BuildNotExportableExc
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildPendingException;
 import io.github.kangwooju.doclens.pipeline.pack.exception.PublicationConflictException;
 import io.github.kangwooju.doclens.pipeline.pack.service.BuildService;
+import io.github.kangwooju.doclens.pipeline.pack.service.LegalGateService;
 import io.github.kangwooju.doclens.pipeline.pack.service.PackExportService;
 import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
 import io.github.kangwooju.doclens.pipeline.pack.service.PublicationService;
@@ -61,6 +63,7 @@ import lombok.extern.slf4j.Slf4j;
  * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
  * 임베딩이 켜져 있으면 PARSE_CHUNK와 SEAL 사이에 EMBED 단계
  * 발행한 Build마다 앞 발행 Build와의 원본 차이 `snapshotDiff` 로그 한 줄
+ * manifest 게시 전 발행 관문 C1 검사, 지금은 보고 전용
  */
 @Slf4j
 @Component
@@ -82,6 +85,7 @@ public class PackBuildFacade {
     private final CollectedRunService collectedRunService;
     private final PublicationService publicationService;
     private final EmbedService embedService;
+    private final LegalGateService legalGateService;
 
     // readyRun마다 처리 하나, 인스턴스 하나 기준이고 항목이 readyRun마다 하나라 하루 하나씩 늘어남, 인스턴스가 둘이 되면 PostgreSQL advisory lock
     private final ConcurrentMap<String, ReentrantLock> inFlight = new ConcurrentHashMap<>();
@@ -941,11 +945,16 @@ public class PackBuildFacade {
                 .status());
     }
 
-    // 발행한 Build의 manifest 게시 뒤 receipt, 활성화 작업은 아직 없어 null
+    // 발행 관문 C1 검사 뒤 발행한 Build의 manifest 게시와 receipt, 활성화 작업은 아직 없어 null
     private ProcessingReceipt receipt(
             BuildRequest request,
             BuildRow published
     ) {
+
+        legalGate(
+                request,
+                published
+        );
 
         long started = stageStart(
                 "MANIFEST",
@@ -985,6 +994,62 @@ public class PackBuildFacade {
                         )),
                 manifest
         );
+    }
+
+    // 발행 관문 C1, 문서와 include 원본을 다시 읽어 검사하고 보고, 보고 전용이라 검사 실패도 WARN만 남기고 발행 진행
+    private void legalGate(
+            BuildRequest request,
+            BuildRow published
+    ) {
+
+        long started = stageStart(
+                "LEGAL_GATE",
+                published
+                        .buildId()
+        );
+
+        try {
+            List<SourceEntry> entries = new ArrayList<>(request
+                    .sources());
+            entries
+                    .addAll(request
+                            .includes());
+            LegalReport report = legalGateService
+                    .check(
+                            request,
+                            published,
+                            buildService
+                                    .readSources(
+                                            published,
+                                            entries
+                                    )
+                    );
+            stageEnd(
+                    "LEGAL_GATE",
+                    published
+                            .buildId(),
+                    started,
+                    " violations=" + report
+                            .violations()
+                            .size()
+            );
+        } catch (RuntimeException exception) {
+            log
+                    .warn(
+                            "legalGate buildId={} check failed: {}",
+                            published
+                                    .buildId(),
+                            exception
+                                    .toString()
+                    );
+            stageEnd(
+                    "LEGAL_GATE",
+                    published
+                            .buildId(),
+                    started,
+                    " failed=true"
+            );
+        }
     }
 
     // 원본 bytes가 rawSha256과 달라 Build 실패 기록 뒤 현재 상태
@@ -1028,8 +1093,11 @@ public class PackBuildFacade {
 
             return buildService
                     .prepareArtifact(
+                            read
+                                    .document(),
                             structured,
-                            packDocument
+                            packDocument,
+                            inputs
                     );
         } catch (DocumentHoldException exception) {
             return buildService
