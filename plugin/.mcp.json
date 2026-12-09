@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "doclens": {
+      "command": "${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/runtime/bin/java",
+      "args": [
+        "-jar",
+        "${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/app/mcp-server.jar"
+      ],
+      "env": {
+        "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache",
+        "DOCLENS_CHANNEL_URL": "https://github.com/KangWooJu/DocLens/releases/download",
+        "DOCLENS_PACKS": "spring-boot-4.1.2"
+      }
+    }
+  }
+}

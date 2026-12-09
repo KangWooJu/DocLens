@@ -1,0 +1,11 @@
+{
+  "name": "doclens",
+  "version": "0.0.0-unpinned",
+  "description": "Version-exact search over official technical documentation (Spring Boot first) through a local MCP server, with citations",
+  "author": {
+    "name": "KangWooJu"
+  },
+  "homepage": "https://github.com/KangWooJu/DocLens",
+  "repository": "https://github.com/KangWooJu/DocLens",
+  "license": "Apache-2.0"
+}
