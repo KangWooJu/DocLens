@@ -72,6 +72,17 @@ def runtime_tar(with_java=True):
     return out.getvalue()
 
 
+def unpinned_lock():
+    """The committed assets.lock with the server row set back to placeholders, so the test holds after a pin PR too"""
+    lines = []
+    for line in LOCK.read_bytes().split(b"\n"):
+        fields = line.split()
+        if fields[:1] == [b"server"]:
+            line = b"  ".join(fields[:3] + [b"<bytes>", b"<sha256>"] + fields[5:])
+        lines.append(line)
+    return b"\n".join(lines)
+
+
 class Release(http.server.BaseHTTPRequestHandler):
     """GET with Range; `failures[path]` lists status codes answered before the file."""
 
@@ -368,7 +379,7 @@ class FetchShTests(unittest.TestCase):
     def test_unpinned_lock_exits_2(self):
         for shell in SHELLS:
             with self.subTest(shell=shell):
-                process, data = self.run_fetch(shell, ["server"], LOCK.read_bytes())
+                process, data = self.run_fetch(shell, ["server"], unpinned_lock())
                 self.assertEqual((2, ""), (process.returncode, process.stdout))
                 self.assertEqual(["mcp-server.jar", "unpinned"], self.log(data)[0][3:5])
 
