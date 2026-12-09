@@ -1394,6 +1394,7 @@ class PackUpdateFacadeTests {
                         s3
                                 .endpoint()
                 ),
+                null,
                 new UpdateProperties.Update(TIMEOUT),
                 List
                         .of()
@@ -1537,6 +1538,7 @@ class PackUpdateFacadeTests {
                 new UpdateProperties(
                         valid
                                 .s3(),
+                        null,
                         new UpdateProperties.Update(
                                 UpdateProperties.DEFAULT_TIMEOUT,
                                 "soon"
@@ -2015,6 +2017,7 @@ class PackUpdateFacadeTests {
                         null,
                         null
                 ),
+                null,
                 new UpdateProperties.Update(TIMEOUT),
                 List
                         .of()

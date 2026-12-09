@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Configuration;
 import io.github.kangwooju.doclens.mcp.global.mcp.dto.ProtocolStreams;
 import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
 import io.github.kangwooju.doclens.mcp.global.response.ToolResponses;
+import io.github.kangwooju.doclens.mcp.notice.resource.NoticesResource;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
@@ -17,7 +18,7 @@ import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
 import tools.jackson.databind.json.JsonMapper;
 
-/** STDIO MCP 서버 구성, SDK 입력 검증은 끄고 Tool에서 직접 검사 */
+/** STDIO MCP 서버 구성, SDK 입력 검증은 끄고 Tool에서 직접 검사, resource 목록 변경 알림 켬 */
 @Configuration
 public class McpServerConfiguration {
 
@@ -50,14 +51,15 @@ public class McpServerConfiguration {
         );
     }
 
-    // Tool을 등록한 동기 MCP 서버
+    // Tool과 출처 기록 resource 틀을 등록한 동기 MCP 서버
     @Bean(destroyMethod = "closeGracefully")
     McpSyncServer mcpServer(
             ProtocolStreams streams,
             McpJsonMapper jsonMapper,
             ServerIdentity identity,
             ToolResponses toolResponses,
-            List<McpToolEndpoint> tools
+            List<McpToolEndpoint> tools,
+            NoticesResource noticesResource
     ) {
 
         return McpServer
@@ -75,6 +77,10 @@ public class McpServerConfiguration {
                 .capabilities(ServerCapabilities
                         .builder()
                         .tools(false)
+                        .resources(
+                                false,
+                                true
+                        )
                         .build())
                 .jsonMapper(jsonMapper)
                 .validateToolInputs(false)
@@ -82,6 +88,8 @@ public class McpServerConfiguration {
                         .stream()
                         .map(McpToolEndpoint::specification)
                         .toList())
+                .resourceTemplates(noticesResource
+                        .template())
                 .build();
     }
 }

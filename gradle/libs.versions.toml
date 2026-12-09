@@ -6,6 +6,9 @@ archunit = "1.5.1"
 jsoup = "1.24.1"
 asciidoctorj = "3.0.1"
 aws-sdk = "2.59.7"
+onnxruntime = "1.32.0"
+djl = "0.41.0"
+license-report = "3.1.6"
 
 [libraries]
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -15,7 +18,10 @@ mcp-json-jackson3 = { module = "io.modelcontextprotocol.sdk:mcp-json-jackson3", 
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 asciidoctorj = { module = "org.asciidoctor:asciidoctorj", version.ref = "asciidoctorj" }
 aws-sdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
+djl-tokenizers = { module = "ai.djl.huggingface:tokenizers", version.ref = "djl" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "license-report" }

@@ -1,10 +1,12 @@
 package io.github.kangwooju.doclens.pipeline.pack;
 
 import java.util.List;
+import java.util.Optional;
 
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.chunk.converter.ChunkJsonConverter;
 import io.github.kangwooju.doclens.pipeline.chunk.helper.BlockRenderHelper;
 import io.github.kangwooju.doclens.pipeline.chunk.helper.ChunkPackHelper;
@@ -38,7 +40,11 @@ public final class BuildFixtures {
 
         return new ProcessingConfigService(
                 new ParserProfileStore(),
-                new ProcessingConfigPolicy()
+                new LegalCopyStore(),
+                new ProcessingConfigPolicy(),
+                Optional
+                        .empty(),
+                16
         );
     }
 

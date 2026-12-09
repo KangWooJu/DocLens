@@ -8,20 +8,21 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.4.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.5.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
-  <img src="https://img.shields.io/badge/license-MIT-F3E7D3?style=flat-square&labelColor=0E1512" alt="MIT license">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F3E7D3?style=flat-square&labelColor=0E1512" alt="Apache-2.0 license"></a>
 </p>
 
 <p align="center">
   <a href="#why">Why</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#install-as-a-claude-code-plugin">Install</a> ·
   <a href="#status">Status</a> ·
   <a href="#repository-layout">Layout</a> ·
   <a href="#build-from-source">Build</a> ·
-  <a href="#license">License</a>
+  <a href="#license-and-notices">License</a>
 </p>
 
 <p align="center">
@@ -35,7 +36,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official Spring docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the Spring project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> DocLens is in early development. `v0.4.0` runs the whole build side (scheduler, collector, pipeline) locally or on three AWS VMs. The local MCP server installs the newest Pack from S3 at startup and searches it, and the `spring-research` Agent Skill guides Claude Code through it. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
+> DocLens is in early development. From `v0.5.0` it installs as a Claude Code plugin: two commands, no keys, no Java to install on macOS and Linux. The plugin's first session downloads the local MCP server, a Java runtime and the search model, and the server installs the newest Pack from this repository's public GitHub Releases and searches it with hybrid (BM25 and vector) search. The `/doclens:research` skill guides Claude Code through it. The build side (scheduler, collector, pipeline) runs locally or on three AWS VMs. Covered today: the Spring Boot 4.1.2 reference documentation. Anything marked *planned* does not work yet.
 
 ## Why
 
@@ -91,9 +92,10 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | F | `scheduler-server` and a local end-to-end run | Done ([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | Deployment on AWS | Done ([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
 | | MCP: update from S3 at startup, `get_document_section`, optional source pointers | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02; gap web step in [`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | Agent Skill: [`plugin/skills/research`](plugin/skills/research/SKILL.md) (`spring-research` up to `v0.4.0`) | Done ([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02; gap web step in [`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | MCP: compact search results (`includeProvenance` default `false`) | Done ([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | Agent evaluation harness ([`eval/`](eval/README.md)) and pipeline bench ([`bench/pipeline/`](bench/pipeline/README.md)) | Done ([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | Claude Code plugin with first-run downloads, public Pack Release channel, hybrid search by default, jlink Java runtimes, Apache-2.0 | Done ([`v0.5.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0), 2026-12-10) |
 
 ## Repository layout
 
@@ -106,6 +108,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | `collector/` | Python collector for the documentation sources on GitHub |
 | `contracts/` | JSON Schemas, examples and golden vectors shared across languages |
 | `tools/` | Contract checker |
+| `plugin/` | Claude Code plugin: the Agent Skill, the MCP server definition and the first-run download script (from `v0.5.0`) |
+| `.claude-plugin/` | Marketplace file that lists the plugin |
 | `maintenance-cli/` | Operator tool *(planned)* |
 
 ## Build from source
@@ -140,7 +144,7 @@ Requires Docker with Compose. Copy `.env.example` to `.env` and fill in the coll
    mkdir -p .local && (cd collector && uv run python -m collector request <sourceId>...) > .local/collection-request.json
    ```
 
-3. Start, then copy the `sha256:…` from `docker compose logs pipeline | grep 'processing config'` into `.env` as `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH` and restart the scheduler (`docker compose --profile app up -d scheduler`):
+3. Start, then copy the `sha256:…` from `docker compose logs pipeline | grep 'processing config'` into `.env` as `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH` and restart the scheduler (`docker compose --profile app up -d scheduler`). Repeat this after every update that changes the hash (a parser, profile, pinned legal copy or fixed legal text change); until then the pipeline rejects processing requests with a `processingConfigHash` mismatch:
 
    ```bash
    ./gradlew :pipeline:bootJar :scheduler-server:bootJar
@@ -153,17 +157,94 @@ Requires Docker with Compose. Copy `.env.example` to `.env` and fill in the coll
    docker compose run --rm scheduler --spring.profiles.active=command collect-now <label>
    ```
 
+The postgres service runs PostgreSQL 17 with pgvector (`pgvector/pgvector:0.8.7-pg17-trixie`, same Debian base as `postgres:17`), so an existing `postgres-data` volume opens unchanged; `docker compose up -d postgres` recreates the container on the new image.
+
 The pipeline and scheduler containers run the jars in `pipeline/build/libs` and `scheduler-server/build/libs`. Do not rebuild them while the stack runs; stop it first with `docker compose --profile app --profile worker down`.
 
 The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when given a certificate and key (`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), and the collector signs S3 requests for `DOCLENS_S3_REGION` (unset means `us-east-1`).
 
+## Install as a Claude Code plugin
+
+In Claude Code:
+
+```text
+/plugin marketplace add KangWooJu/DocLens
+/plugin install doclens@doclens
+```
+
+Or in a terminal: `claude plugin marketplace add KangWooJu/DocLens` and `claude plugin install doclens@doclens`.
+
+The plugin bundles the `/doclens:research` skill and the DocLens MCP server. Its first session downloads, in the background, a Java runtime, the server jar and the search model (`intfloat/multilingual-e5-small`, 487,351,240 bytes) into `~/.claude/plugins/data/doclens-doclens/`, and checks each file against the byte size and SHA-256 pinned in [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock). The server installs Packs from this repository's public GitHub Releases, with no keys or environment variables. The first session has no DocLens tools yet; see [If DocLens tools are missing](#if-doclens-tools-are-missing). To skip the model (searches then use BM25), set `DOCLENS_SKIP_MODEL=1` in your shell or in the `env` of your Claude Code settings. Newer versions arrive with `/plugin marketplace update doclens`; a running session keeps the version it started with.
+
+Then ask in Claude Code, for example `/doclens:research How do I expose only the health endpoint over HTTP?`
+
+### Supported platforms
+
+| Platform | Status | Java |
+|---|---|---|
+| macOS on Apple silicon (arm64) | Supported | Downloaded by the plugin (jlink runtime) |
+| Linux x64 and arm64 with glibc | Supported | Downloaded by the plugin (jlink runtime) |
+| Windows x64 | In testing | Your own Java 21 or later (`JAVA_HOME` or `java` on `PATH`), copied into the plugin's data directory; needs Git for Windows |
+| Intel Mac (osx-x64) | **Not supported** | ONNX Runtime 1.32.0 ships no osx-x64 native library |
+| Linux with musl libc (Alpine and others) | Not supported | |
+
+### Moving from v0.4.0
+
+Up to `v0.4.0` the server jar, the model and the `spring-research` skill were installed by hand. Before installing the plugin:
+
+1. `claude mcp remove doclens` (with the scope you added it in), so the plugin's server and tools do not appear twice.
+2. `rm -r ~/.claude/skills/spring-research`: the old skill names the old tool names (`mcp__doclens__…`).
+3. Install the plugin as above.
+4. Optional, to skip downloading the model again: `mkdir -p ~/.claude/plugins/data/doclens-doclens/cache/models` and
+   `cp -R ~/Library/Caches/doclens/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27 ~/.claude/plugins/data/doclens-doclens/cache/models/`.
+   The plugin checks the copied files' size and hash once and downloads them again if they differ.
+5. Optional: delete `~/Library/Caches/doclens`; the plugin uses its own cache.
+
+Operators with their own S3 bucket keep registering the server by hand with `DOCLENS_S3_*` ([Use the MCP server](#use-the-mcp-server)); vector Packs need a `v0.5.0` or later server.
+
+### If DocLens tools are missing
+
+The first session after installing downloads the Java runtime and the server in the background,
+so DocLens tools are missing in that session. This is expected.
+
+1. When the download finishes, the plugin passes a note to Claude, and Claude tells you on your next message.
+   You can also check `~/.claude/plugins/data/doclens-doclens/fetch.log` for an `ok` line for `mcp-server.jar`.
+   If you installed the plugin inside a running session, run `/clear` first.
+2. Run `/mcp`, select `plugin:doclens:doclens` and reconnect it.
+3. Restarting Claude Code does not help here. Claude Code skips a plugin server that failed in the last
+   15 minutes, so a new session within 15 minutes still has no DocLens tools. Reconnect it with `/mcp`.
+4. In a terminal, `claude mcp list` tries every server once, regardless of the 15-minute rule,
+   and shows whether DocLens can start.
+5. Download problems: read the last lines of `~/.claude/plugins/data/doclens-doclens/fetch.log`.
+   `fail` shows the curl exit code and HTTP status, `busy` means another session is downloading.
+6. To start over, delete `~/.claude/plugins/data/doclens-doclens/` and start a new session.
+
+Headless use (`claude -p` only): a `-p` run stops the background download when it ends, so the search
+model may never finish. Run the download once in a terminal (it prints one line of JSON when it is done):
+
+    CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/doclens-doclens \
+      sh ~/.claude/plugins/cache/doclens/doclens/<version>/scripts/fetch.sh runtime server model
+
+Behind a proxy: the download script uses curl, which reads `HTTPS_PROXY`. Java does not, and on Linux
+`-Djava.net.useSystemProxies=true` does not either. Set `JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>`.
+On macOS and Windows `-Djava.net.useSystemProxies=true` uses the system proxy settings instead.
+If your network replaces TLS certificates with a corporate CA:
+- Windows: `-Djavax.net.ssl.trustStoreType=Windows-ROOT` uses the Windows ROOT certificate store.
+- macOS: `-Djavax.net.ssl.trustStoreType=KeychainStore` only when every connection goes through the corporate CA
+  and that CA is in your keychain (with JDK 21.0.2 the Keychain store did not hold the public roots).
+- Any OS: copy `<java.home>/lib/security/cacerts`, add the CA with
+  `keytool -importcert -keystore <copy> -storepass changeit -alias corporate-ca -file <ca.pem>`
+  and pass `-Djavax.net.ssl.trustStore=<copy>`.
+
 ## Use the MCP server
 
-Packs are not published publicly. The server installs them from your own deployment's S3 bucket at startup, or you install one by hand. Requires JDK 21. Download the server jar from the [`v0.4.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
+The plugin above sets all of this up. Use this section to run the server by hand: with your own deployment's S3 bucket, with the public Pack channel outside the plugin, or with a Pack you install yourself. See [Supported platforms](#supported-platforms). Without the plugin, every platform needs JDK 21.
+
+Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [`v0.5.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/mcp-server-0.4.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/mcp-server-0.5.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
@@ -185,15 +266,42 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    | `DOCLENS_S3_REGION` | Signing region | Required with a bucket, otherwise `UPDATE_FAILED` |
    | `DOCLENS_S3_PROFILE` | Profile in `~/.aws/credentials` or `~/.aws/config`. `AWS_PROFILE` and the default credential chain are never used. A profile without credentials gives `UPDATE_FAILED` | Required with a bucket, otherwise `UPDATE_FAILED` |
    | `DOCLENS_S3_ENDPOINT` | Optional S3-compatible endpoint, path-style (local S3Mock: `http://127.0.0.1:9090`). Endpoint URLs configured elsewhere (`AWS_ENDPOINT_URL*`, `endpoint_url` in a profile) are ignored | The regional AWS S3 endpoint |
+   | `DOCLENS_CHANNEL_URL` | Public GitHub Release channel instead of S3, no credentials: `https://github.com/<owner>/<repo>/releases/download` (one trailing `/` is ignored). Setting it together with `DOCLENS_S3_BUCKET` gives `UPDATE_FAILED` (`CONFIG_INVALID`) | No channel |
    | `DOCLENS_PACKS` | Comma-separated packIds, `<project>-<x.y.z>` | The packIds already installed |
    | `DOCLENS_UPDATE_TIMEOUT` | Limit for the whole update, waiting for the install lock included (`60s`, `2m`; a bare number is seconds). An invalid value keeps `60s` and gives `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | Cache root, an absolute path | `~/Library/Caches/doclens` on macOS, `%LOCALAPPDATA%\doclens\cache` on Windows, `$XDG_CACHE_HOME/doclens` or `~/.cache/doclens` elsewhere |
+   | `DOCLENS_SEARCH_MODE` | `bm25`, `vector` or `hybrid`. An unknown value answers with `bm25` | `hybrid` |
+   | `DOCLENS_MODEL_DIR` | Folder with the search model files below, an absolute path (a relative path is ignored) | `<cache>/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27` |
 
    Without `DOCLENS_S3_ENDPOINT` the server uses the standard AWS partition endpoint `s3.<region>.amazonaws.com` only; for any other endpoint set `DOCLENS_S3_ENDPOINT`.
+
+   Search mode. From `v0.5.0` the default is `hybrid`: exact identifier matches first, then BM25 and vector results merged by reciprocal rank fusion (k = 60). The model is never bundled with the jar or a Pack; download `intfloat/multilingual-e5-small` (MIT) at revision `ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3` from Hugging Face into `DOCLENS_MODEL_DIR`:
+
+   ```bash
+   dir="$DOCLENS_CACHE/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27"
+   base=https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3
+   mkdir -p "$dir/onnx"
+   curl -fL -o "$dir/onnx/model.onnx" "$base/onnx/model.onnx"
+   curl -fL -o "$dir/tokenizer.json" "$base/tokenizer.json"
+   ```
+
+   | File | Bytes | SHA-256 |
+   |---|---:|---|
+   | `onnx/model.onnx` | 470,268,510 | `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` |
+   | `tokenizer.json` | 17,082,730 | `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39` |
+
+   The server checks both hashes at startup. Without the model, with a wrong file, or for a Pack built without vectors, that Pack answers with BM25 and the server still becomes `READY`: `get_status` shows `search.modeRequested` and, per Build, `modeEffective` with a `reason` (`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`), and each `search_docs` response that differs from the request carries `retrieval` with the same reason. Set `DOCLENS_SEARCH_MODE=bm25` to keep the `v0.4.0` behaviour and output byte for byte. The server sets `ORT_DISABLE_TELEMETRY=1` itself before loading ONNX Runtime. On the `spring-boot` `4.1.2` Pack with vectors (macOS, measured 2026-12-09), `hybrid` added about 680 MiB of resident memory and moved `READY` from 1.9 s to 4.2 s.
 
    These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`.
 
    If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
+
+   Public channel. The first public Pack Release, [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), holds publication 1 with vectors (`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). With `DOCLENS_CHANNEL_URL` the server reads the same manifests and Packs from Release `pack-<packId>` of that repository: `packs/<packId>/publications/<n>.json` becomes asset `publication-<n>.json` and `packs/<packId>/<buildId>/<sha256>.pack` becomes `<buildId>.<sha256>.pack`. It uses the JDK's `HttpURLConnection`, https only, and follows exactly one redirect, to `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; any other redirect fails with `REDIRECT_REFUSED`. The size, sha256 and content checks are the same as for S3. `packs/`, `tmp/`, `install.lock` and `update-state.json` then live under `<cache>/channels/<first 12 hex digits of the URL's SHA-256>/`, so switching between the channel and S3 keeps each one's installed Packs and never gives `MANIFEST_CHANGED`. Models and logs stay under `<cache>`. Switching from one S3 bucket to another still needs a different `DOCLENS_CACHE`.
+
+   Proxy and TLS. Java does not read `HTTPS_PROXY`, and on Linux `-Djava.net.useSystemProxies=true` does not either (checked with JDK 21 on macOS and Temurin 21 on Linux). Pass the proxy as system properties, for example `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`; the JVM prints `Picked up JAVA_TOOL_OPTIONS` on stderr, never on the protocol stdout. On macOS and Windows `-Djava.net.useSystemProxies=true` uses the system proxy settings instead. If your network replaces TLS certificates with a corporate CA:
+   - Windows: `-Djavax.net.ssl.trustStoreType=Windows-ROOT` uses the current user's Windows ROOT certificate store instead of the JDK's CA list.
+   - macOS: `-Djavax.net.ssl.trustStoreType=KeychainStore` uses the macOS Keychain instead of the JDK's CA list. With JDK 21.0.2 it did not hold the public roots (the TLS handshake with github.com failed), so use it only when every connection goes through the corporate CA and that CA is in your keychain.
+   - Any OS: copy `<java.home>/lib/security/cacerts`, add the CA with `keytool -importcert -keystore <copy> -storepass changeit -alias corporate-ca -file <ca.pem>` and pass `-Djavax.net.ssl.trustStore=<copy>`.
 
 2. Manual install, with updates off (no `DOCLENS_S3_BUCKET`). The server reads `packs/<packId>/<buildId>/<sha256>.pack` under `DOCLENS_CACHE` and checks each file's sha256 at startup:
 
@@ -201,7 +309,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.4.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.5.0.jar
    ```
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.
@@ -212,11 +320,11 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 ## Use the Agent Skill
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md) is a Claude Code skill for the MCP server above. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. When the Pack does not confirm a claim, the agent drops it if the answer does not depend on it, checks it on the web if the conclusion or fix depends on it (at most 1 `WebSearch` and 2 `WebFetch`, official sources only: the Spring Boot source on GitHub at the project's version tag first, then the docs.spring.io page of that version), and lists whatever is still open in a short "Further lookups" list at the end (what, version, where, how the answer changes). It never tells the user to check something themselves. The skill in `v0.3.0` is the earlier one without this web step.
+[`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md) is a Claude Code skill for the MCP server above. The plugin installs it as `/doclens:research` (from `v0.5.0`); up to `v0.4.0` it was a separate file named `spring-research`. It tells the agent to check `get_status`, read the Spring Boot version from your Gradle or Maven build and list the installed versions in one first turn, confirm that exact version is installed without switching versions, batch independent searches in one turn, search with `search_docs`, widen a hit with `get_document_section`, cite URL, heading path and version for each claim and the `buildId` once per answer, and end with the complete answer, never a progress note. When the Pack does not confirm a claim, the agent drops it if the answer does not depend on it, checks it on the web if the conclusion or fix depends on it (at most 1 `WebSearch` and 2 `WebFetch`, official sources only: the Spring Boot source on GitHub at the project's version tag first, then the docs.spring.io page of that version), and lists whatever is still open in a short "Further lookups" list at the end (what, version, where, how the answer changes). It never tells the user to check something themselves. The skill in `v0.3.0` is the earlier one without this web step.
 
 It needs an MCP server with `get_document_section`, `parentSectionId` and `includeSourcePointer`: `v0.3.0` or later, or one built from source. The `v0.2.0` jar does not work with it.
 
-Install it from the [`v0.4.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), or copy the file from this repository to the same path:
+Without the plugin (for example with a server you registered by hand), install the `v0.4.0` skill from the [`v0.4.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0):
 
 ```bash
 curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/spring-research-SKILL.md
@@ -225,7 +333,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
 
-Run it in Claude Code as `/spring-research <question>`. Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for two last lines: the DocLens call counts and estimated tokens, then `Web: <s>/1 search, <f>/2 fetch`. The web caps are instructions only; Claude Code does not enforce them unless you add a hook.
+Run it in Claude Code as `/spring-research <question>` (`/doclens:research <question>` with the plugin). Per question it tells the agent to stop at 6 `search_docs` and `get_document_section` calls combined or 24,000 estimated tokens in total. These caps are temporary and not measured yet. It also asks for two last lines: the DocLens call counts and estimated tokens, then `Web: <s>/1 search, <f>/2 fetch`. The web caps are instructions only; Claude Code does not enforce them unless you add a hook.
 
 ## Deploy to AWS
 
@@ -284,12 +392,50 @@ One real run on 2026-11-27 (KST): Spring Boot `v4.1.2` reference docs at commit 
 
 The Build stays well under the 120 s processing read timeout, so the timeout is unchanged.
 
-## License
+## License and notices
 
-[MIT](LICENSE)
+DocLens code is licensed under the [Apache License 2.0](LICENSE). Releases up to and including
+`v0.4.0` were published under the MIT License, and those grants stay as they were.
 
-DocLens code is MIT. The documentation inside a Pack is not: it comes from the Spring Boot reference documentation and examples in [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot), Copyright 2012-present the original author or authors, licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). DocLens converts the AsciiDoc sources and splits them into sections and chunks; every Pack records this notice, and every document URL pins the source commit.
+- [LICENSE](LICENSE): Apache License 2.0 for DocLens code.
+- [NOTICE](NOTICE): required notices, including the Spring Boot NOTICE for the documentation in Packs.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): licenses and notices of the libraries bundled in the `mcp-server` jar and of the Java runtime archives.
+- [Disclaimer](docs/legal/DISCLAIMER.md): purpose, non-affiliation and trademark attribution.
+- [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): where Pack content comes from and how it is collected.
+- [Model attribution](docs/legal/MODEL_ATTRIBUTION.md): the search model, its license and how it is downloaded.
 
-DocLens does not collect from docs.spring.io. Citation links may point there so you can read the rendered page.
+<details>
+<summary>Documentation inside Packs</summary>
 
-DocLens is not affiliated with or endorsed by the Spring project or Broadcom. Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+Packs contain text and code examples from the Spring Boot reference documentation in
+[spring-projects/spring-boot](https://github.com/spring-projects/spring-boot), licensed under the
+Apache License 2.0. DocLens converts the AsciiDoc sources and splits them into sections and chunks.
+Every Pack carries this attribution, and every document URL pins the source commit.
+
+The source is GitHub only: DocLens does not collect from docs.spring.io. Citation links may point
+there so you can read the rendered page. Automated access follows the GitHub Terms of Service and
+rate limits, a fixed allow-list of hosts and paths, and a minimum interval between requests to the
+same host.
+
+</details>
+
+<details>
+<summary>Purpose, trademarks and affiliation</summary>
+
+DocLens is a non-commercial personal project that aims to cut the tokens AI agents spend on
+documentation lookups and to make their answers more reliable. Rights to the source documentation
+stay with its original authors (the Spring project contributors, VMware and Broadcom).
+This describes the project; it does not restrict anyone's use under the licenses above.
+DocLens is not affiliated with or endorsed by the Spring project, VMware or Broadcom.
+Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+
+</details>
+
+<details>
+<summary>Search model</summary>
+
+The `hybrid` search mode uses `intfloat/multilingual-e5-small` (MIT, per its model card) at revision
+`ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3`. It is never bundled; it is downloaded from Hugging Face
+on your machine, and the server checks its SHA-256.
+
+</details>

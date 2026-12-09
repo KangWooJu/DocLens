@@ -19,6 +19,8 @@ import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
 import io.github.kangwooju.doclens.mcp.pack.dto.PackUpdateState;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
+import io.github.kangwooju.doclens.mcp.search.service.QueryEmbeddingService;
+import io.github.kangwooju.doclens.mcp.update.dto.LockedUpdate;
 import io.github.kangwooju.doclens.mcp.update.dto.ProbeResult;
 import io.github.kangwooju.doclens.mcp.update.dto.PublicationManifest;
 import io.github.kangwooju.doclens.mcp.update.dto.UpdateProperties;
@@ -32,7 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * 시작 시 Pack 갱신 Facade
- * 잠금, 임시 파일 정리, 로컬 훑기, S3 순번 탐색, 필요한 설치와 다시 훑기, 스냅숏 한 번 공개, 상태 기록, 잠금 풀기 순서
+ * 잠금, 임시 파일 정리, 로컬 훑기, S3나 공개 채널 순번 탐색, 필요한 설치와 다시 훑기, 상태 기록, 잠금 풀기, 검색 모델 적재, 스냅숏 한 번 공개 순서
  * 전체 상한(잠금 대기 포함) 안에서 실행, 실패해도 스냅숏은 공개
  */
 @Slf4j
@@ -47,6 +49,8 @@ public class PackUpdateFacade {
     private final PackInstallService packInstallService;
 
     private final UpdateProperties updateProperties;
+
+    private final QueryEmbeddingService queryEmbeddingService;
 
     /** 갱신 한 번과 스냅숏 공개, 갱신이 꺼졌거나 잠금을 못 잡으면 로컬 훑기 결과만 공개 */
     public void update() {
@@ -69,7 +73,6 @@ public class PackUpdateFacade {
                 );
 
         if (!updateProperties
-                .s3()
                 .enabled()) {
             publishLocal(
                     previous,
@@ -120,8 +123,10 @@ public class PackUpdateFacade {
             return;
         }
 
+        LockedUpdate locked = null;
+
         try (FileChannel held = lock) {
-            updateLocked(
+            locked = updateLocked(
                     attemptedAt,
                     deadlineNanos
             );
@@ -134,10 +139,20 @@ public class PackUpdateFacade {
                                     .getName()
                     );
         }
+
+        if (locked != null) {
+            prepareAndPublish(
+                    locked
+                            .snapshot(),
+                    locked
+                            .results()
+            );
+        }
     }
 
-    // 잠금 안에서 정리, 기록 다시 읽기, 훑기, 탐색, 설치, 다시 훑기, 공개, 상태 기록
-    private void updateLocked(
+    // 잠금 안에서 정리, 기록 다시 읽기, 훑기, 탐색, 설치, 다시 훑기, 상태 기록, 공개할 스냅숏과 결과 반환
+    // 스냅숏은 잠금 안에서 열었으므로 잠금을 푼 뒤 다른 세션이 정리해도 열린 파일로 읽음
+    private LockedUpdate updateLocked(
             Instant attemptedAt,
             long deadlineNanos
     ) {
@@ -293,13 +308,13 @@ public class PackUpdateFacade {
                     );
         }
 
-        installedPackService
-                .publish(
-                        snapshot,
-                        results
-                );
         writeState(
                 stored,
+                results
+        );
+
+        return new LockedUpdate(
+                snapshot,
                 results
         );
     }
@@ -385,6 +400,29 @@ public class PackUpdateFacade {
                                             : failure
                                                     .name()
                             )
+                    );
+        }
+
+        prepareAndPublish(
+                snapshot,
+                results
+        );
+    }
+
+    // 검색 모델과 벡터 적재 뒤 스냅숏 공개, 적재 실패는 기록만 하고 BM25로 공개
+    private void prepareAndPublish(
+            PackSnapshot snapshot,
+            Map<String, PackUpdateState> results
+    ) {
+
+        try {
+            queryEmbeddingService
+                    .prepare(snapshot);
+        } catch (Exception | LinkageError exception) {
+            log
+                    .error(
+                            "search preparation failed, publishing with bm25",
+                            exception
                     );
         }
 

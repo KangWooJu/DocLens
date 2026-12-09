@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +31,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
+import io.github.kangwooju.doclens.embedding.onnx.OnnxTextEmbedder;
+import io.github.kangwooju.doclens.embedding.onnx.fixture.TinyE5Fixture;
+import io.github.kangwooju.doclens.mcp.notice.NoticePacks;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
+import io.github.kangwooju.doclens.mcp.search.SearchConfiguration;
 import io.github.kangwooju.doclens.mcp.update.FakeS3;
 import io.github.kangwooju.doclens.mcp.update.Publications;
 import tools.jackson.databind.JsonNode;
@@ -705,6 +710,175 @@ class McpStdioProcessTests {
         }
     }
 
+    @Test
+    @DisplayName("출처 기록 resource 목록과 틀, 예전 Pack과 새 Pack 읽기, 목록 변경 알림, JSON-RPC만 쓰는 stdout")
+    void servesPackNoticesOverStdio() throws Exception {
+
+        NoticePacks
+                .install(cacheRoot);
+        process = start();
+        BufferedReader stdout = reader(process);
+        OutputStream stdin = process
+                .getOutputStream();
+
+        JsonNode initialize = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+                        + "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+                        + "\"clientInfo\":{\"name\":\"test\",\"version\":\"1\"}}}"
+        );
+
+        assertTrue(initialize
+                .at("/result/capabilities/resources/listChanged")
+                .asBoolean());
+        send(
+                stdin,
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+        );
+        awaitPublished(
+                stdin,
+                stdout
+        );
+
+        long deadline = System
+                .nanoTime() + TimeUnit.SECONDS
+                        .toNanos(RESPONSE_TIMEOUT_SECONDS);
+        JsonNode listed = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":\"list\",\"method\":\"resources/list\"}"
+        );
+
+        while (listed
+                .at("/result/resources")
+                .size() < 2) {
+            assertTrue(
+                    System
+                            .nanoTime() < deadline,
+                    "resources must be registered after publication"
+            );
+            Thread
+                    .sleep(100);
+            listed = request(
+                    stdin,
+                    stdout,
+                    "{\"jsonrpc\":\"2.0\",\"id\":\"list\",\"method\":\"resources/list\"}"
+            );
+        }
+
+        String oldUri = "doclens://packs/" + NoticePacks.OLD_PACK_ID + "/" + NoticePacks.OLD_BUILD_ID + "/notices";
+        String newUri = "doclens://packs/" + NoticePacks.NEW_PACK_ID + "/" + NoticePacks.NEW_BUILD_ID + "/notices";
+
+        assertEquals(
+                Set
+                        .of(
+                                oldUri,
+                                newUri
+                        ),
+                listed
+                        .at("/result/resources")
+                        .valueStream()
+                        .map(item -> item
+                                .at("/uri")
+                                .asString())
+                        .collect(Collectors
+                                .toSet())
+        );
+        assertEquals(
+                "text/markdown",
+                listed
+                        .at("/result/resources/0/mimeType")
+                        .asString()
+        );
+        assertEquals(
+                "doclens://packs/{packId}/{buildId}/notices",
+                request(
+                        stdin,
+                        stdout,
+                        "{\"jsonrpc\":\"2.0\",\"id\":\"templates\",\"method\":\"resources/templates/list\"}"
+                )
+                        .at("/result/resourceTemplates/0/uriTemplate")
+                        .asString()
+        );
+
+        String newText = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":\"new\",\"method\":\"resources/read\",\"params\":"
+                        + "{\"uri\":\"" + newUri + "\"}}"
+        )
+                .at("/result/contents/0/text")
+                .asString();
+
+        assertTrue(newText
+                .contains(NoticePacks.RENDERED_NOTICE));
+        assertTrue(newText
+                .contains(NoticePacks.DISCLAIMER));
+        assertTrue(newText
+                .contains("2 groups, 3 files, 4 lines."));
+
+        String oldText = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":\"old\",\"method\":\"resources/read\",\"params\":"
+                        + "{\"uri\":\"" + oldUri + "\"}}"
+        )
+                .at("/result/contents/0/text")
+                .asString();
+
+        assertTrue(oldText
+                .contains("built before DocLens recorded source licenses"));
+        assertEquals(
+                -32002,
+                request(
+                        stdin,
+                        stdout,
+                        "{\"jsonrpc\":\"2.0\",\"id\":\"missing\",\"method\":\"resources/read\",\"params\":"
+                                + "{\"uri\":\"doclens://packs/none/none/notices\"}}"
+                )
+                        .at("/error/code")
+                        .asInt()
+        );
+
+        stdin
+                .close();
+        assertTrue(process
+                .waitFor(
+                        RESPONSE_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS
+                ));
+
+        String rest;
+
+        while ((rest = stdout
+                .readLine()) != null) {
+            stdoutLines
+                    .add(rest);
+        }
+
+        List<JsonNode> lines = new ArrayList<>();
+
+        for (String line : stdoutLines) {
+            lines
+                    .add(JSON
+                            .readTree(line));
+        }
+
+        assertTrue(lines
+                .stream()
+                .allMatch(line -> "2.0"
+                        .equals(line
+                                .at("/jsonrpc")
+                                .asString())));
+        assertTrue(lines
+                .stream()
+                .anyMatch(line -> "notifications/resources/list_changed"
+                        .equals(line
+                                .at("/method")
+                                .asString())));
+    }
+
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
             "plain",
@@ -889,6 +1063,423 @@ class McpStdioProcessTests {
                                 .startsWith("sqlite-")),
                 "only the SQLite native library may be extracted outside the cache"
         );
+    }
+
+    @Test
+    @DisplayName("hybrid 모드 자식 JVM: 작은 ONNX 적재 뒤 공개, stdout 모든 줄 JSON-RPC, search와 retrieval, 캐시 밖 ORT, DJL, JNA 파일 없음")
+    void servesHybridSearchOverStdio() throws Exception {
+
+        Path home = Files
+                .createDirectories(sandbox
+                        .resolve("home"));
+        Path tmp = Files
+                .createDirectories(sandbox
+                        .resolve("tmp"));
+        Path modelDir = TinyE5Fixture
+                .install(sandbox
+                        .resolve("model"));
+        Path contract = sandbox
+                .resolve("contract.json");
+
+        try (InputStream input = TinyE5Fixture
+                .resource("contract.json")) {
+            Files
+                    .copy(
+                            input,
+                            contract
+                    );
+        }
+
+        try (OnnxTextEmbedder embedder = OnnxTextEmbedder
+                .open(
+                        TinyE5Fixture
+                                .contract(),
+                        modelDir,
+                        sandbox
+                                .resolve("test-native"),
+                        1
+                )) {
+            PackInstalls
+                    .install(
+                            cacheRoot,
+                            TestPacks
+                                    .builder()
+                                    .document("overview")
+                                    .chunk("Spring Boot overview")
+                                    .chunk("Spring data access")
+                                    .embedder(embedder)
+                    );
+        }
+
+        process = start(
+                Map
+                        .of(
+                                "DOCLENS_SEARCH_MODE",
+                                "hybrid",
+                                "DOCLENS_MODEL_DIR",
+                                modelDir
+                                        .toString(),
+                                "HOME",
+                                home
+                                        .toString()
+                        ),
+                List
+                        .of(
+                                "-Duser.home=" + home,
+                                "-Djava.io.tmpdir=" + tmp,
+                                "-D" + SearchConfiguration.CONTRACT_PROPERTY + "=" + contract
+                        ),
+                null
+        );
+        BufferedReader stdout = new BufferedReader(new InputStreamReader(
+                process
+                        .getInputStream(),
+                StandardCharsets.UTF_8
+        ));
+        OutputStream stdin = process
+                .getOutputStream();
+
+        initialize(
+                stdin,
+                stdout
+        );
+        awaitPublished(
+                stdin,
+                stdout
+        );
+
+        JsonNode status = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"get_status\",\"arguments\":{}}}"
+        )
+                .at("/result/structuredContent/results/0/attributes");
+
+        assertEquals(
+                "hybrid",
+                status
+                        .at("/search/packs/0/modeEffective")
+                        .asString()
+        );
+        assertEquals(
+                TinyE5Fixture
+                        .contract()
+                        .modelKey(),
+                status
+                        .at("/search/modelKey")
+                        .asString()
+        );
+
+        JsonNode search = request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"search_docs\",\"arguments\":{\"query\":\"spring\",\"project\":\""
+                        + TestPacks.PROJECT + "\",\"exactVersion\":\"" + TestPacks.VERSION
+                        + "\",\"includeProvenance\":true}}}"
+        )
+                .at("/result/structuredContent");
+
+        assertEquals(
+                "hybrid",
+                search
+                        .at("/retrieval/used")
+                        .asString()
+        );
+        assertEquals(
+                2,
+                search
+                        .at("/results")
+                        .size()
+        );
+
+        stdin
+                .close();
+        assertTrue(process
+                .waitFor(
+                        RESPONSE_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS
+                ));
+
+        String rest;
+
+        while ((rest = stdout
+                .readLine()) != null) {
+            stdoutLines
+                    .add(rest);
+        }
+
+        for (String line : stdoutLines) {
+            assertEquals(
+                    "2.0",
+                    JSON
+                            .readTree(line)
+                            .at("/jsonrpc")
+                            .asString(),
+                    "stdout line must be JSON-RPC"
+            );
+        }
+
+        assertTrue(entries(home)
+                .isEmpty());
+        assertTrue(
+                entries(tmp)
+                        .stream()
+                        .allMatch(name -> name
+                                .startsWith("sqlite-")),
+                "only the SQLite native library may be extracted outside the cache"
+        );
+        assertTrue(Files
+                .isDirectory(cacheRoot
+                        .resolve("native")));
+    }
+
+    @Test
+    @DisplayName("G5 두 프로세스 갱신: A가 n 응답 중 B가 자기 프로세스에서 n+1 설치, A는 계속 n, A 재시작 뒤 기본 검색은 n+1만, buildId=n 지정은 n")
+    void servesTheOldBuildWhileAnotherProcessInstalls() throws Exception {
+
+        Publications.Published first = Publications
+                .build(1);
+        Publications.Published second = Publications
+                .build(2);
+
+        try (FakeS3 s3 = new FakeS3()) {
+            Map<String, String> environment = updateEnvironment(s3);
+            Publications
+                    .serve(
+                            s3,
+                            first
+                    );
+            process = start(
+                    environment,
+                    List
+                            .of(),
+                    null
+            );
+            BufferedReader stdoutA = reader(process);
+            OutputStream stdinA = process
+                    .getOutputStream();
+
+            initialize(
+                    stdinA,
+                    stdoutA
+            );
+            awaitPublished(
+                    stdinA,
+                    stdoutA
+            );
+            assertSearch(
+                    search(
+                            stdinA,
+                            stdoutA,
+                            null
+                    ),
+                    first
+            );
+
+            Publications
+                    .serve(
+                            s3,
+                            second
+                    );
+            Process other = start(
+                    environment,
+                    List
+                            .of(),
+                    null
+            );
+
+            try {
+                BufferedReader stdoutB = reader(other);
+                OutputStream stdinB = other
+                        .getOutputStream();
+
+                initialize(
+                        stdinB,
+                        stdoutB
+                );
+                awaitPublished(
+                        stdinB,
+                        stdoutB
+                );
+                assertSearch(
+                        search(
+                                stdinB,
+                                stdoutB,
+                                null
+                        ),
+                        second
+                );
+                stdinB
+                        .close();
+                assertTrue(other
+                        .waitFor(
+                                RESPONSE_TIMEOUT_SECONDS,
+                                TimeUnit.SECONDS
+                        ));
+            } finally {
+                other
+                        .destroyForcibly();
+            }
+
+            assertTrue(Files
+                    .isRegularFile(cacheRoot
+                            .resolve(second
+                                    .objectKey())));
+            assertSearch(
+                    search(
+                            stdinA,
+                            stdoutA,
+                            null
+                    ),
+                    first
+            );
+            stdinA
+                    .close();
+            assertTrue(process
+                    .waitFor(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    ));
+
+            process = start(
+                    environment,
+                    List
+                            .of(),
+                    null
+            );
+            BufferedReader stdoutRestarted = reader(process);
+            OutputStream stdinRestarted = process
+                    .getOutputStream();
+
+            initialize(
+                    stdinRestarted,
+                    stdoutRestarted
+            );
+            awaitPublished(
+                    stdinRestarted,
+                    stdoutRestarted
+            );
+            assertSearch(
+                    search(
+                            stdinRestarted,
+                            stdoutRestarted,
+                            null
+                    ),
+                    second
+            );
+            assertSearch(
+                    search(
+                            stdinRestarted,
+                            stdoutRestarted,
+                            first
+                                    .buildId()
+                    ),
+                    first
+            );
+            stdinRestarted
+                    .close();
+            assertTrue(process
+                    .waitFor(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    ));
+        }
+    }
+
+    // 가짜 S3에서 시험 Pack을 갱신하는 서버 환경 변수
+    private static Map<String, String> updateEnvironment(FakeS3 s3) {
+
+        return Map
+                .of(
+                        "DOCLENS_S3_BUCKET",
+                        FakeS3.BUCKET,
+                        "DOCLENS_S3_REGION",
+                        "us-east-1",
+                        "DOCLENS_S3_PROFILE",
+                        FakeS3.PROFILE,
+                        "DOCLENS_S3_ENDPOINT",
+                        s3
+                                .endpoint(),
+                        "DOCLENS_PACKS",
+                        Publications.PACK_ID,
+                        "AWS_SHARED_CREDENTIALS_FILE",
+                        s3
+                                .credentialsFile()
+                                .toString(),
+                        "AWS_CONFIG_FILE",
+                        s3
+                                .configFile()
+                                .toString()
+                );
+    }
+
+    // 서버 프로세스 stdout reader
+    private static BufferedReader reader(Process server) {
+
+        return new BufferedReader(new InputStreamReader(
+                server
+                        .getInputStream(),
+                StandardCharsets.UTF_8
+        ));
+    }
+
+    // 시험 Pack의 publication 검색 결과, buildId가 null이면 지정하지 않음
+    private JsonNode search(
+            OutputStream stdin,
+            BufferedReader stdout,
+            String buildId
+    ) throws Exception {
+
+        return request(
+                stdin,
+                stdout,
+                "{\"jsonrpc\":\"2.0\",\"id\":\"search\",\"method\":\"tools/call\",\"params\":"
+                        + "{\"name\":\"search_docs\",\"arguments\":{\"query\":\"publication\","
+                        + "\"project\":\"spring-boot\",\"exactVersion\":\"4.0.0\""
+                        + (buildId == null ? "" : ",\"buildId\":\"" + buildId + "\"")
+                        + ",\"includeProvenance\":true}}}"
+        )
+                .at("/result/structuredContent");
+    }
+
+    // 검색 결과가 모두 그 발행의 Build와 내용
+    private static void assertSearch(
+            JsonNode search,
+            Publications.Published published
+    ) {
+
+        assertEquals(
+                published
+                        .buildId(),
+                search
+                        .at("/resolved/buildId")
+                        .asString(),
+                search
+                        .toString()
+        );
+        assertFalse(search
+                .at("/results")
+                .isEmpty());
+
+        for (JsonNode result : search
+                .at("/results")) {
+            assertEquals(
+                    "Spring Boot overview publication " + published
+                            .sequence(),
+                    result
+                            .at("/text")
+                            .asString()
+            );
+            assertEquals(
+                    published
+                            .buildId(),
+                    result
+                            .at("/citation/buildId")
+                            .asString()
+            );
+        }
     }
 
     // 작업 디렉터리와 그 부모에 갱신 설정을 바꾸고 기동을 깨는 설정 파일과 .env
@@ -1096,7 +1687,7 @@ class McpStdioProcessTests {
                 .start();
     }
 
-    // 요청 한 줄 전송 뒤 같은 id의 응답 한 줄
+    // 요청 한 줄 전송 뒤 같은 id의 응답 한 줄, 사이에 온 알림 줄은 기록만 하고 건너뜀
     private JsonNode request(
             OutputStream stdin,
             BufferedReader stdout,
@@ -1107,21 +1698,29 @@ class McpStdioProcessTests {
                 stdin,
                 message
         );
-        String line = CompletableFuture
-                .supplyAsync(() -> readLine(stdout))
-                .get(
-                        RESPONSE_TIMEOUT_SECONDS,
-                        TimeUnit.SECONDS
-                );
-        assertNotNull(
-                line,
-                "server closed stdout before responding"
-        );
-        stdoutLines
-                .add(line);
 
-        return JSON
-                .readTree(line);
+        while (true) {
+            String line = CompletableFuture
+                    .supplyAsync(() -> readLine(stdout))
+                    .get(
+                            RESPONSE_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    );
+            assertNotNull(
+                    line,
+                    "server closed stdout before responding"
+            );
+            stdoutLines
+                    .add(line);
+
+            JsonNode response = JSON
+                    .readTree(line);
+
+            if (response
+                    .has("id")) {
+                return response;
+            }
+        }
     }
 
     // 요청 한 줄(LF 종료) 전송

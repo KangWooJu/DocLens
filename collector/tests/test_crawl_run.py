@@ -861,7 +861,7 @@ def test_two_collectors_without_the_lock_still_send_one_at_a_time(
     assert {job(pg, job_id)["state"] for job_id in job_ids} == {"SUCCEEDED"}
     assert {job(pg, job_id)["attempts"] for job_id in job_ids} == {1}
     assert server.max_in_flight == 1
-    assert min(server.gaps()) >= SCALED.min_interval * 0.9
+    assert min(server.start_gaps()) >= SCALED.min_interval * 0.9
     assert server.total() == sends(pg) == 1 + 2 * (1 + pages)
 
 

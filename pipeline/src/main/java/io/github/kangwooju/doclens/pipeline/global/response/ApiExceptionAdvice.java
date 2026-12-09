@@ -171,7 +171,7 @@ public class ApiExceptionAdvice {
         );
     }
 
-    /** 원본 객체가 아직 없어 RUNNING인 Build, 같은 본문 재전송으로 이어 감 */
+    /** 원본 객체가 아직 없어 RUNNING인 Build 또는 같은 readyRun 처리 중, 같은 본문 재전송으로 이어 감 */
     @ExceptionHandler(BuildPendingException.class)
     public ResponseEntity<ErrorBody> pending(BuildPendingException exception) {
 

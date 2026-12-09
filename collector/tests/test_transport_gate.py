@@ -10,7 +10,7 @@ import psycopg
 import pytest
 
 from collector.app import App
-from collector.config import Settings
+from collector.config import CrawlPolicy, Settings
 from collector.crawl.send_policy import Rejected, Response, TransportFailed, classify
 from collector.crawl.transport_gate import (
     AttemptsExhausted,
@@ -136,7 +136,34 @@ def test_robots_first_then_pages_with_headers(
         (PATH + "p000.html", "SENT", 200),
         (PATH + "p001.html", "SENT", 200),
     ]
-    assert min(server.gaps()) >= SCALED.min_interval * 0.9
+    assert min(server.start_gaps()) >= SCALED.min_interval * 0.9
+
+
+def test_interval_counts_from_send_start_not_response(
+    settings: Settings,
+    pg: psycopg.Connection,
+    tmp_path: Path,
+) -> None:
+    policy = CrawlPolicy().scaled(0.1)
+    slow = policy.min_interval * 0.75
+
+    with (
+        serving(site(pages=6), delay=slow) as server,
+        connected_app(
+            settings,
+            LoopbackConnector(server.port),
+            policy,
+        ) as app,
+    ):
+        job = claim(app, settings, tmp_path)
+
+        for number in range(6):
+            assert isinstance(app.gate.send(job.lease, page(job, f"p{number:03d}.html")), Response)
+
+    assert server.max_in_flight == 1
+    starts = sorted(server.start_gaps())
+    assert starts[0] >= policy.min_interval * 0.9
+    assert starts[len(starts) // 2] < policy.min_interval + slow * 0.5
 
 
 def test_robots_disallow_stops_before_page_request(

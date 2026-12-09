@@ -8,9 +8,13 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
+import io.github.kangwooju.doclens.core.embedding.TextEmbedder;
+import io.github.kangwooju.doclens.core.embedding.dto.Embedding;
+import io.github.kangwooju.doclens.core.embedding.type.EmbeddingRole;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.dto.PackChunk;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
+import io.github.kangwooju.doclens.core.pack.dto.PackLegal;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackSection;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
@@ -94,6 +98,8 @@ public final class TestPacks {
         private String project = PROJECT;
         private String version = VERSION;
         private String packId;
+        private TextEmbedder embedder;
+        private PackLegal legal;
 
         // TestPacks.builder()로만 생성
         private Builder() {
@@ -110,6 +116,20 @@ public final class TestPacks {
         public Builder packId(String value) {
 
             packId = value;
+            return this;
+        }
+
+        /** 청크마다 `headingPath + "\n\n" + content`를 passage로 임베딩해 벡터 Pack으로 쓰기 */
+        public Builder embedder(TextEmbedder value) {
+
+            embedder = value;
+            return this;
+        }
+
+        /** 출처 기록 지정, 지정하지 않으면 출처 기록 키 없는 Pack */
+        public Builder legal(PackLegal value) {
+
+            legal = value;
             return this;
         }
 
@@ -255,12 +275,15 @@ public final class TestPacks {
                             buildId
                     );
 
-            if (packId == null) {
+            if (packId == null && legal == null) {
                 return meta;
             }
 
             return new PackMeta(
-                    packId,
+                    packId == null
+                            ? meta
+                                    .packId()
+                            : packId,
                     meta
                             .project(),
                     meta
@@ -280,24 +303,76 @@ public final class TestPacks {
                     meta
                             .sourceSnapshotIds(),
                     meta
-                            .createdBy()
+                            .createdBy(),
+                    legal
             );
         }
 
         /** directory 아래 `test.pack` 쓰기와 결과 반환 */
         public PackWriteResult writeTo(Path directory) {
 
+            List<PackDocument> packDocuments = documents();
+
             try (PackWriter writer = PackWriter
                     .create(
                             directory
                                     .resolve("test.pack"),
-                            meta()
+                            meta(),
+                            embedder == null
+                                    ? null
+                                    : embedder
+                                            .contract()
                     )) {
-                documents()
+                packDocuments
                         .forEach(writer::add);
+
+                if (embedder != null) {
+                    packDocuments
+                            .forEach(document -> addVectors(
+                                    writer,
+                                    document
+                            ));
+                }
 
                 return writer
                         .finish();
+            }
+        }
+
+        // 문서 하나의 청크 임베딩과 벡터 저장
+        private void addVectors(
+                PackWriter writer,
+                PackDocument document
+        ) {
+
+            List<PackChunk> chunks = document
+                    .sections()
+                    .stream()
+                    .flatMap(section -> section
+                            .chunks()
+                            .stream())
+                    .toList();
+            List<Embedding> embeddings = embedder
+                    .embed(
+                            chunks
+                                    .stream()
+                                    .map(chunk -> chunk
+                                            .headingPath() + "\n\n" + chunk
+                                                    .content())
+                                    .toList(),
+                            EmbeddingRole.PASSAGE
+                    );
+
+            for (int index = 0; index < chunks
+                    .size(); index++) {
+                writer
+                        .addVector(
+                                chunks
+                                        .get(index)
+                                        .chunkId(),
+                                embeddings
+                                        .get(index)
+                        );
             }
         }
     }

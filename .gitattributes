@@ -1,0 +1,4 @@
+# Plugin files keep LF on every checkout: a CRLF fetch.sh stops at "set -eu" under sh (core.autocrlf on Windows)
+plugin/** text eol=lf
+# Pinned upstream legal copies stay byte-exact on every checkout (no line-ending conversion)
+pipeline/src/main/resources/legal/** -text

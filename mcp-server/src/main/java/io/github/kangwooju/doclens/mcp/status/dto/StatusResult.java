@@ -7,6 +7,7 @@ import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
 import io.github.kangwooju.doclens.mcp.global.response.type.Readiness;
 import io.github.kangwooju.doclens.mcp.global.response.type.UpdateStatus;
 import io.github.kangwooju.doclens.mcp.pack.dto.ResolvedPack;
+import io.github.kangwooju.doclens.mcp.search.dto.SearchStatus;
 
 /** get_status 결과, text와 citation은 null */
 public record StatusResult(
@@ -17,7 +18,7 @@ public record StatusResult(
         StatusAttributes attributes
 ) {
 
-    /** 서버 정보와 설치 Pack 기준 상태 */
+    /** 서버 정보와 설치 Pack 기준 상태, search는 BM25 요청이면 null */
     public static StatusResult of(
             ServerIdentity identity,
             Readiness readiness,
@@ -25,7 +26,8 @@ public record StatusResult(
             Instant lastAttemptedAt,
             Instant lastConfirmedAt,
             List<ResolvedPack> installedBuilds,
-            List<String> capabilities
+            List<String> capabilities,
+            SearchStatus search
     ) {
 
         return new StatusResult(
@@ -45,7 +47,8 @@ public record StatusResult(
                         text(lastConfirmedAt),
                         installedBuilds,
                         capabilities,
-                        null
+                        null,
+                        search
                 )
         );
     }

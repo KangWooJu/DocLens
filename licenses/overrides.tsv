@@ -1,0 +1,31 @@
+# Overrides for tools/third_party_notices.py: what a bundled jar and its POM do not say.
+# Tab separated: kind, coordinate, name, spdx, url, text ("-" for none; several texts separated by ",").
+# component rows add a 7th column, files: paths inside the host jar ("-" for none, several separated by ",").
+# Every DLL in a host jar must be listed there, and an id outside the allow list passes only for the file names in ALLOWED_FILES.
+# own: a DocLens module jar (coordinate = artifact name), licensed with this repository.
+# library: a bundled jar group:name:version; spdx and url are used only when the POM has no license; text adds a license text.
+# component: code inside a bundled jar (coordinate = host group:name:version, "-" for the jar root).
+# A row that no longer matches the jar is reported, so a version bump asks for a new row.
+#
+# Texts in licenses/texts/, unchanged copies of the upstream files at the pinned tag:
+# onnxruntime-1.32.0-LICENSE              microsoft/onnxruntime v1.32.0 (fab30a46) LICENSE
+# mcp-java-sdk-2.1.0-LICENSE              modelcontextprotocol/java-sdk v2.1.0 (53574e23) LICENSE
+# logback-1.5.38-LICENSE.txt              qos-ch/logback v_1.5.38 (d04984a4) LICENSE.txt
+# reactive-streams-1.0.4-LICENSE          reactive-streams/reactive-streams-jvm v1.0.4 (944163a4) LICENSE
+# gcc-11.2.0-COPYING3                     gcc-mirror/gcc releases/gcc-11.2.0 (7ca38856) COPYING3
+# gcc-11.2.0-COPYING.RUNTIME              gcc-mirror/gcc releases/gcc-11.2.0 (7ca38856) COPYING.RUNTIME
+# mingw-w64-5.0.2-winpthreads-COPYING     mingw-w64/mingw-w64 v5.0.2 (7dd72a98) mingw-w64-libraries/winpthreads/COPYING
+# The MinGW versions come from the strings in the DLLs: libgcc_s_seh-1.dll "GCC: (MinGW-W64 x86_64-posix-seh, built by Brecht Sanders) 11.2.0",
+# libwinpthread-1.dll "src/mingw-w64-v5.0.2/mingw-w64-libraries/winpthreads".
+own	knowledge-core	-	Apache-2.0	-	-
+own	embedding-onnx	-	Apache-2.0	-	-
+library	com.microsoft.onnxruntime:onnxruntime:1.32.0	-	-	-	licenses/texts/onnxruntime-1.32.0-LICENSE
+library	io.modelcontextprotocol.sdk:mcp-core:2.1.0	-	-	-	licenses/texts/mcp-java-sdk-2.1.0-LICENSE
+library	io.modelcontextprotocol.sdk:mcp-json-jackson3:2.1.0	-	-	-	licenses/texts/mcp-java-sdk-2.1.0-LICENSE
+library	ch.qos.logback:logback-classic:1.5.38	-	-	-	licenses/texts/logback-1.5.38-LICENSE.txt
+library	ch.qos.logback:logback-core:1.5.38	-	-	-	licenses/texts/logback-1.5.38-LICENSE.txt
+library	org.reactivestreams:reactive-streams:1.0.4	-	-	-	licenses/texts/reactive-streams-1.0.4-LICENSE
+component	-	Spring Boot loader classes (org.springframework.boot:spring-boot-loader, same version as spring-boot)	Apache-2.0	https://github.com/spring-projects/spring-boot	-	-
+component	ai.djl.huggingface:tokenizers:0.41.0	DJL tokenizers native library (libtokenizers, tokenizers.dll) built on Hugging Face tokenizers; the Rust crates linked into it are not listed	Apache-2.0	https://github.com/huggingface/tokenizers	-	native/lib/win-x86_64/cpu/tokenizers.dll
+component	ai.djl.huggingface:tokenizers:0.41.0	MinGW-w64 GCC 11.2.0 runtime ("GCC: (MinGW-W64 x86_64-posix-seh, built by Brecht Sanders) 11.2.0"): libgcc_s_seh-1.dll, libstdc++-6.dll (win-x86_64)	GPL-3.0-or-later WITH GCC-exception-3.1	https://github.com/gcc-mirror/gcc/tree/releases/gcc-11.2.0	licenses/texts/gcc-11.2.0-COPYING3,licenses/texts/gcc-11.2.0-COPYING.RUNTIME	native/lib/win-x86_64/cpu/libgcc_s_seh-1.dll,native/lib/win-x86_64/cpu/libstdc++-6.dll
+component	ai.djl.huggingface:tokenizers:0.41.0	MinGW-w64 5.0.2 winpthreads: libwinpthread-1.dll (win-x86_64)	MIT AND BSD-3-Clause	https://github.com/mingw-w64/mingw-w64/tree/v5.0.2/mingw-w64-libraries/winpthreads	licenses/texts/mingw-w64-5.0.2-winpthreads-COPYING	native/lib/win-x86_64/cpu/libwinpthread-1.dll

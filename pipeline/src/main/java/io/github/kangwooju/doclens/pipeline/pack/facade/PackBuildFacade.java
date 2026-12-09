@@ -8,10 +8,13 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
+import io.github.kangwooju.doclens.core.embedding.exception.EmbeddingException;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.writer.PackWriter;
 import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
@@ -19,6 +22,10 @@ import io.github.kangwooju.doclens.pipeline.collected.dto.ObjectRef;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessRequest;
 import io.github.kangwooju.doclens.pipeline.collected.dto.ProcessingReceipt;
 import io.github.kangwooju.doclens.pipeline.collected.service.CollectedRunService;
+import io.github.kangwooju.doclens.pipeline.embed.dto.ChunkCoverage;
+import io.github.kangwooju.doclens.pipeline.embed.dto.DocumentVectors;
+import io.github.kangwooju.doclens.pipeline.embed.service.EmbedService;
+import io.github.kangwooju.doclens.pipeline.global.lookup.LazyMap;
 import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecutor;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
@@ -26,6 +33,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildState;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ExportTarget;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ProcessingConfig;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
@@ -36,6 +44,7 @@ import io.github.kangwooju.doclens.pipeline.pack.exception.BuildNotExportableExc
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildPendingException;
 import io.github.kangwooju.doclens.pipeline.pack.exception.PublicationConflictException;
 import io.github.kangwooju.doclens.pipeline.pack.service.BuildService;
+import io.github.kangwooju.doclens.pipeline.pack.service.LegalGateService;
 import io.github.kangwooju.doclens.pipeline.pack.service.PackExportService;
 import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
 import io.github.kangwooju.doclens.pipeline.pack.service.PublicationService;
@@ -52,6 +61,9 @@ import lombok.extern.slf4j.Slf4j;
  * 원본에서 Pack까지의 순서와 트랜잭션 범위
  * 같은 요청을 다시 보내면 산출물이 없는 문서부터 이어 감
  * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
+ * 임베딩이 켜져 있으면 PARSE_CHUNK와 SEAL 사이에 EMBED 단계
+ * 발행한 Build마다 앞 발행 Build와의 원본 차이 `snapshotDiff` 로그 한 줄
+ * manifest 게시 전 발행 관문 C1 검사, 지금은 보고 전용
  */
 @Slf4j
 @Component
@@ -61,6 +73,9 @@ public class PackBuildFacade {
     // Build 행이 생기기 전 단계 로그의 buildId 자리
     private static final String NO_BUILD = "-";
 
+    // 원본 차이 로그에 종류마다 남길 documentId 수
+    private static final int SNAPSHOT_DIFF_IDS = 20;
+
     private final ProcessingConfigService processingConfigService;
     private final BuildService buildService;
     private final PackExportService packExportService;
@@ -69,27 +84,36 @@ public class PackBuildFacade {
     private final TransactionExecutor transactionExecutor;
     private final CollectedRunService collectedRunService;
     private final PublicationService publicationService;
+    private final EmbedService embedService;
+    private final LegalGateService legalGateService;
 
     // readyRun마다 처리 하나, 인스턴스 하나 기준이고 항목이 readyRun마다 하나라 하루 하나씩 늘어남, 인스턴스가 둘이 되면 PostgreSQL advisory lock
-    private final ConcurrentMap<String, Object> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, ReentrantLock> inFlight = new ConcurrentHashMap<>();
 
     /**
      * contracts processRequest 하나를 요청 스레드에서 Build, Export, 발행까지 처리하고 receipt 반환
-     * 같은 readyRun 요청은 한 번에 하나, 같은 본문 재전송은 같은 Build의 receipt
+     * 같은 readyRun 요청은 한 번에 하나, 처리 중에 온 요청은 기다리지 않고 BuildPendingException, 끝난 뒤 같은 본문 재전송은 같은 Build의 receipt
      * 결과가 RUNNING, NEEDS_REVIEW, FAILED이면 결과별 예외, 발행 번호 불일치는 PublicationConflictException
      */
     public ProcessingReceipt process(String processRequestJson) {
 
         ProcessRequest processRequest = collectedRunService
                 .processRequest(processRequestJson);
-        Object lock = inFlight
+        ReentrantLock lock = inFlight
                 .computeIfAbsent(
                         processRequest
                                 .readyRunId(),
-                        readyRunId -> new Object()
+                        readyRunId -> new ReentrantLock()
                 );
 
-        synchronized (lock) {
+        if (!lock
+                .tryLock()) {
+            throw BuildPendingException
+                    .inFlight(processRequest
+                            .readyRunId());
+        }
+
+        try {
             long started = stageStart(
                     "VALIDATE_REQUEST",
                     NO_BUILD
@@ -120,6 +144,9 @@ public class PackBuildFacade {
                     request,
                     published(result)
             );
+        } finally {
+            lock
+                    .unlock();
         }
     }
 
@@ -247,6 +274,7 @@ public class PackBuildFacade {
     /**
      * Build 시작 또는 재개, 산출물 없는 문서만 PARSE와 CHUNK, 모두 있으면 봉인
      * 남은 문서가 있으면 include와 xref 제목 재료인 AsciiDoc 쪽을 먼저 모두 읽고 하나라도 객체가 없으면 어떤 문서도 파싱하지 않고 RUNNING 그대로 반환
+     * 산출물이 이미 있는 재개는 그 전체 읽기를 통과한 Build라 남은 문서가 찾는 입력만 읽고, 그 입력이 없으면 그 문서를 저장하지 않고 RUNNING
      * 처리 설정 hash가 다르면 DB에 쓰기 전에 ProcessingConfigMismatchException
      */
     public BuildResult ingest(BuildRequest request) {
@@ -288,11 +316,33 @@ public class PackBuildFacade {
         UUID buildId = state
                 .build()
                 .buildId();
-        Map<String, SourceDocument> inputs = new HashMap<>();
+        boolean resumed = state
+                .pending()
+                .size() < request
+                        .sources()
+                        .size();
+        // 재개 Build의 파싱 입력, canonicalUrl로 찾음
+        Map<String, SourceEntry> entries = resumed ? byCanonicalUrl(parseInputs(request)) : Map
+                .of();
+        // 재개 Build에서 처음 찾을 때 읽은 결과
+        LazyMap<String, SourceRead> resumeReads = resumed ? new LazyMap<>(url -> read(
+                state,
+                entries
+                        .get(url)
+        )) : null;
+        // 재개 Build에서 처음 읽지 못한 입력
+        AtomicReference<SourceEntry> missedInput = new AtomicReference<>();
+        Map<String, SourceDocument> inputs = resumed ? new LazyMap<>(url -> input(
+                resumeReads
+                        .get(url),
+                entries
+                        .get(url),
+                missedInput
+        )) : new HashMap<>();
         // 파싱 전에 읽은 원본, 남은 문서 차례에 다시 읽지 않도록 documentId로 찾음
         Map<String, SourceDocument> readDocuments = new HashMap<>();
 
-        if (!state
+        if (!resumed && !state
                 .pending()
                 .isEmpty()) {
             List<SourceEntry> parseInputs = parseInputs(request);
@@ -365,15 +415,28 @@ public class PackBuildFacade {
             SourceDocument document = readDocuments
                     .get(source
                             .documentId());
-            SourceRead read = document != null ? new SourceRead(
-                    SourceReadOutcome.READ,
-                    document
-            ) : buildService
-                    .readSource(
-                            state
-                                    .build(),
-                            source
-                    );
+            SourceRead read;
+
+            if (document != null) {
+                read = new SourceRead(
+                        SourceReadOutcome.READ,
+                        document
+                );
+            } else if (resumed && source
+                    .equals(entries
+                            .get(source
+                                    .canonicalUrl()))) {
+                read = resumeReads
+                        .get(source
+                                .canonicalUrl());
+            } else {
+                read = buildService
+                        .readSource(
+                                state
+                                        .build(),
+                                source
+                        );
+            }
 
             if (read
                     .outcome() == SourceReadOutcome.MISSING) {
@@ -392,6 +455,22 @@ public class PackBuildFacade {
                     read,
                     inputs
             );
+            SourceEntry missed = missedInput
+                    .get();
+
+            if (missed != null) {
+                if (resumeReads
+                        .get(missed
+                                .canonicalUrl())
+                        .outcome() == SourceReadOutcome.MISSING) {
+                    return result(state);
+                }
+
+                return fail(
+                        state,
+                        missed
+                );
+            }
 
             transactionExecutor
                     .write(() -> {
@@ -414,8 +493,20 @@ public class PackBuildFacade {
                 "PARSE_CHUNK",
                 buildId,
                 parseStarted,
-                " docs=" + parsed
+                " docs=" + parsed + (resumed ? " reads=" + resumeReads
+                        .loaded() : "")
         );
+        if (embedService
+                .enabled()) {
+            Optional<BuildResult> unsealed = embed(state);
+
+            if (unsealed
+                    .isPresent()) {
+                return unsealed
+                        .get();
+            }
+        }
+
         long sealStarted = stageStart(
                 "SEAL",
                 buildId
@@ -431,6 +522,121 @@ public class PackBuildFacade {
         );
 
         return result(state);
+    }
+
+    // 임베딩이 켜진 Build의 EMBED 단계, 벡터가 없는 DONE 문서만 문서 하나씩 추론(트랜잭션 밖)하고 짧은 트랜잭션 하나로 저장
+    // 남은 원본이 있어 영수증을 쓰지 못하면 현재 상태(RUNNING), 추론 실패와 영수증 뒤 청크 집합 불일치는 FAILED, 봉인으로 넘어가면 빈 값
+    private Optional<BuildResult> embed(BuildState state) {
+
+        UUID buildId = state
+                .build()
+                .buildId();
+        long started = stageStart(
+                "EMBED",
+                buildId
+        );
+        List<String> documents = transactionExecutor
+                .write(() -> embedService
+                        .pendingDocuments(buildId));
+        int chunks = 0;
+        int truncated = 0;
+        int batches = 0;
+
+        for (String documentId : documents) {
+            String packDocumentJson = transactionExecutor
+                    .write(() -> embedService
+                            .packDocumentJson(
+                                    buildId,
+                                    documentId
+                            ));
+            DocumentVectors vectors;
+
+            try {
+                vectors = embedService
+                        .embed(packDocumentJson);
+            } catch (EmbeddingException exception) {
+                failBuild(
+                        buildId,
+                        "embedding failed for " + documentId + ": " + exception
+                                .getMessage()
+                );
+
+                return Optional
+                        .of(result(state));
+            }
+
+            transactionExecutor
+                    .write(() -> {
+                        embedService
+                                .save(
+                                        buildId,
+                                        vectors
+                                );
+
+                        return null;
+                    });
+            chunks += vectors
+                    .vectors()
+                    .size();
+            truncated += vectors
+                    .truncated();
+            batches += vectors
+                    .batches();
+        }
+
+        boolean receipted = transactionExecutor
+                .write(() -> embedService
+                        .ensureReceipt(buildId));
+        stageEnd(
+                "EMBED",
+                buildId,
+                started,
+                " docs=" + documents
+                        .size() + " chunks=" + chunks + " truncated=" + truncated + " batches=" + batches
+        );
+
+        if (!receipted) {
+            return Optional
+                    .of(result(state));
+        }
+
+        ChunkCoverage coverage = transactionExecutor
+                .write(() -> embedService
+                        .coverage(buildId));
+
+        if (!coverage
+                .complete()) {
+            failBuild(
+                    buildId,
+                    "chunk vectors differ from DONE chunks: missing " + coverage
+                            .missing() + ", extra " + coverage
+                                    .extra()
+            );
+
+            return Optional
+                    .of(result(state));
+        }
+
+        return Optional
+                .empty();
+    }
+
+    // RUNNING Build를 사유와 함께 실패로 기록
+    private void failBuild(
+            UUID buildId,
+            String reason
+    ) {
+
+        transactionExecutor
+                .write(() -> {
+                    buildService
+                            .fail(
+                                    buildId,
+                                    reason
+                            );
+
+                    return null;
+                });
     }
 
     // 파싱 전에 모두 읽어 두는 입력, include 전부와 AsciiDoc으로 변환하는 원본 전부
@@ -456,6 +662,63 @@ public class PackBuildFacade {
         }
 
         return inputs;
+    }
+
+    // canonicalUrl로 찾는 입력, 같은 URL은 뒤 항목
+    private static Map<String, SourceEntry> byCanonicalUrl(List<SourceEntry> inputs) {
+
+        Map<String, SourceEntry> entries = new HashMap<>();
+
+        for (SourceEntry input : inputs) {
+            entries
+                    .put(
+                            input
+                                    .canonicalUrl(),
+                            input
+                    );
+        }
+
+        return entries;
+    }
+
+    // 파싱 입력 하나의 읽기 결과, 목록에 없으면 빈 값
+    private SourceRead read(
+            BuildState state,
+            SourceEntry entry
+    ) {
+
+        return entry == null ? null : buildService
+                .readSource(
+                        state
+                                .build(),
+                        entry
+                );
+    }
+
+    // 파서에 줄 입력 문서, 읽지 못했으면 처음 하나를 기록하고 빈 값
+    private static SourceDocument input(
+            SourceRead read,
+            SourceEntry entry,
+            AtomicReference<SourceEntry> missedInput
+    ) {
+
+        if (read == null) {
+            return null;
+        }
+
+        if (read
+                .outcome() != SourceReadOutcome.READ) {
+            missedInput
+                    .compareAndSet(
+                            null,
+                            entry
+                    );
+
+            return null;
+        }
+
+        return read
+                .document();
     }
 
     // 봉인된 Build의 Pack 채택 또는 작성, 게시, 업로드, SUCCEEDED 기록, 정리
@@ -539,6 +802,11 @@ public class PackBuildFacade {
                 markStarted,
                 ""
         );
+
+        if (marked) {
+            logSnapshotDiff(buildId);
+        }
+
         ExportTarget succeeded = transactionExecutor
                 .write(() -> buildService
                         .exportTarget(build
@@ -572,6 +840,20 @@ public class PackBuildFacade {
 
         return result(build
                 .buildId());
+    }
+
+    // 이번에 발행한 Build의 원본 차이 로그 한 줄, 문서 제거가 registry 목록 수정으로만 생겨 보이게 함
+    private void logSnapshotDiff(UUID buildId) {
+
+        log
+                .info(
+                        "snapshotDiff buildId={} {}",
+                        buildId,
+                        transactionExecutor
+                                .readSnapshot(() -> buildService
+                                        .snapshotDiff(buildId))
+                                .summary(SNAPSHOT_DIFF_IDS)
+                );
     }
 
     // SUCCEEDED 기록, expected가 null이면 같은 번호를 먼저 받은 다른 Build와의 경합으로 보고 한 번 다시
@@ -643,7 +925,8 @@ public class PackBuildFacade {
                                         .buildId()))
                         .build();
             }
-            case RUNNING -> throw new BuildPendingException(buildId);
+            case RUNNING -> throw BuildPendingException
+                    .running(buildId);
             case NEEDS_REVIEW -> throw new BuildNeedsReviewException(
                     buildId,
                     result
@@ -662,11 +945,16 @@ public class PackBuildFacade {
                 .status());
     }
 
-    // 발행한 Build의 manifest 게시 뒤 receipt, 활성화 작업은 아직 없어 null
+    // 발행 관문 C1 검사 뒤 발행한 Build의 manifest 게시와 receipt, 활성화 작업은 아직 없어 null
     private ProcessingReceipt receipt(
             BuildRequest request,
             BuildRow published
     ) {
+
+        legalGate(
+                request,
+                published
+        );
 
         long started = stageStart(
                 "MANIFEST",
@@ -706,6 +994,62 @@ public class PackBuildFacade {
                         )),
                 manifest
         );
+    }
+
+    // 발행 관문 C1, 문서와 include 원본을 다시 읽어 검사하고 보고, 보고 전용이라 검사 실패도 WARN만 남기고 발행 진행
+    private void legalGate(
+            BuildRequest request,
+            BuildRow published
+    ) {
+
+        long started = stageStart(
+                "LEGAL_GATE",
+                published
+                        .buildId()
+        );
+
+        try {
+            List<SourceEntry> entries = new ArrayList<>(request
+                    .sources());
+            entries
+                    .addAll(request
+                            .includes());
+            LegalReport report = legalGateService
+                    .check(
+                            request,
+                            published,
+                            buildService
+                                    .readSources(
+                                            published,
+                                            entries
+                                    )
+                    );
+            stageEnd(
+                    "LEGAL_GATE",
+                    published
+                            .buildId(),
+                    started,
+                    " violations=" + report
+                            .violations()
+                            .size()
+            );
+        } catch (RuntimeException exception) {
+            log
+                    .warn(
+                            "legalGate buildId={} check failed: {}",
+                            published
+                                    .buildId(),
+                            exception
+                                    .toString()
+                    );
+            stageEnd(
+                    "LEGAL_GATE",
+                    published
+                            .buildId(),
+                    started,
+                    " failed=true"
+            );
+        }
     }
 
     // 원본 bytes가 rawSha256과 달라 Build 실패 기록 뒤 현재 상태
@@ -749,8 +1093,11 @@ public class PackBuildFacade {
 
             return buildService
                     .prepareArtifact(
+                            read
+                                    .document(),
                             structured,
-                            packDocument
+                            packDocument,
+                            inputs
                     );
         } catch (DocumentHoldException exception) {
             return buildService

@@ -12,6 +12,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
 import io.github.kangwooju.doclens.mcp.global.mcp.EndOfInputSignal;
 import io.github.kangwooju.doclens.mcp.global.mcp.dto.ProtocolStreams;
+import io.github.kangwooju.doclens.mcp.update.dto.UpdateProperties;
 
 /**
  * 로컬 STDIO MCP 서버 진입점
@@ -85,7 +86,7 @@ public class McpServerApplication {
                         .exit(context));
     }
 
-    // 캐시 루트 결정, 실패 시 stderr 안내와 종료 코드 1
+    // 캐시 루트와 채널 하위 디렉터리 결정, 실패 시 stderr 안내와 종료 코드 1
     private static CacheDirectory cacheDirectoryOrExit() {
 
         try {
@@ -97,7 +98,11 @@ public class McpServerApplication {
                                     .getProperty("os.name"),
                             System
                                     .getProperty("user.home")
-                    );
+                    )
+                    .forChannel(UpdateProperties
+                            .from(System
+                                    .getenv())
+                            .channelUrl());
         } catch (IllegalStateException exception) {
             System.err
                     .println("doclens-mcp: " + exception

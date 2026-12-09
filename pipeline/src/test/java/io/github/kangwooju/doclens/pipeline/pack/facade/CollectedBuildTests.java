@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +37,9 @@ import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.pipeline.collected.exception.CollectedRunIncompleteException;
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
+import io.github.kangwooju.doclens.pipeline.pack.service.LegalGateService;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.testsupport.CollectedRunFixtures;
@@ -50,6 +54,8 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(properties = "doclens.pipeline.object-store=s3")
 @Import({
@@ -233,7 +239,206 @@ class CollectedBuildTests {
     }
 
     @Test
-    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 manifest 게시까지 순서대로 남김, 새 Pack은 adopted=false")
+    @DisplayName("발행 관문 C1은 보고 전용, 원본 URL이 고정본 커밋과 달라도 발행하고 위반과 include 목록을 Pack 옆 보고 JSON에 남김")
+    void reportsLegalGateWithoutBlocking() {
+
+        BuildResult result = process(CollectedRunFixtures
+                .write(CollectedRunFixtures
+                        .gitParts(CollectedRunFixtures
+                                .succeededGitDocuments())));
+
+        assertEquals(
+                BuildStatus.SUCCEEDED,
+                result
+                        .status()
+        );
+
+        JsonNode report = JsonMapper
+                .builder()
+                .build()
+                .readTree(s3Client
+                        .getObjectAsBytes(GetObjectRequest
+                                .builder()
+                                .bucket(S3MockTestConfiguration.BUCKET)
+                                .key(result
+                                        .pack()
+                                        .objectKey() + LegalGateService.REPORT_SUFFIX)
+                                .build())
+                        .asByteArray());
+        List<String> violations = new ArrayList<>();
+
+        for (JsonNode violation : report
+                .path("violations")) {
+            violations
+                    .add(violation
+                            .asString());
+        }
+
+        assertEquals(
+                "report",
+                report
+                        .path("mode")
+                        .asString()
+        );
+        assertTrue(violations
+                .stream()
+                .anyMatch(violation -> violation
+                        .startsWith("source url does not pin commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec: " + ParseFixtures.RAW_ROOT)));
+        assertTrue(violations
+                .stream()
+                .noneMatch(violation -> violation
+                        .startsWith("pack_meta ")));
+        assertTrue(report
+                .path("includes")
+                .size() > 0);
+
+        for (JsonNode include : report
+                .path("includes")) {
+            assertTrue(include
+                    .path("url")
+                    .asString()
+                    .startsWith(ParseFixtures.RAW_ROOT));
+            assertTrue(include
+                    .path("rawObjectKey")
+                    .asString()
+                    .startsWith("raw/spring-boot/4.1.2/"));
+        }
+    }
+
+    @Test
+    @DisplayName("발행 스크립트의 C1 읽기 전용 재검사는 Build 시점 보고와 위반, retainedNotices가 같고 원본 하나가 빠지면 읽지 못한 원본 위반 추가")
+    void rechecksLegalGateReadOnly(@TempDir Path work) throws IOException {
+
+        Bundle bundle = CollectedRunFixtures
+                .write(CollectedRunFixtures
+                        .gitParts(CollectedRunFixtures
+                                .succeededGitDocuments()));
+        BuildResult result = process(bundle);
+        String objectKey = result
+                .pack()
+                .objectKey();
+        Path pack = Files
+                .write(
+                        work
+                                .resolve("build.pack"),
+                        object(objectKey)
+                );
+        Path report = Files
+                .write(
+                        work
+                                .resolve("legal-report.json"),
+                        object(objectKey + LegalGateService.REPORT_SUFFIX)
+                );
+        Path raw = Files
+                .createDirectories(work
+                        .resolve("raw"));
+
+        for (Map.Entry<String, byte[]> entry : bundle
+                .objects()
+                .entrySet()) {
+            String key = entry
+                    .getKey();
+
+            if (key
+                    .startsWith("raw/")) {
+                Files
+                        .write(
+                                raw
+                                        .resolve(key
+                                                .substring(
+                                                        key
+                                                                .lastIndexOf('/') + 1,
+                                                        key
+                                                                .lastIndexOf('.')
+                                                )),
+                                entry
+                                        .getValue()
+                        );
+            }
+        }
+
+        JsonNode stored = JsonMapper
+                .builder()
+                .build()
+                .readTree(Files
+                        .readString(report));
+        List<String> storedViolations = new ArrayList<>();
+
+        for (JsonNode violation : stored
+                .path("violations")) {
+            storedViolations
+                    .add(violation
+                            .asString());
+        }
+
+        LegalReport rechecked = new LegalRecheckFacade()
+                .recheck(
+                        pack,
+                        report,
+                        raw,
+                        work
+                                .resolve("recheck.json")
+                );
+
+        assertTrue(storedViolations
+                .size() > 0);
+        assertEquals(
+                storedViolations,
+                rechecked
+                        .violations()
+        );
+        assertEquals(
+                stored
+                        .path("retainedNotices")
+                        .path("groups")
+                        .asInt(),
+                rechecked
+                        .retainedNoticeGroups()
+        );
+        assertEquals(
+                stored
+                        .path("retainedNotices")
+                        .path("paths")
+                        .asInt(),
+                rechecked
+                        .retainedNoticePaths()
+        );
+        assertEquals(
+                stored
+                        .path("retainedNotices")
+                        .path("bytes")
+                        .asInt(),
+                rechecked
+                        .retainedNoticesBytes()
+        );
+
+        try (Stream<Path> files = Files
+                .list(raw)) {
+            Files
+                    .delete(files
+                            .sorted()
+                            .findFirst()
+                            .orElseThrow());
+        }
+
+        LegalReport missing = new LegalRecheckFacade()
+                .recheck(
+                        pack,
+                        report,
+                        raw,
+                        work
+                                .resolve("recheck-missing.json")
+                );
+
+        assertTrue(missing
+                .violations()
+                .stream()
+                .anyMatch(violation -> violation
+                        .startsWith("source not readable: ")));
+    }
+
+    @Test
+    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 발행 관문, manifest 게시까지 순서대로 남김, 새 Pack은 adopted=false")
     void logsStageTimings(CapturedOutput output) {
 
         process(CollectedRunFixtures
@@ -268,6 +473,7 @@ class CollectedBuildTests {
                                 "UPLOAD",
                                 "MARK_SUCCEEDED",
                                 "PRUNE",
+                                "LEGAL_GATE",
                                 "MANIFEST"
                         ),
                 stages
@@ -333,6 +539,18 @@ class CollectedBuildTests {
         }
 
         return texts;
+    }
+
+    // 시험 bucket 객체 하나의 bytes
+    private byte[] object(String key) {
+
+        return s3Client
+                .getObjectAsBytes(GetObjectRequest
+                        .builder()
+                        .bucket(S3MockTestConfiguration.BUCKET)
+                        .key(key)
+                        .build())
+                .asByteArray();
     }
 
     // 묶음을 S3에 올려 processRequest로 처리한 뒤 그 Build의 결과

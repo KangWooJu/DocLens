@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.pipeline.pack.dto;
 
 import java.util.List;
+import java.util.Map;
 
 import io.github.kangwooju.doclens.pipeline.parse.dto.ParserProfile;
 
@@ -23,11 +24,16 @@ public record ProcessingConfigInputs(
         int identifierMaxLength,
         String sourceAttribution,
         String createdBy,
-        List<ParserProfile> profiles
+        List<ParserProfile> profiles,
+        String legalDigest,
+        String disclaimer,
+        Map<String, String> licenseNames
 ) {
 
-    /** 목록 불변 사본 */
+    /** 목록과 라이선스 이름표 불변 사본 */
     public ProcessingConfigInputs {
+        licenseNames = Map
+                .copyOf(licenseNames);
         identifierPatterns = List
                 .copyOf(identifierPatterns);
         profiles = List

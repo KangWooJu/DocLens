@@ -45,6 +45,21 @@ jobs:
 
       - run: ./gradlew build --console=plain
 
+      - name: Tool tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+      # C2 report only: POM license and license text for every bundled library, allow list, bootJar META-INF files.
+      # Generated vs committed THIRD_PARTY_NOTICES.md is compared only in the release workflow, so dependency update PRs stay green.
+      - name: Third-party licenses (C2, report only)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew :mcp-server:generateLicenseReport --console=plain
+          python3 tools/third_party_notices.py | tee -a "$GITHUB_STEP_SUMMARY" || {
+            echo "::warning::C2 third-party licenses reported problems; see the job summary"
+            exit 1
+          }
+
   collector:
     name: Collector checks
     runs-on: ubuntu-latest
@@ -74,6 +89,32 @@ jobs:
 
       - run: uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py
 
+      # C3 pinned legal copies, report-only (job summary) until the switch to blocking removes continue-on-error;
+      # a pull request that changes legal/** also compares the changed copies with upstream at the pinned commit
+      - name: Pinned legal copies (C3, report-only)
+        continue-on-error: true
+        run: |
+          changed=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+            changed=$(git diff --name-only FETCH_HEAD HEAD -- pipeline/src/main/resources/legal/)
+          fi
+          uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py legal $changed
+
+      # C4 report-only (job summary): the pinned plugin files agree on one version, assets.lock rows are well formed and its
+      # model rows match the model contract; a PR into dev that changes a pinned file gets a warning. The blocking C4 is
+      # pin-check in release.yml on PRs into main
+      - name: Pinned plugin files (C4, report-only)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          changed=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+            changed=$(git diff --name-only FETCH_HEAD HEAD)
+          fi
+          python3 tools/release_pins.py report --base-ref "$GITHUB_BASE_REF" --head-ref "$GITHUB_HEAD_REF" $changed | tee -a "$GITHUB_STEP_SUMMARY"
+
   eval:
     name: Eval harness tests
     runs-on: ubuntu-latest
@@ -87,6 +128,9 @@ jobs:
 
       # Pipeline bench analysis helpers, stdlib only; no Docker
       - run: uv run --no-project --python 3.13 python -m unittest discover -s bench/pipeline -v
+
+      # Retrieval bench metrics and query set helpers, stdlib only; no server
+      - run: uv run --no-project --python 3.13 python -m unittest discover -s bench/retrieval -v
 
   e2e:
     name: Collected build end to end
@@ -254,7 +298,10 @@ jobs:
               server.stdin.flush()
           def call(message):
               send(message)
-              return json.loads(server.stdout.readline())
+              while True:
+                  reply = json.loads(server.stdout.readline())
+                  if "id" in reply:
+                      return reply
           call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}})
           send({"jsonrpc": "2.0", "method": "notifications/initialized"})
           for attempt in range(1200):

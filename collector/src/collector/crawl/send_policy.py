@@ -73,11 +73,12 @@ class SendOutcome:
 
 @dataclass(frozen=True)
 class HostUpdate:
-    """결과 TX가 쓰는 값, open_seconds가 None이면 서킷 열림 시각 유지"""
+    """결과 TX가 쓰는 값, 간격은 송신 시작부터, 대기는 응답부터, open_seconds가 None이면 서킷 열림 시각 유지"""
 
     state: HostState
     wait_seconds: float
     open_seconds: float | None
+    interval_seconds: float
 
 
 @dataclass(frozen=True)
@@ -121,16 +122,14 @@ def next_host_state(
     policy: CrawlPolicy,
     crawl_delay: float | None = None,
 ) -> HostUpdate:
-    """서킷, 429 throttle, 간격"""
+    """서킷, 429 throttle, 간격, 실패와 throttle의 대기만 응답부터 셈"""
 
-    wait = max(
-        policy.min_interval,
-        crawl_delay or 0.0,
-        outcome.retry_after or 0.0,
-    )
+    interval = max(policy.min_interval, crawl_delay or 0.0)
+    retry_after = outcome.retry_after or 0.0
+    wait = max(interval, retry_after)
 
     if outcome.failure in IGNORED_KINDS:
-        return HostUpdate(current, wait, None)
+        return HostUpdate(current, retry_after, None, interval)
 
     if outcome.status == 429:
         level = min(current.throttle_level + 1, len(policy.throttle))
@@ -143,12 +142,14 @@ def next_host_state(
             ),
             max(wait, policy.throttle[level - 1]),
             None,
+            interval,
         )
 
     if outcome.status in FAILURE_STATUSES or outcome.failure in FAILURE_KINDS:
         return _failed(
             current,
             wait,
+            interval,
             policy,
         )
 
@@ -160,14 +161,16 @@ def next_host_state(
             half_open=False,
             throttle_level=0 if succeeded else current.throttle_level,
         ),
-        wait,
+        retry_after,
         None,
+        interval,
     )
 
 
 def _failed(
     current: HostState,
     wait: float,
+    interval: float,
     policy: CrawlPolicy,
 ) -> HostUpdate:
     """연속 실패가 문턱에 닿거나 half-open 시험이 실패하면 다음 level로 서킷 열기"""
@@ -184,6 +187,7 @@ def _failed(
             ),
             wait,
             None,
+            interval,
         )
 
     level = min(current.circuit_level + 1, len(policy.circuit_open))
@@ -196,6 +200,7 @@ def _failed(
         ),
         wait,
         policy.circuit_open[level - 1],
+        interval,
     )
 
 

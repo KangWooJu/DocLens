@@ -4,5 +4,6 @@ package io.github.kangwooju.doclens.core.pack.type;
 public enum PackCapability {
     BM25,
     SECTIONS,
-    VARIANTS
+    VARIANTS,
+    VECTOR
 }

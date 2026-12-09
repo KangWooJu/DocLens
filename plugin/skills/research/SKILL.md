@@ -1,5 +1,5 @@
 ---
-name: spring-research
+name: research
 description: Answer a Spring Boot question from the official reference docs for the exact version the project uses, through the local DocLens MCP server, with citations and a per-question budget. Use for Spring Boot configuration, API or behaviour questions.
 ---
 
@@ -9,7 +9,15 @@ Question: $ARGUMENTS
 
 If the line above is empty or still shows a placeholder, use the user's latest message as the question, or ask for one.
 
-Claude Code lists the DocLens tools as `mcp__<server name>__<tool>`, for example `mcp__doclens__search_docs` when the server was added as `doclens`. The steps below use the plain tool names.
+Claude Code lists the DocLens tools as `mcp__plugin_doclens_doclens__<tool>` when DocLens is installed as the plugin, for example `mcp__plugin_doclens_doclens__search_docs`, or as `mcp__<server name>__<tool>` when the server was added by hand, for example `mcp__doclens__search_docs`. The steps below use the plain tool names.
+
+## If the DocLens tools are missing
+
+- Do not call DocLens tools again and again. Tell the user that the first session after installing the plugin downloads the Java runtime and the server in the background, and that this session's connection to DocLens has already failed.
+- If the context has a note that starts with `DocLens: server ready`, ask the user to run `/mcp` and reconnect `plugin:doclens:doclens`. Otherwise ask them to wait for the download to finish, or to look for an `ok` line for `mcp-server.jar` in `~/.claude/plugins/data/doclens-doclens/fetch.log`.
+- Do not suggest restarting Claude Code: it skips a plugin server that failed in the last 15 minutes, so a new session has no DocLens tools either. `/mcp` reconnects it.
+- If it is still not ready after 10 minutes, point the user to the last line of `fetch.log` (`fail`, `busy` or `unpinned`), the Supported platforms section of the DocLens README, and `claude mcp list` in a terminal.
+- If the context has a DocLens note that the platform `is not supported` or that Windows `needs Java 21`, explain that note to the user.
 
 ## Rules
 
@@ -18,6 +26,7 @@ Claude Code lists the DocLens tools as `mcp__<server name>__<tool>`, for example
 - Caps per question (temporary values, not measured yet): at most 6 calls of `search_docs` and `get_document_section` combined, error responses included, and at most 24,000 for the sum of their `budget.estimatedTokens`. Never ask for a `maxContextTokens` above the tokens left. Stop calling DocLens tools when a cap is reached or fewer than 256 tokens are left (the smallest allowed `maxContextTokens`), then go on with step 8.
 - Web caps per question: at most 1 `WebSearch` and 2 `WebFetch`, used only in step 8. Fetch only official sources: the Spring Boot source on GitHub at the project's version tag (`https://raw.githubusercontent.com/spring-projects/spring-boot/v<version>/...` or `https://github.com/spring-projects/spring-boot/blob/v<version>/...`) first, then the docs.spring.io page of that exact version (`https://docs.spring.io/spring-boot/<version>/...`). Never fetch blogs, forums or other versions.
 - `truncated: true` means more results or sections did not fit the budget, not that the query missed; it allows only the step 6 re-read. Change the query only when there are no results, a `NOT_FOUND` error, or results clearly about another topic. Never repeat the same call with the same arguments. The one exception is step 6: one repeat with a higher `maxContextTokens`.
+- For a question about the license, NOTICE or sources of the docs, read the MCP resource `doclens://packs/<packId>/<buildId>/notices` instead of searching, with `packId` and `buildId` from an `installedBuilds` entry of `get_status`. Reading it does not count toward the caps.
 - Your last message is the complete answer, ending with the step 10 lines. Never end the turn with a progress or status note such as "now writing the answer".
 
 ## Steps

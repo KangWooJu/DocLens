@@ -17,30 +17,43 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
+import io.github.kangwooju.doclens.core.embedding.TextEmbedder;
+import io.github.kangwooju.doclens.core.embedding.dto.Embedding;
+import io.github.kangwooju.doclens.core.embedding.dto.EmbeddingContract;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.dto.PackInfo;
+import io.github.kangwooju.doclens.core.pack.dto.PackLegal;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.core.pack.type.PackMetaKey;
 import io.github.kangwooju.doclens.core.pack.writer.PackWriter;
+import io.github.kangwooju.doclens.pipeline.embed.repository.ChunkVectorRepository;
 import io.github.kangwooju.doclens.pipeline.global.store.ObjectStore;
 import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecutor;
 import io.github.kangwooju.doclens.pipeline.pack.converter.PackDocumentConverter;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.ExportTarget;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalTexts;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildArtifactMissingException;
 import io.github.kangwooju.doclens.pipeline.pack.exception.BuildNotExportableException;
 import io.github.kangwooju.doclens.pipeline.pack.helper.BuildDigestHelper;
+import io.github.kangwooju.doclens.pipeline.pack.helper.LegalNoticeHelper;
+import io.github.kangwooju.doclens.pipeline.pack.policy.LegalGatePolicy;
 import io.github.kangwooju.doclens.pipeline.pack.repository.BuildRepository;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.pack.store.LocalObjectStore;
 import lombok.RequiredArgsConstructor;
 
@@ -59,12 +72,25 @@ public class PackExportService {
     private static final Pattern PACK_FILE = Pattern
             .compile("[0-9a-f]{64}\\.pack");
 
+    private static final Pattern TEMPORARY_FILE = Pattern
+            .compile("\\..+\\.pack\\.tmp");
+
+    // 이 프로세스가 쓰는 중인 임시 Pack, 정리에서 뺌
+    private final Set<Path> writing = ConcurrentHashMap
+            .newKeySet();
+
     private final TransactionExecutor transactionExecutor;
     private final BuildRepository buildRepository;
     private final LocalObjectStore localObjectStore;
     private final ObjectStore objectStore;
     private final PackDocumentConverter packDocumentConverter;
     private final BuildDigestHelper buildDigestHelper;
+    private final ChunkVectorRepository chunkVectorRepository;
+    private final LegalCopyStore legalCopyStore;
+    private final LegalNoticeHelper legalNoticeHelper;
+
+    // 임베딩이 켜졌을 때만 있는 모델, 임베딩 Build의 Pack 계약
+    private final Optional<TextEmbedder> textEmbedder;
 
     /** 이미 게시된 유효한 Pack, 검증에 실패한 파일은 건너뛰고 여럿이면 이름이 가장 작은 것, 없으면 null */
     public PackRecord findPublished(ExportTarget target) {
@@ -86,22 +112,30 @@ public class PackExportService {
         return null;
     }
 
-    /** snapshot 안에서 CHUNK 산출물을 Pack에 쓰고 영수증과 대조, commit 뒤 Pack 완결 */
+    /**
+     * snapshot 안에서 CHUNK 산출물을 Pack에 쓰고 영수증과 대조, commit 뒤 Pack 완결
+     * 임베딩 Build는 같은 snapshot에서 벡터를 chunkId 순으로 더하고 EMBED 영수증과 대조
+     * 이 JVM에 같은 modelKey의 모델이 없거나 EMBED 영수증이 없으면 BuildNotExportableException
+     */
     public PackWriteResult write(ExportTarget target) {
 
         BuildRow build = target
                 .build();
+        EmbeddingContract embedding = embedding(target);
         Path directory = directory(build);
         Path temporary = directory
                 .resolve("." + UUID
                         .randomUUID() + ".pack.tmp");
 
         createDirectories(directory);
+        writing
+                .add(temporary);
 
         try (PackWriter writer = PackWriter
                 .create(
                         temporary,
-                        meta(target)
+                        meta(target),
+                        embedding
                 )) {
             transactionExecutor
                     .readSnapshot(() -> {
@@ -110,11 +144,23 @@ public class PackExportService {
                                 writer
                         );
 
+                        if (embedding != null) {
+                            streamVectors(
+                                    target,
+                                    writer
+                            );
+                        }
+
                         return null;
                     });
 
             return writer
                     .finish();
+        } catch (RuntimeException exception) {
+            writing
+                    .remove(temporary);
+
+            throw exception;
         }
     }
 
@@ -154,6 +200,10 @@ public class PackExportService {
             }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
+        } finally {
+            writing
+                    .remove(written
+                            .path());
         }
 
         syncDirectory(target
@@ -170,7 +220,7 @@ public class PackExportService {
         );
     }
 
-    /** 기록된 checksum 이름이 아닌 게시 Pack 삭제, 여러 번 불러도 같음 */
+    /** 기록된 checksum 이름이 아닌 게시 Pack과 이 프로세스가 쓰는 중이 아닌 임시 Pack 삭제, 여러 번 불러도 같음 */
     public void prune(BuildRow build) {
 
         String recorded = hex(build
@@ -182,12 +232,17 @@ public class PackExportService {
                     .getFileName()
                     .toString()
                     .equals(recorded)) {
-                try {
-                    Files
-                            .deleteIfExists(file);
-                } catch (IOException exception) {
-                    throw new UncheckedIOException(exception);
-                }
+                delete(file);
+            }
+        }
+
+        for (Path file : files(
+                build,
+                TEMPORARY_FILE
+        )) {
+            if (!writing
+                    .contains(file)) {
+                delete(file);
             }
         }
     }
@@ -318,8 +373,92 @@ public class PackExportService {
         }
     }
 
-    // Build 값과 snapshot 목록으로 만든 Pack 메타
-    private static PackMeta meta(ExportTarget target) {
+    // 임베딩 Build의 Pack 계약, 꺼진 Build면 null
+    private EmbeddingContract embedding(ExportTarget target) {
+
+        String modelKey = target
+                .embeddingModelKey();
+
+        if (modelKey == null) {
+            return null;
+        }
+
+        String buildId = target
+                .build()
+                .buildId()
+                .toString();
+
+        if (target
+                .embedReceipt() == null) {
+            throw new BuildNotExportableException(
+                    buildId,
+                    "no EMBED receipt"
+            );
+        }
+
+        return textEmbedder
+                .map(TextEmbedder::contract)
+                .filter(contract -> contract
+                        .modelKey()
+                        .equals(modelKey))
+                .orElseThrow(() -> new BuildNotExportableException(
+                        buildId,
+                        "embedding model " + modelKey + " is not loaded"
+                ));
+    }
+
+    // snapshot cursor로 벡터를 chunkId 순으로 Pack에 더하고 개수와 digest를 EMBED 영수증과 대조
+    private void streamVectors(
+            ExportTarget target,
+            PackWriter writer
+    ) {
+
+        List<List<String>> rows = new ArrayList<>();
+
+        chunkVectorRepository
+                .stream(
+                        target
+                                .build()
+                                .buildId(),
+                        vector -> {
+                            writer
+                                    .addVector(
+                                            vector
+                                                    .chunkId(),
+                                            new Embedding(
+                                                    vector
+                                                            .vector(),
+                                                    vector
+                                                            .tokenCount()
+                                            )
+                                    );
+                            rows
+                                    .add(buildDigestHelper
+                                            .vectorRow(
+                                                    vector
+                                                            .chunkId(),
+                                                    vector
+                                                            .tokenCount(),
+                                                    vector
+                                                            .vector()
+                                            ));
+                        }
+                );
+
+        if (rows
+                .size() != target
+                        .embedReceipt()
+                        .itemCount() || !buildDigestHelper
+                                .stageDigest(rows)
+                                .equals(target
+                                        .embedReceipt()
+                                        .digest())) {
+            throw new IllegalStateException("exported vectors differ from the EMBED receipt");
+        }
+    }
+
+    // Build 값과 snapshot 목록, 출처 기록으로 만든 Pack 메타
+    private PackMeta meta(ExportTarget target) {
 
         BuildRow build = target
                 .build();
@@ -347,7 +486,59 @@ public class PackExportService {
                 target
                         .sourceSnapshotIds(),
                 build
-                        .createdBy()
+                        .createdBy(),
+                legal(target)
+        );
+    }
+
+    // 처리 설정 고정 문구, 법적 고정본, 원본 알림 줄로 만든 출처 기록, 고정 문구가 없는 예전 처리 설정 Build면 null
+    private PackLegal legal(ExportTarget target) {
+
+        LegalTexts texts = target
+                .legalTexts();
+
+        if (texts == null) {
+            return null;
+        }
+
+        BuildRow build = target
+                .build();
+        LegalCopy copy = legalCopyStore
+                .copy(
+                        build
+                                .project(),
+                        build
+                                .exactVersion()
+                )
+                .orElse(null);
+
+        return new PackLegal(
+                List
+                        .of(legalNoticeHelper
+                                .source(
+                                        build
+                                                .project(),
+                                        build
+                                                .exactVersion(),
+                                        copy,
+                                        copy == null ? null : LegalGatePolicy.LICENSE_NAMES
+                                                .get(copy
+                                                        .license()),
+                                        target
+                                                .notices(),
+                                        target
+                                                .sourceSnapshotIds()
+                                )),
+                copy == null ? List
+                        .of() : List
+                                .of(legalNoticeHelper
+                                        .license(copy)),
+                texts
+                        .legalDigest(),
+                texts
+                        .modifications(),
+                texts
+                        .disclaimer()
         );
     }
 
@@ -441,6 +632,18 @@ public class PackExportService {
     // Build 디렉터리의 게시 Pack 파일, 이름 순
     private List<Path> packFiles(BuildRow build) {
 
+        return files(
+                build,
+                PACK_FILE
+        );
+    }
+
+    // Build 디렉터리에서 이름이 맞는 파일, 이름순
+    private List<Path> files(
+            BuildRow build,
+            Pattern name
+    ) {
+
         Path directory = directory(build);
 
         if (!Files
@@ -452,13 +655,24 @@ public class PackExportService {
         try (Stream<Path> files = Files
                 .list(directory)) {
             return files
-                    .filter(file -> PACK_FILE
+                    .filter(file -> name
                             .matcher(file
                                     .getFileName()
                                     .toString())
                             .matches())
                     .sorted()
                     .toList();
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    // 파일 하나 삭제, 이미 없으면 그대로
+    private static void delete(Path file) {
+
+        try {
+            Files
+                    .deleteIfExists(file);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

@@ -159,6 +159,8 @@ def finish_send(
             gate.RESULT_HOST_UPDATE,
             {
                 "host": HOST,
+                "send_id": send_id,
+                "interval_seconds": 0.0,
                 "wait_seconds": 0.0,
                 "failures": 0 if kind is None else 1,
                 "level": 0,
@@ -1028,6 +1030,8 @@ def test_result_then_reservation_does_not_deadlock(
             gate.RESULT_HOST_UPDATE,
             {
                 "host": HOST,
+                "send_id": open_send,
+                "interval_seconds": 2.0,
                 "wait_seconds": 2.0,
                 "failures": 0,
                 "level": 0,

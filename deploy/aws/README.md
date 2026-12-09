@@ -19,6 +19,7 @@ Private names used by every VM, certificate and URL: `collector.doclens.internal
 | `env/*.env.example` | Service env files for `/etc/doclens/` (templates; secrets left empty) |
 | `postgres/pg_hba.conf.template` | Whole `pg_hba.conf` (template) |
 | `postgres/doclens.conf`, `postgres/bootstrap.sql` | PostgreSQL settings, databases, roles and schemas |
+| `postgres/ops-ro-grant.sql` | Read-only operator role `doclens_ops_ro` for the maintenance CLI (idempotent) |
 | `systemd/*.service` | Units for `/etc/systemd/system/` |
 | `ssh/00-doclens.conf` | sshd drop-in for all three VMs |
 | `ssh/99-doclens-tunnel.conf` | sshd `Match` block for the tunnel user, VM3 only |
@@ -70,7 +71,7 @@ Cautions:
 3. Account: paid plan, root MFA, a daily MFA admin identity. Record credit balance and whether a Lightsail free trial applies.
 4. Local rehearsals, all required:
    - **VM2 memory**: in an `ubuntu:24.04` container with `openjdk-21-jre-headless`, `--memory=1g --cpus=2` and no swap, run the scheduler with the unit's JVM flags and a concurrent `collect-now` JVM with the R8 flags; record both `VmHWM` values, the container `memory.stat` `anon` peak and the lowest free memory. Over 850 MiB in total: try `-Xmx96m` for the command JVM and `-XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m` for both first.
-   - **Database**: `bootstrap.sql` plus [Migrate](#migrate) (same arguments, `migrate.env` pool size 2) against a `postgres:17` container with the deploy commit's `pipeline.jar`, twice (the second run reports "up to date").
+   - **Database**: `bootstrap.sql` plus [Migrate](#migrate) (same arguments, `migrate.env` pool size 2) against a `pgvector/pgvector:0.8.7-pg17-trixie` container (the compose image) with the deploy commit's `pipeline.jar`, twice (the second run reports "up to date").
    - **TLS**: `collector api --ssl-certfile/--ssl-keyfile`, the pipeline SSL bundle, the scheduler SSL bundle (including one `collect-now` with the bundle set), and `verify-full` from psycopg and pgjdbc, with certificates from `tls/*.cnf`.
    - **Hardened units**: if a Linux host with systemd is at hand, start the four units there once and pass the hardened-unit check; otherwise the check happens on the VMs (R4 to R6).
 
@@ -98,7 +99,7 @@ REPO=$PWD
 
    Check: `openssl x509 -in ~/doclens-ops/tls/ca.crt -noout -ext basicConstraints,keyUsage,nameConstraints` shows `CA:TRUE, pathlen:0`, `Certificate Sign, CRL Sign` and `Permitted: DNS:doclens.internal`. OpenSSL clients (libpq, curl, `openssl s_client`) enforce this constraint; Java's PKIX validation does not apply a trust anchor's own name constraints, so for the JVM services it adds no protection (checked with JDK 21.0.2 on 2026-12-01).
 
-2. Tokens (`scheduler`, `operator`) and four PG passwords, never printed:
+2. Tokens (`scheduler`, `operator`) and five PG passwords, never printed:
 
    ```bash
    # PC
@@ -106,7 +107,7 @@ REPO=$PWD
      (umask 077; python3 -c "import secrets,hashlib;t=secrets.token_urlsafe(32);print(t, hashlib.sha256(t.encode()).hexdigest())" > ~/doclens-ops/$c.token)
    done
    (umask 077; printf 'Authorization: Bearer %s\n' "$(cut -d' ' -f1 ~/doclens-ops/operator.token)" > ~/doclens-ops/operator.header)
-   for r in doclens_migrator collector_app scheduler_app pipeline_app; do (umask 077; openssl rand -hex 32 > ~/doclens-ops/$r.pw); done
+   for r in doclens_migrator collector_app scheduler_app pipeline_app doclens_ops_ro; do (umask 077; openssl rand -hex 32 > ~/doclens-ops/$r.pw); done
    ```
 
    Move each value into your password manager through the clipboard, never with `cat`: `cut -d' ' -f1 ~/doclens-ops/scheduler.token | pbcopy` (raw token), paste, then `cut -d' ' -f2 … | pbcopy` (its SHA-256 hex), paste; `tr -d '\n' < ~/doclens-ops/collector_app.pw | pbcopy` for a password. Clear the clipboard with `pbcopy < /dev/null`, then delete the `.token` and `.pw` files (keep `operator.header`).
@@ -120,13 +121,13 @@ REPO=$PWD
    SHA=<full commit sha>; SHA12=${SHA:0:12}
    git fetch && git switch --detach "$SHA"
    test -z "$(git status --porcelain)" && test "$(git rev-parse HEAD)" = "$SHA"
-   ./gradlew :pipeline:bootJar :scheduler-server:bootJar
+   ./gradlew :pipeline:bootJar :scheduler-server:bootJar :maintenance-cli:bootJar
    O=~/doclens-ops/release/$SHA12; mkdir -p "$O"
-   cp pipeline/build/libs/pipeline.jar scheduler-server/build/libs/scheduler-server.jar "$O"/
+   cp pipeline/build/libs/pipeline.jar scheduler-server/build/libs/scheduler-server.jar maintenance-cli/build/libs/maintenance-cli.jar "$O"/
    git archive -o "$O/doclens-$SHA12-src.tar.gz" "$SHA" collector contracts deploy \
      scheduler-server/src/main/resources/db pipeline/src/main/resources/db
    git rev-parse HEAD > "$O/REVISION"
-   (cd "$O" && shasum -a 256 pipeline.jar scheduler-server.jar "doclens-$SHA12-src.tar.gz" REVISION > SHA256SUMS)
+   (cd "$O" && shasum -a 256 pipeline.jar scheduler-server.jar maintenance-cli.jar "doclens-$SHA12-src.tar.gz" REVISION > SHA256SUMS)
    ```
 
    Check: `(cd "$O" && shasum -a 256 -c SHA256SUMS)`. Record the JRuby and AsciidoctorJ license files kept in the jar:
@@ -144,7 +145,7 @@ REPO=$PWD
    grep -nE '^[A-Z0-9_]+=$' deploy/aws/local.env   # must print nothing
    for f in iam/collector.json iam/pipeline.json iam/backup.json iam/mcp.json iam/bucket-policy.json \
             postgres/pg_hba.conf.template env/collector.env.example env/scheduler.env.example \
-            env/pipeline.env.example env/migrate.env.example; do
+            env/pipeline.env.example env/migrate.env.example env/ops.env.example; do
      b=$(basename "$f"); render "$f" > ~/doclens-ops/render/"${b%.example}"
    done
    mv ~/doclens-ops/render/pg_hba.conf.template ~/doclens-ops/render/pg_hba.conf
@@ -217,8 +218,8 @@ Order matters: static IPs exist before the IAM policies that name them.
    scp $X/collector.env ubuntu@$VM1_STATIC_IP:
    scp "$O/scheduler-server.jar" ubuntu@$VM2_STATIC_IP:release/
    scp $X/scheduler.env ubuntu@$VM2_STATIC_IP:
-   scp "$O/pipeline.jar" ubuntu@$VM3_STATIC_IP:release/
-   scp $X/pg_hba.conf $X/pipeline.env $X/migrate.env ~/.ssh/doclens-tunnel.pub ubuntu@$VM3_STATIC_IP:
+   scp "$O/pipeline.jar" "$O/maintenance-cli.jar" ubuntu@$VM3_STATIC_IP:release/
+   scp $X/pg_hba.conf $X/pipeline.env $X/migrate.env $X/ops.env ~/.ssh/doclens-tunnel.pub ubuntu@$VM3_STATIC_IP:
    ```
 
 3. Shell, packages and time:
@@ -252,7 +253,7 @@ Order matters: static IPs exist before the IAM policies that name them.
    ```
 
    Check: `getent hosts pg.doclens.internal`, `swapon --show`, `sysctl vm.swappiness`.
-5. Release (VM1 pattern shown; on VM2 add `|scheduler-server\.jar` and on VM3 `|pipeline\.jar` inside the parentheses and to the `install` line; never `--ignore-missing`):
+5. Release (VM1 pattern shown; on VM2 add `|scheduler-server\.jar` and on VM3 `|pipeline\.jar|maintenance-cli\.jar` inside the parentheses and to the `install` line; never `--ignore-missing`):
 
    ```bash
    # VMn ubuntu
@@ -331,7 +332,7 @@ Check: `openssl x509 -in /etc/doclens/tls/$n.crt -noout -pubkey | cmp - <(sudo o
    ```bash
    # VM3 ubuntu
    sudo apt install -y postgresql-common && sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-   sudo apt install -y postgresql-17 openjdk-21-jre-headless
+   sudo apt install -y postgresql-17 postgresql-17-pgvector openjdk-21-jre-headless
    sudo apt-mark hold openjdk-21-jre-headless
    ```
 
@@ -351,14 +352,16 @@ Check: `openssl x509 -in /etc/doclens/tls/$n.crt -noout -pubkey | cmp - <(sudo o
    ```bash
    # VM3 ubuntu
    sudo -u postgres psql -X -f "$R/deploy/aws/postgres/bootstrap.sql"
+   sudo -u postgres psql -X -d doclens -f "$R/deploy/aws/postgres/ops-ro-grant.sql"
    sudo -u postgres psql -X -d doclens
    #   \password doclens_migrator
    #   \password collector_app
    #   \password scheduler_app
    #   \password pipeline_app
+   #   \password doclens_ops_ro
    ```
 
-   Check: `sudo -u postgres psql -XAt -d doclens -c "SELECT rolname, rolpassword LIKE 'SCRAM%' FROM pg_authid WHERE rolname IN ('doclens_migrator','collector_app','scheduler_app','pipeline_app')"` shows four `t`.
+   Check: `sudo -u postgres psql -XAt -d doclens -c "SELECT rolname, rolpassword LIKE 'SCRAM%' FROM pg_authid WHERE rolname IN ('doclens_migrator','collector_app','scheduler_app','pipeline_app','doclens_ops_ro')"` shows five `t`. On an existing deployment: re-render and install `pg_hba.conf` (R1-5, R4-2), `sudo systemctl reload postgresql@17-main`, then run `ops-ro-grant.sql` (idempotent) and set the password.
 4. Users `doclens-migrate` and `doclens-tunnel`:
 
    ```bash
@@ -634,7 +637,8 @@ Upgrade gates: VM3 to 4 GB if `anon` peak > 700 MiB, `MemAvailable` minimum < 50
 ```bash
 # PC
 TS=<the backup's TS>; D=~/doclens-ops/backup
-docker run -d --name doclens-drill --network none --tmpfs /var/lib/postgresql/data -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+A="$D/drill-$TS-$(date -u +%Y%m%dT%H%M%SZ)"; mkdir "$A"   # this attempt's own directory
+docker run -d --name doclens-drill --network none --tmpfs /var/lib/postgresql/data -e POSTGRES_HOST_AUTH_METHOD=trust pgvector/pgvector:0.8.7-pg17-trixie
 until docker exec doclens-drill pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done   # TCP: skips the init-time server
 docker exec -i doclens-drill psql -X -v ON_ERROR_STOP=1 -U postgres < deploy/aws/postgres/bootstrap.sql
 docker cp "$D/doclens-$TS.dump" doclens-drill:/tmp/doclens.dump
@@ -642,13 +646,13 @@ for s in collector scheduler pipeline; do
   docker exec doclens-drill pg_restore -U postgres -d doclens --no-owner --role=doclens_migrator --schema=$s /tmp/doclens.dump
   echo "$s exit $?"
 done
-docker exec -i doclens-drill psql -X -At -U postgres -d doclens < deploy/aws/drill-compare.sql > "$D/drill-$TS.txt"
-ssh ubuntu@$VM3_STATIC_IP 'sudo -u postgres psql -X -At -d doclens -f /opt/doclens/current/deploy/aws/drill-compare.sql' > "$D/prod-$TS.txt"
-diff "$D/prod-$TS.txt" "$D/drill-$TS.txt" && echo MATCH
+docker exec -i doclens-drill psql -X -At -U postgres -d doclens < deploy/aws/drill-compare.sql > "$A/drill.txt"
+ssh ubuntu@$VM3_STATIC_IP 'sudo -u postgres psql -X -At -d doclens -f /opt/doclens/current/deploy/aws/drill-compare.sql' > "$A/prod.txt"
+diff "$A/prod.txt" "$A/drill.txt" && echo MATCH
 docker rm -f doclens-drill
 ```
 
-The drill needs no passwords: `trust` is safe because the container has no network. Each `pg_restore` must exit 0 (one "schema already exists" error is the only accepted failure). Check: `MATCH`, the highest publication equals `GET publications/latest` (R12), and the elapsed time is recorded (target under 4 hours). The drill must be compared with a fresh backup taken before any later collect-now.
+The drill needs no passwords: `trust` is safe because the container has no network. Each `pg_restore` must exit 0 (one "schema already exists" error is the only accepted failure). Check: `MATCH`, the highest publication equals `GET publications/latest` (R12), and the elapsed time is recorded (target under 4 hours). The drill must be compared with a fresh backup taken before any later collect-now. Every attempt starts from `docker run` in a new `$A`; never continue in a leftover container or compare files of an earlier attempt ([Out of supported scope](#out-of-supported-scope), K8 and K14).
 
 ## R12. MCP path (T-A9, PC)
 
@@ -679,6 +683,27 @@ Check: the sha256 equals the manifest `checksum`; both `refused (expected)` line
 
 Automatic update (server `v0.3.0` or later, or built from source): register the server with the S3 settings from the root README (`DOCLENS_S3_BUCKET`, `DOCLENS_S3_REGION=ap-northeast-2`, `DOCLENS_S3_PROFILE=doclens-mcp`, `DOCLENS_PACKS=spring-boot-4.1.2`) and restart the agent. Check: `get_status` reaches `READY` and `CURRENT`, and `installedBuilds[0].publicationSequence` equals the `publicationSequence` of `manifest.json` above. A second start downloads nothing. The manual install above stays the fallback when updates are off.
 
+## MCP Pack rollback (PC)
+
+For a published Pack that passes every check but answers badly (wrong content, broken parse). Each PC rolls back its own cache; nothing is deleted on the server side and there is no rollback publication.
+
+1. Quit every agent session that runs the DocLens MCP server (the server is a STDIO child process of the agent).
+2. Turn updates off: register the server again without `DOCLENS_S3_BUCKET`, `DOCLENS_S3_REGION`, `DOCLENS_S3_PROFILE` and `DOCLENS_S3_ENDPOINT` (`claude mcp remove doclens`, then `claude mcp add` with `DOCLENS_CACHE` and `DOCLENS_PACKS` only). Without this step the next start installs the bad publication again.
+3. Move the bad Build out of the cache into a quarantine folder (moved, not deleted, so it stays as evidence):
+
+   ```bash
+   # PC
+   P=spring-boot-4.1.2; B=<bad buildId>
+   mkdir -p ~/doclens-ops/quarantine
+   mv "$DOCLENS_CACHE/packs/$P/$B" ~/doclens-ops/quarantine/"$P-$B-$(date -u +%Y%m%dT%H%M%SZ)"
+   ```
+
+4. Start the agent. The server opens the newest remaining Build of the Pack.
+
+Check: `get_status` is `READY` and no entry of `installedBuilds` has `buildId` `$B`; `search_docs` results cite another `buildId`. If no earlier Build is left in the cache, install an earlier Pack by hand (R12) before step 4.
+
+Turn updates back on only after a publication newer than the bad one exists (`packs/<packId>/publications/<n+1>.json`). With updates on and no newer publication, the next start installs the bad Pack again.
+
 ## R13. Budget and monthly checks
 
 - Seven days after creation (T-A12): Cost Explorer with charge type Credit excluded (or instance hours × price): Lightsail 5.2 to 7.0, S3 under 0.10.
@@ -701,7 +726,7 @@ done
 rm ~/doclens-$TS.dump
 ```
 
-Then R4-5 (migrate validates and REVOKEs). Before starting any service: compare the highest number under S3 `packs/<packId>/publications/` with `SELECT max(publication_sequence) FROM pipeline.builds` (lower in the database: stop and decide), and check `collector.host_states` and the budget rows before the first collect-now.
+Then R4-5 (migrate validates and REVOKEs) and `maint check acl` ([Maintenance CLI](#maintenance-cli-vm3)). Before starting any service: compare the highest number under S3 `packs/<packId>/publications/` with `SELECT max(publication_sequence) FROM pipeline.builds` (lower in the database: stop and decide), and check `collector.host_states` and the budget rows before the first collect-now.
 
 ## R15. Rotation without downtime
 
@@ -736,7 +761,7 @@ Check: `aws s3api head-object --profile doclens-backup --region ap-northeast-2 -
 4. VM1: switch → `sudo systemctl restart doclens-collector-api doclens-collector-worker` → `/healthz`.
 5. VM2: switch → `sudo systemctl start doclens-scheduler` → `curl http://127.0.0.1:8081/actuator/health` → R6 `s_client` loop. After the next collect-now: `SELECT last_error FROM scheduler.runs ORDER BY created_at DESC LIMIT 5` has no `transport CONNECT`.
 6. Failure: switch `current` back to the old release and restart. Migrations are never rolled back; contract migrations ship only after no old jar remains.
-7. A changed processing config hash (parser or profile change): update `scheduler.env`, restart the scheduler.
+7. A changed processing config hash (a parser, profile, pinned legal copy or fixed legal text change): read the new hash on VM3 with the R4 step 7 `journalctl` command, put it in `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH` in `/etc/doclens/scheduler.env` (`sudoedit`), restart the scheduler. Until then the pipeline rejects each processing request with a `processingConfigHash` mismatch. The release that adds Pack source records (`sources`, `licenses`, `legalDigest`, `modifications`, `disclaimer` in `pack_meta`) changes the hash, so it needs this step.
 
 Install changed units with `sudo install … /etc/systemd/system/`, then `sudo systemctl daemon-reload`, `sudo systemd-analyze verify` and the hardened-unit check.
 
@@ -773,3 +798,46 @@ migrate() {
 ```
 
 Always pass the new release, never `current`: before the switch, `current` still holds the old SQL and would report "up to date". A second run is idempotent ("Schema … is up to date", same version check, same REVOKE). Extract releases with `tar` on Linux only: a release folder with extra files such as macOS `._V001__…sql` fails `validate-migration-naming`.
+
+## Maintenance CLI (VM3)
+
+`maintenance-cli.jar` (spec: `maintenance-cli/README.md`) is part of the VM3 release (R1-4, R3-5) and runs as a one-shot like [Migrate](#migrate), connected as `doclens_ops_ro` (R4-3). Install its env file once (rendered in R1-5, copied in R3-2):
+
+```bash
+# VM3 ubuntu
+sudo install -o root -g root -m 0600 ops.env /etc/doclens/ops.env && rm ops.env
+sudoedit /etc/doclens/ops.env   # DOCLENS_DB_PASSWORD of doclens_ops_ro
+```
+
+Defined in the VM3 shell (`ubuntu`):
+
+```bash
+# VM3 ubuntu; arguments: the CLI command and options, for example: maint check acl
+maint() {
+  sudo systemd-run --wait --pipe \
+    -p User=doclens-migrate \
+    -p EnvironmentFile=/etc/doclens/ops.env \
+    -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=tmpfs -p PrivateTmp=yes \
+    /usr/bin/java -XX:+UseSerialGC -Xmx256m -Duser.timezone=UTC \
+      -jar /opt/doclens/current/maintenance-cli.jar "$@"
+}
+```
+
+- `maint check acl`: exit 0 and `"match": true` when every role has exactly the privileges of `bootstrap.sql`, `ops-ro-grant.sql` and the migrate REVOKE; exit 1 lists the mismatches.
+- `maint status --days=7`: Builds, stage receipts, publications and collector runs of the last 7 days as JSON.
+- `drill compare` needs the drill database or S3 next to the production database and has no VM path yet; R11 and R14 keep their SQL comparisons.
+
+## Out of supported scope
+
+The run-9 recovery protocol (fenced cutover with owner files, journals and prepared transactions, items K1 to K14 and C1) is not implemented. Recovery here is the simple structure above: restore, migrate, compare, then start. The situations below are either unsupported (stop the business and decide by hand) or guarded by a runbook rule.
+
+| Item | Situation | Status | Guard |
+|---|---|---|---|
+| K1 | A post-restore check fails after the services were started | Unsupported, no automatic action | After a restore (R14), start services only after migrate, `maint check acl` and the publication comparison pass. A failure after start: stop every service, keep the database as it is, investigate |
+| K2 | `migrate` stops between the Flyway commit and the history-table REVOKE | Supported by rerun | Run `migrate` again with the same release; it is idempotent and applies the REVOKE again. Then `maint check acl` is `"match": true` |
+| K3 | The old VM3 or its volume comes back after a restore on a new VM3 | Unsupported, business stop | Before opening the restored database: stop the old instance and detach (or delete) its volume. R14 compares S3 publications with the database; a lower number in the database means a stale database: stop |
+| K8 | A second restore attempt lands in an existing drill database | Unsupported | Every attempt starts a fresh drill container (R11). If `docker run` fails because `doclens-drill` exists, remove it (`docker rm -f doclens-drill`) and start the attempt from the beginning; never continue in a leftover container |
+| K10 | Roles or grants differ from `bootstrap.sql` and `ops-ro-grant.sql` | Detected | `maint check acl` after every migrate and every restore |
+| K14 | A second drill attempt reads an earlier attempt's output | Unsupported | Each R11 attempt writes into its own new directory `$A` and compares only files from it |
+| K4, K5, K6, K7, K9, K11, K12, K13 | Value injection into a CLI observation, fence or owner-file repair, prepared-transaction order, `UNKNOWN_STOP`, evidence and document leftovers | Not applicable | No fence, owner file, journal, prepared transaction or such state exists |
+| C1 (W11, W60, PW-1) | Retention deletion of Builds, Packs or S3 objects | Not applicable | Nothing deletes them (S3 Delete is denied, PostgreSQL triggers block DELETE). These rules are the start gate of the first retention deleter |

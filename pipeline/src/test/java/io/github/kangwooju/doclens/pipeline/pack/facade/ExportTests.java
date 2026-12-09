@@ -32,6 +32,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
+import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.pipeline.global.transaction.TransactionExecutor;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
@@ -246,7 +247,7 @@ class ExportTests {
     }
 
     @Test
-    @DisplayName("남은 임시 파일과 깨진 Pack이 있어도 Export 성공, 깨진 Pack은 정리")
+    @DisplayName("남은 임시 파일과 깨진 Pack이 있어도 Export 성공, 둘 다 정리")
     void ignoresLeftoversAndPrunes() throws IOException {
 
         UUID buildId = facade
@@ -283,8 +284,46 @@ class ExportTests {
         );
         assertFalse(Files
                 .exists(broken));
-        assertTrue(Files
+        assertFalse(Files
                 .exists(temporary));
+        assertEquals(
+                1,
+                packFiles(buildId)
+                        .size()
+        );
+    }
+
+    @Test
+    @DisplayName("이 프로세스가 쓰는 중인 임시 Pack은 정리에서 빠지고 게시하면 사라짐")
+    void keepsTemporaryPackInProgress() {
+
+        UUID buildId = facade
+                .build(request())
+                .buildId();
+        ExportTarget target = transactionExecutor
+                .write(() -> buildService
+                        .exportTarget(buildId));
+        PackWriteResult written = packExportService
+                .write(target);
+
+        packExportService
+                .prune(target
+                        .build());
+
+        assertTrue(Files
+                .exists(written
+                        .path()));
+
+        packExportService
+                .publish(
+                        target
+                                .build(),
+                        written
+                );
+
+        assertFalse(Files
+                .exists(written
+                        .path()));
         assertEquals(
                 1,
                 packFiles(buildId)

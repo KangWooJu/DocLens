@@ -3,7 +3,10 @@ package io.github.kangwooju.doclens.pipeline.pack.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -17,9 +20,12 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.ArtifactRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.DocumentHashes;
 import io.github.kangwooju.doclens.pipeline.pack.dto.DocumentHold;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalTexts;
 import io.github.kangwooju.doclens.pipeline.pack.dto.NewBuild;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SnapshotDiff;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
+import io.github.kangwooju.doclens.pipeline.pack.dto.SourceNotice;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StageDigest;
 import io.github.kangwooju.doclens.pipeline.pack.dto.StoredArtifact;
 import io.github.kangwooju.doclens.pipeline.pack.type.ArtifactOutcome;
@@ -38,6 +44,18 @@ public class BuildRepository {
             source_digest, document_count, status, failure_reason,
             pack_object_key, pack_checksum, pack_size_bytes, pack_logical_sha256,
             publication_sequence, published_at
+            """;
+
+    // 같은 Pack에서 이 Build보다 낮은 발행 번호 중 가장 높은 Build, 발행 번호는 SUCCEEDED에만 있음
+    private static final String PREVIOUS_PUBLISHED = """
+            WITH previous AS (
+                SELECT p.build_id
+                FROM pipeline.builds b
+                JOIN pipeline.builds p ON p.pack_id = b.pack_id AND p.publication_sequence < b.publication_sequence
+                WHERE b.build_id = ?
+                ORDER BY p.publication_sequence DESC
+                LIMIT 1
+            )
             """;
 
     // Export cursor가 한 번에 가져오는 문서 수
@@ -322,7 +340,9 @@ public class BuildRepository {
                                 .getString("structured_sha256"),
                         null,
                         rs
-                                .getString("pack_document_sha256")
+                                .getString("pack_document_sha256"),
+                        List
+                                .of()
                 ))
                 .optional();
     }
@@ -420,6 +440,75 @@ public class BuildRepository {
                 .update() == 1;
     }
 
+    /** 원본 파일의 알림 줄, 같은 Build에 같은 URL이 이미 있으면 그대로 */
+    public void insertNotices(
+            UUID buildId,
+            List<SourceNotice> notices
+    ) {
+
+        for (SourceNotice notice : notices) {
+            jdbcClient
+                    .sql("INSERT INTO pipeline.source_notices (build_id, url, raw_sha256, lines) VALUES (?, ?, ?, CAST(? AS text[])) ON CONFLICT (build_id, url) DO NOTHING")
+                    .params(
+                            buildId,
+                            notice
+                                    .url(),
+                            notice
+                                    .rawSha256(),
+                            notice
+                                    .lines()
+                                    .toArray(String[]::new)
+                    )
+                    .update();
+        }
+    }
+
+    /** Build가 읽은 원본의 URL별 알림 줄, 열이 COLLATE "C"라 URL code point 순 */
+    public Map<String, List<String>> notices(UUID buildId) {
+
+        Map<String, List<String>> notices = new LinkedHashMap<>();
+
+        jdbcClient
+                .sql("SELECT url, lines FROM pipeline.source_notices WHERE build_id = ? ORDER BY url")
+                .param(buildId)
+                .query(rs -> {
+                    notices
+                            .put(
+                                    rs
+                                            .getString("url"),
+                                    List
+                                            .of((String[]) rs
+                                                    .getArray("lines")
+                                                    .getArray())
+                            );
+                });
+
+        return notices;
+    }
+
+    /** 처리 설정 preimage pack 블록의 법적 고정 문구, 그 값이 없는 예전 Build면 빈 값 */
+    public Optional<LegalTexts> legalTexts(UUID buildId) {
+
+        return jdbcClient
+                .sql("""
+                        SELECT p ->> 'legalDigest' AS legal_digest, p ->> 'modifications' AS modifications,
+                            p ->> 'disclaimer' AS disclaimer
+                        FROM (SELECT CAST(processing_config_json AS jsonb) -> 'pack' AS p
+                            FROM pipeline.builds WHERE build_id = ?) c
+                        WHERE p ->> 'legalDigest' IS NOT NULL
+                        """)
+                .param(buildId)
+                .query((rs, row) -> new LegalTexts(
+                        rs
+                                .getString("legal_digest"),
+                        rs
+                                .getString("modifications"),
+                        rs
+                                .getString("disclaimer")
+                ))
+                .optional();
+    }
+
     /** Pack 메타의 원본 snapshot 목록, 열이 COLLATE "C"라 code point 순 */
     public List<String> sourceSnapshotIds(UUID buildId) {
 
@@ -428,6 +517,75 @@ public class BuildRepository {
                 .param(buildId)
                 .query(String.class)
                 .list();
+    }
+
+    /** 처리 설정 preimage embedding 블록의 modelKey, 임베딩이 꺼진 Build면 빈 값 */
+    public Optional<String> embeddingModelKey(UUID buildId) {
+
+        return Optional
+                .ofNullable(jdbcClient
+                        .sql("SELECT CAST(processing_config_json AS jsonb) -> 'embedding' ->> 'modelKey' FROM pipeline.builds WHERE build_id = ?")
+                        .param(buildId)
+                        .query((rs, row) -> rs
+                                .getString(1))
+                        .list()
+                        .getFirst());
+    }
+
+    /** 같은 Pack 바로 앞 발행 Build와 원본 차이, raw_sha256이 다르면 changed, documentId 순 */
+    public SnapshotDiff snapshotDiff(UUID buildId) {
+
+        UUID previousBuildId = jdbcClient
+                .sql(PREVIOUS_PUBLISHED + "SELECT build_id FROM previous")
+                .param(buildId)
+                .query(UUID.class)
+                .optional()
+                .orElse(null);
+        List<String> added = new ArrayList<>();
+        List<String> removed = new ArrayList<>();
+        List<String> changed = new ArrayList<>();
+
+        jdbcClient
+                .sql(PREVIOUS_PUBLISHED + """
+                        SELECT CASE
+                                   WHEN p.document_id IS NULL THEN 'added'
+                                   WHEN n.document_id IS NULL THEN 'removed'
+                                   ELSE 'changed'
+                               END AS change,
+                               coalesce(n.document_id, p.document_id) AS document_id
+                        FROM (SELECT document_id, raw_sha256 FROM pipeline.build_sources WHERE build_id = ?) n
+                        FULL JOIN (
+                            SELECT document_id, raw_sha256 FROM pipeline.build_sources
+                            WHERE build_id IN (SELECT build_id FROM previous)
+                        ) p ON p.document_id = n.document_id
+                        WHERE n.raw_sha256 IS DISTINCT FROM p.raw_sha256
+                        ORDER BY document_id
+                        """)
+                .params(
+                        buildId,
+                        buildId
+                )
+                .query(rs -> {
+                    String documentId = rs
+                            .getString("document_id");
+
+                    switch (rs
+                            .getString("change")) {
+                        case "added" -> added
+                                .add(documentId);
+                        case "removed" -> removed
+                                .add(documentId);
+                        default -> changed
+                                .add(documentId);
+                    }
+                });
+
+        return new SnapshotDiff(
+                previousBuildId,
+                added,
+                removed,
+                changed
+        );
     }
 
     /** 단계 영수증, 없으면 빈 값 */

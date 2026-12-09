@@ -349,7 +349,8 @@ class ProcessRequestControllerTests {
                 false
         );
         assertMapped(
-                new BuildPendingException("build"),
+                BuildPendingException
+                        .running("build"),
                 503,
                 "INPUT_INCOMPLETE",
                 true

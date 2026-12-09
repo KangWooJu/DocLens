@@ -48,7 +48,8 @@ public class PackInstallStore {
 
         Files
                 .createDirectories(cacheDirectory
-                        .root());
+                        .installLock()
+                        .getParent());
 
         FileChannel channel = FileChannel
                 .open(

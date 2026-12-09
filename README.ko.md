@@ -8,20 +8,21 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.4.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.5.0"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
-  <img src="https://img.shields.io/badge/license-MIT-F3E7D3?style=flat-square&labelColor=0E1512" alt="MIT license">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-F3E7D3?style=flat-square&labelColor=0E1512" alt="Apache-2.0 license"></a>
 </p>
 
 <p align="center">
   <a href="#왜-필요한가">왜 필요한가</a> ·
   <a href="#동작-방식">동작 방식</a> ·
+  <a href="#claude-code-plugin으로-설치">설치</a> ·
   <a href="#진행-상황">진행 상황</a> ·
   <a href="#저장소-구성">구성</a> ·
   <a href="#소스에서-빌드">빌드</a> ·
-  <a href="#라이선스">라이선스</a>
+  <a href="#라이선스와-고지">라이선스</a>
 </p>
 
 <p align="center">
@@ -35,7 +36,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 Spring 공식 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, Spring 프로젝트의 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> DocLens는 개발 초기 단계입니다. `v0.4.0`은 빌드 쪽 전체(scheduler, collector, pipeline)를 로컬 또는 AWS VM 3대에서 실행합니다. 로컬 MCP 서버는 시작할 때 S3에서 최신 Pack을 설치해 검색하고, `spring-research` Agent Skill이 Claude Code의 검색을 안내합니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
+> DocLens는 개발 초기 단계입니다. `v0.5.0`부터 Claude Code plugin으로 설치합니다. 명령 두 줄이면 되고, 키가 필요 없으며, macOS와 Linux에서는 Java를 따로 설치하지 않습니다. plugin의 첫 세션이 로컬 MCP 서버, Java 런타임, 검색 모델을 받고, 서버는 이 저장소의 공개 GitHub Release에서 최신 Pack을 설치해 hybrid(BM25와 벡터) 검색으로 찾습니다. `/doclens:research` Skill이 Claude Code의 검색을 안내합니다. 빌드 쪽(scheduler, collector, pipeline)은 로컬 또는 AWS VM 3대에서 실행합니다. 지금 다루는 문서는 Spring Boot 4.1.2 Reference입니다. *예정*으로 표시된 기능은 아직 동작하지 않습니다.
 
 ## 왜 필요한가
 
@@ -91,9 +92,10 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | F | `scheduler-server`와 로컬 전체 실행 | 완료([`v0.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.1.0), 2026-11-27) |
 | G | AWS 배포 | 완료([`v0.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.2.0), 2026-12-02) |
 | | MCP: 시작 시 S3 갱신, `get_document_section`, 선택형 source pointer | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02) |
-| | Agent Skill: [`skills/spring-research`](skills/spring-research/SKILL.md) | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02. 웹 보완 단계는 [`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | Agent Skill: [`plugin/skills/research`](plugin/skills/research/SKILL.md) (`v0.4.0`까지 `spring-research`) | 완료([`v0.3.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.3.0), 2026-12-02. 웹 보완 단계는 [`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | MCP: 검색 결과 압축(`includeProvenance` 기본 `false`) | 완료([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | Agent 평가 도구([`eval/`](eval/README.md))와 pipeline 측정 도구([`bench/pipeline/`](bench/pipeline/README.md)) | 완료([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
+| | 첫 실행 받기를 하는 Claude Code plugin, 공개 Pack Release 채널, hybrid 검색 기본값, jlink Java 런타임, Apache-2.0 | 완료([`v0.5.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0), 2026-12-10) |
 
 ## 저장소 구성
 
@@ -106,6 +108,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | `collector/` | GitHub 문서 원본 Python 수집기 |
 | `contracts/` | 언어 간 공유 JSON Schema, 예시, golden 값 |
 | `tools/` | 계약 검사 스크립트 |
+| `plugin/` | Claude Code plugin: Agent Skill, MCP 서버 정의, 첫 실행 받기 스크립트(`v0.5.0`부터) |
+| `.claude-plugin/` | plugin을 등록한 마켓플레이스 파일 |
 | `maintenance-cli/` | 운영 도구 *(예정)* |
 
 ## 소스에서 빌드
@@ -140,7 +144,7 @@ Docker와 Compose가 필요합니다. `.env.example`을 `.env`로 복사해 coll
    mkdir -p .local && (cd collector && uv run python -m collector request <sourceId>...) > .local/collection-request.json
    ```
 
-3. 띄운 뒤 `docker compose logs pipeline | grep 'processing config'`의 `sha256:…`를 `.env`의 `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH`에 넣고 scheduler를 다시 띄웁니다(`docker compose --profile app up -d scheduler`).
+3. 띄운 뒤 `docker compose logs pipeline | grep 'processing config'`의 `sha256:…`를 `.env`의 `DOCLENS_SCHEDULER_PROCESSING_CONFIG_HASH`에 넣고 scheduler를 다시 띄웁니다(`docker compose --profile app up -d scheduler`). hash가 바뀌는 업데이트(파서, 프로필, 법적 원본 고정본, 고정 법적 문구 변경) 뒤에도 같은 절차를 다시 밟습니다. 그 전까지 pipeline은 처리 요청을 `processingConfigHash` 불일치로 거절합니다.
 
    ```bash
    ./gradlew :pipeline:bootJar :scheduler-server:bootJar
@@ -153,17 +157,92 @@ Docker와 Compose가 필요합니다. `.env.example`을 `.env`로 복사해 coll
    docker compose run --rm scheduler --spring.profiles.active=command collect-now <label>
    ```
 
+postgres 서비스는 pgvector가 들어간 PostgreSQL 17(`pgvector/pgvector:0.8.7-pg17-trixie`, `postgres:17`과 같은 Debian 기반)입니다. 기존 `postgres-data` 볼륨을 그대로 열고, `docker compose up -d postgres`가 새 이미지로 컨테이너를 다시 만듭니다.
+
 pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/build/libs`의 jar를 그대로 실행합니다. 스택이 도는 동안 jar를 다시 빌드하지 말고, 먼저 `docker compose --profile app --profile worker down`으로 내립니다.
 
 로컬 스택은 평문 HTTP로 통신합니다. 그 밖의 환경에서 `collector api`는 인증서와 키를 주면 HTTPS로 응답하고(`--ssl-certfile <cert.pem> --ssl-keyfile <key.pem>`), collector는 `DOCLENS_S3_REGION` 지역으로 S3 요청에 서명합니다(설정하지 않으면 `us-east-1`).
 
+## Claude Code plugin으로 설치
+
+Claude Code 안에서:
+
+```text
+/plugin marketplace add KangWooJu/DocLens
+/plugin install doclens@doclens
+```
+
+터미널에서는 `claude plugin marketplace add KangWooJu/DocLens`, `claude plugin install doclens@doclens`입니다.
+
+plugin에는 `/doclens:research` Skill과 DocLens MCP 서버가 함께 들어 있습니다. 첫 세션은 Java 런타임, 서버 jar, 검색 모델(`intfloat/multilingual-e5-small`, 487,351,240 바이트)을 뒤에서 `~/.claude/plugins/data/doclens-doclens/`로 받고, 파일마다 [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock)에 고정한 바이트 크기와 SHA-256으로 확인합니다. 서버는 이 저장소의 공개 GitHub Release에서 키나 환경 변수 없이 Pack을 설치합니다. 첫 세션에는 아직 DocLens Tool이 없습니다([DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때) 참고). 모델을 받지 않으려면(그러면 검색은 BM25를 씁니다) 셸이나 Claude Code 설정의 `env`에 `DOCLENS_SKIP_MODEL=1`을 넣습니다. 새 버전은 `/plugin marketplace update doclens`로 받고, 실행 중인 세션은 시작할 때의 버전을 그대로 씁니다.
+
+그다음 Claude Code에서 묻습니다. 예: `/doclens:research HTTP로 health 엔드포인트만 노출하려면 어떻게 하나요?`
+
+### 지원 플랫폼
+
+| 플랫폼 | 상태 | Java |
+|---|---|---|
+| Apple silicon(arm64) macOS | 지원 | plugin이 받음(jlink 런타임) |
+| glibc 기반 Linux x64, arm64 | 지원 | plugin이 받음(jlink 런타임) |
+| Windows x64 | 시험 중 | 본인의 Java 21 이상(`JAVA_HOME` 또는 `PATH`의 `java`)을 plugin 데이터 디렉터리로 복사해 씀. Git for Windows 필요 |
+| Intel Mac(osx-x64) | **지원하지 않음** | ONNX Runtime 1.32.0에 osx-x64 네이티브 라이브러리가 없음 |
+| musl libc Linux(Alpine 등) | 지원하지 않음 | |
+
+### v0.4.0에서 옮기기
+
+`v0.4.0`까지는 서버 jar, 모델, `spring-research` Skill을 직접 설치했습니다. plugin을 설치하기 전에:
+
+1. `claude mcp remove doclens`(추가했던 scope로). plugin 서버와 Tool이 둘씩 보이지 않게 합니다.
+2. `rm -r ~/.claude/skills/spring-research`. 옛 Skill은 옛 Tool 이름(`mcp__doclens__…`)을 안내합니다.
+3. 위처럼 plugin을 설치합니다.
+4. 선택, 모델을 다시 받지 않으려면: `mkdir -p ~/.claude/plugins/data/doclens-doclens/cache/models`,
+   `cp -R ~/Library/Caches/doclens/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27 ~/.claude/plugins/data/doclens-doclens/cache/models/`.
+   plugin이 복사한 파일의 크기와 hash를 한 번 확인하고, 다르면 다시 받습니다.
+5. 선택: `~/Library/Caches/doclens`를 지웁니다. plugin은 자기 캐시를 씁니다.
+
+자기 S3 버킷을 쓰는 운영자는 지금처럼 `DOCLENS_S3_*`로 서버를 직접 등록합니다([MCP 서버 사용](#mcp-서버-사용)). 벡터 Pack에는 `v0.5.0` 이후 서버가 필요합니다.
+
+### DocLens Tool이 보이지 않을 때
+
+설치 뒤 첫 세션은 Java 런타임과 서버를 뒤에서 받으므로 그 세션에는 DocLens Tool이 없습니다. 정상 동작입니다.
+
+1. 받기가 끝나면 plugin이 Claude에게 알림을 넘기고, 다음 메시지에서 Claude가 알려 줍니다.
+   `~/.claude/plugins/data/doclens-doclens/fetch.log`에 `mcp-server.jar`의 `ok` 줄이 있는지 직접 봐도 됩니다.
+   실행 중인 세션 안에서 plugin을 설치했다면 먼저 `/clear`를 실행합니다.
+2. `/mcp`에서 `plugin:doclens:doclens`를 골라 다시 연결합니다.
+3. Claude Code를 다시 시작해도 도움이 되지 않습니다. Claude Code는 최근 15분 안에 실패한 plugin 서버를
+   건너뛰므로 15분 안의 새 세션에도 DocLens Tool이 없습니다. `/mcp`로 다시 연결합니다.
+4. 터미널의 `claude mcp list`는 15분 규칙과 상관없이 모든 서버를 한 번 시도하고, DocLens가 시작되는지 보여 줍니다.
+5. 받기 문제: `~/.claude/plugins/data/doclens-doclens/fetch.log`의 마지막 줄을 봅니다.
+   `fail`은 curl 종료 코드와 HTTP 상태를, `busy`는 다른 세션이 받는 중임을 뜻합니다.
+6. 처음부터 다시 하려면 `~/.claude/plugins/data/doclens-doclens/`를 지우고 새 세션을 시작합니다.
+
+`claude -p`만 쓰는 경우: `-p` 실행이 끝나면 뒤에서 받던 작업도 멈추므로 검색 모델 받기가 끝나지 않을 수 있습니다.
+터미널에서 한 번 직접 받습니다(끝나면 JSON 한 줄을 출력합니다):
+
+    CLAUDE_PLUGIN_DATA=~/.claude/plugins/data/doclens-doclens \
+      sh ~/.claude/plugins/cache/doclens/doclens/<version>/scripts/fetch.sh runtime server model
+
+프록시 뒤: 받기 스크립트는 `HTTPS_PROXY`를 읽는 curl을 씁니다. Java는 읽지 않고, Linux에서는
+`-Djava.net.useSystemProxies=true`도 읽지 않습니다. `JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>`를 설정합니다.
+macOS와 Windows에서는 `-Djava.net.useSystemProxies=true`가 시스템 프록시 설정을 씁니다.
+네트워크가 TLS 인증서를 사내 CA로 바꾸는 경우:
+- Windows: `-Djavax.net.ssl.trustStoreType=Windows-ROOT`는 Windows ROOT 인증서 저장소를 씁니다.
+- macOS: `-Djavax.net.ssl.trustStoreType=KeychainStore`는 모든 연결이 사내 CA를 거치고 그 CA가 키체인에 있을 때만 씁니다
+  (JDK 21.0.2에서 Keychain 저장소에는 공개 루트가 없었습니다).
+- 모든 OS: `<java.home>/lib/security/cacerts`를 복사하고
+  `keytool -importcert -keystore <사본> -storepass changeit -alias corporate-ca -file <ca.pem>`로 CA를 더한 뒤
+  `-Djavax.net.ssl.trustStore=<사본>`을 줍니다.
+
 ## MCP 서버 사용
 
-Pack은 공개 배포하지 않습니다. 서버가 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치하거나, 직접 설치합니다. JDK 21이 필요합니다. 서버 jar는 [`v0.4.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
+위 plugin이 이 절의 설정을 모두 대신합니다. 이 절은 서버를 직접 실행할 때 봅니다: 본인 배포의 S3 버킷, plugin 밖에서 쓰는 공개 Pack 채널, 직접 설치한 Pack. [지원 플랫폼](#지원-플랫폼)을 봅니다. plugin 없이 쓸 때는 모든 플랫폼에 JDK 21이 필요합니다.
+
+공개 Pack은 이 저장소의 GitHub Release로 배포합니다(아래 공개 채널, 자격 증명 없음). 서버는 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치할 수도 있고, 직접 설치해도 됩니다. 서버 jar는 [`v0.5.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/mcp-server-0.4.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/mcp-server-0.5.0.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
@@ -185,15 +264,42 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    | `DOCLENS_S3_REGION` | 서명 region | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
    | `DOCLENS_S3_PROFILE` | `~/.aws/credentials` 또는 `~/.aws/config`의 profile. `AWS_PROFILE`과 기본 자격 체인은 쓰지 않음. 자격이 없는 profile이면 `UPDATE_FAILED` | 버킷을 주면 필수, 없으면 `UPDATE_FAILED` |
    | `DOCLENS_S3_ENDPOINT` | 선택, S3 호환 endpoint, path-style(로컬 S3Mock: `http://127.0.0.1:9090`). 다른 곳에 설정한 endpoint URL(`AWS_ENDPOINT_URL*`, profile의 `endpoint_url`)은 무시 | 리전 AWS S3 endpoint |
+   | `DOCLENS_CHANNEL_URL` | S3 대신 쓰는 공개 GitHub Release 채널, 자격 없음: `https://github.com/<owner>/<repo>/releases/download`(끝의 `/` 하나는 무시). `DOCLENS_S3_BUCKET`과 함께 주면 `UPDATE_FAILED`(`CONFIG_INVALID`) | 채널 없음 |
    | `DOCLENS_PACKS` | 쉼표로 나눈 packId, `<project>-<x.y.z>` | 이미 설치된 packId |
    | `DOCLENS_UPDATE_TIMEOUT` | 설치 잠금 대기를 포함한 갱신 전체 상한(`60s`, `2m`, 단위 없는 숫자는 초). 잘못된 값이면 `60s`로 시작하고 `UPDATE_FAILED` | `60s` |
    | `DOCLENS_CACHE` | 캐시 루트, 절대 경로 | macOS `~/Library/Caches/doclens`, Windows `%LOCALAPPDATA%\doclens\cache`, 그 밖에는 `$XDG_CACHE_HOME/doclens` 또는 `~/.cache/doclens` |
+   | `DOCLENS_SEARCH_MODE` | `bm25`, `vector`, `hybrid`. 모르는 값이면 `bm25`로 답함 | `hybrid` |
+   | `DOCLENS_MODEL_DIR` | 아래 검색 모델 파일이 있는 폴더, 절대 경로(상대 경로는 무시) | `<cache>/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27` |
 
    `DOCLENS_S3_ENDPOINT`가 없으면 표준 AWS 파티션 endpoint `s3.<region>.amazonaws.com`만 씁니다. 그 밖의 endpoint는 `DOCLENS_S3_ENDPOINT`로 지정합니다.
+
+   검색 방식. `v0.5.0`부터 기본값은 `hybrid`입니다. 정확한 식별자 일치를 먼저 두고, BM25와 벡터 결과를 reciprocal rank fusion(k = 60)으로 합칩니다. 모델은 jar나 Pack에 넣지 않습니다. Hugging Face의 `intfloat/multilingual-e5-small`(MIT) revision `ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3`을 `DOCLENS_MODEL_DIR`에 내려받습니다.
+
+   ```bash
+   dir="$DOCLENS_CACHE/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27"
+   base=https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3
+   mkdir -p "$dir/onnx"
+   curl -fL -o "$dir/onnx/model.onnx" "$base/onnx/model.onnx"
+   curl -fL -o "$dir/tokenizer.json" "$base/tokenizer.json"
+   ```
+
+   | 파일 | 바이트 | SHA-256 |
+   |---|---:|---|
+   | `onnx/model.onnx` | 470,268,510 | `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` |
+   | `tokenizer.json` | 17,082,730 | `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39` |
+
+   서버는 시작할 때 두 hash를 확인합니다. 모델이 없거나 파일이 다르거나 벡터 없이 만든 Pack이면 그 Pack은 BM25로 답하고 서버는 그대로 `READY`가 됩니다. `get_status`는 `search.modeRequested`와 Build별 `modeEffective`, `reason`(`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`)을 보여 주고, 요청과 다르게 답한 `search_docs` 응답에는 같은 사유의 `retrieval`이 붙습니다. `v0.4.0` 동작과 출력을 바이트까지 그대로 쓰려면 `DOCLENS_SEARCH_MODE=bm25`를 지정합니다. 서버는 ONNX Runtime을 올리기 전에 `ORT_DISABLE_TELEMETRY=1`을 스스로 설정합니다. 벡터가 있는 `spring-boot` `4.1.2` Pack에서(macOS, 2026-12-09 측정) `hybrid`는 상주 메모리를 약 680 MiB 늘렸고 `READY`를 1.9초에서 4.2초로 늦췄습니다.
 
    이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다.
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
+
+   공개 채널. 첫 공개 Pack Release [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2)에 벡터가 든 발행 1이 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
+
+   프록시와 TLS. Java는 `HTTPS_PROXY`를 읽지 않고, Linux에서는 `-Djava.net.useSystemProxies=true`도 읽지 않습니다(macOS JDK 21, Linux Temurin 21에서 확인). 프록시는 시스템 속성으로 줍니다. 예: `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. JVM은 `Picked up JAVA_TOOL_OPTIONS`를 stderr에 쓰고 프로토콜 stdout에는 쓰지 않습니다. macOS와 Windows에서는 `-Djava.net.useSystemProxies=true`로 시스템 프록시 설정을 쓸 수도 있습니다. 회사 CA가 TLS 인증서를 바꾸는 망이면:
+   - Windows: `-Djavax.net.ssl.trustStoreType=Windows-ROOT`는 JDK의 CA 목록 대신 현재 사용자의 Windows ROOT 인증서 저장소를 씁니다.
+   - macOS: `-Djavax.net.ssl.trustStoreType=KeychainStore`는 JDK의 CA 목록 대신 macOS 키체인을 씁니다. JDK 21.0.2에서는 공개 루트 인증서가 없어 github.com TLS 연결이 실패했으므로, 모든 연결이 회사 CA를 거치고 그 CA가 키체인에 있을 때만 씁니다.
+   - 모든 OS: `<java.home>/lib/security/cacerts`를 복사하고 `keytool -importcert -keystore <사본> -storepass changeit -alias corporate-ca -file <ca.pem>`으로 CA를 더한 뒤 `-Djavax.net.ssl.trustStore=<사본>`을 줍니다.
 
 2. 직접 설치(갱신 끔, `DOCLENS_S3_BUCKET` 없음). 서버는 `DOCLENS_CACHE` 아래 `packs/<packId>/<buildId>/<sha256>.pack`을 읽고, 시작할 때 파일마다 sha256을 확인합니다.
 
@@ -201,7 +307,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.4.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.5.0.jar
    ```
 
 3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
@@ -212,11 +318,11 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
 ## Agent Skill 사용
 
-[`skills/spring-research/SKILL.md`](skills/spring-research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack으로 확인되지 않는 주장은 답이 기대지 않으면 빼고, 결론이나 해결책이 기대면 웹으로 확인하며(질문당 `WebSearch` 1회, `WebFetch` 2회, 공식 출처만: 프로젝트 버전 태그의 Spring Boot GitHub 원본을 먼저, 다음으로 그 버전의 docs.spring.io 페이지), 그래도 남은 것은 답 끝의 짧은 "Further lookups" 목록(찾을 대상, 버전, 위치, 결과가 다르면 답이 어떻게 바뀌는지)에 적도록 지시합니다. 사용자에게 직접 확인하라는 문장은 쓰지 않도록 지시합니다. `v0.3.0`의 Skill은 이 웹 단계가 없는 이전 Skill입니다.
+[`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md)는 위 MCP 서버를 쓰는 Claude Code Skill입니다. plugin은 이 Skill을 `/doclens:research`로 설치합니다(`v0.5.0`부터). `v0.4.0`까지는 `spring-research`라는 별도 파일이었습니다. 에이전트에게 첫 턴에서 `get_status` 확인, Gradle이나 Maven 빌드 파일의 Spring Boot 버전 읽기, 설치 버전 목록 조회를 함께 하고, 버전을 바꾸지 않고 그 정확한 버전이 설치됐는지 확인하도록 지시합니다. 서로 의존하지 않는 검색은 한 턴에 함께 보내도록 지시합니다. 이어서 `search_docs`로 찾고 `get_document_section`으로 넓혀 읽은 뒤, 주장마다 URL, heading path, 버전을 인용하고 `buildId`는 답변에 한 번 적도록 지시합니다. 진행 상황 안내로 끝내지 않고 완성된 답변으로 끝내도록 지시합니다. Pack으로 확인되지 않는 주장은 답이 기대지 않으면 빼고, 결론이나 해결책이 기대면 웹으로 확인하며(질문당 `WebSearch` 1회, `WebFetch` 2회, 공식 출처만: 프로젝트 버전 태그의 Spring Boot GitHub 원본을 먼저, 다음으로 그 버전의 docs.spring.io 페이지), 그래도 남은 것은 답 끝의 짧은 "Further lookups" 목록(찾을 대상, 버전, 위치, 결과가 다르면 답이 어떻게 바뀌는지)에 적도록 지시합니다. 사용자에게 직접 확인하라는 문장은 쓰지 않도록 지시합니다. `v0.3.0`의 Skill은 이 웹 단계가 없는 이전 Skill입니다.
 
 `get_document_section`, `parentSectionId`, `includeSourcePointer`가 있는 MCP 서버가 필요합니다. `v0.3.0` 이후 릴리스나 소스에서 빌드한 서버를 쓰고, `v0.2.0` jar로는 동작하지 않습니다.
 
-[`v0.4.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0)에서 받거나, 이 저장소의 파일을 같은 경로에 복사합니다.
+plugin 없이 쓸 때는(예: 직접 등록한 서버) [`v0.4.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0)에서 `v0.4.0` Skill을 받습니다.
 
 ```bash
 curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.4.0/spring-research-SKILL.md
@@ -225,7 +331,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.claude/skills/spring-research && mv spring-research-SKILL.md ~/.claude/skills/spring-research/SKILL.md
 ```
 
-Claude Code에서 `/spring-research <질문>`으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 두 줄에 DocLens 호출 수와 추정 토큰 합, 그리고 `Web: <s>/1 search, <f>/2 fetch`를 적도록 지시합니다. 웹 상한은 지시일 뿐이며, hook을 따로 두지 않으면 Claude Code가 강제하지 않습니다.
+Claude Code에서 `/spring-research <질문>`(plugin은 `/doclens:research <질문>`)으로 실행합니다. 질문 하나에 `search_docs`와 `get_document_section`을 합쳐 6회, 추정 토큰 합 24,000에서 멈추도록 지시합니다. 이 상한은 측정 전 임시값입니다. 답의 마지막 두 줄에 DocLens 호출 수와 추정 토큰 합, 그리고 `Web: <s>/1 search, <f>/2 fetch`를 적도록 지시합니다. 웹 상한은 지시일 뿐이며, hook을 따로 두지 않으면 Claude Code가 강제하지 않습니다.
 
 ## AWS 배포
 
@@ -284,12 +390,48 @@ AWS 첫 실행(2026-12-01, Lightsail 1GB / 1GB / 2GB): 같은 Spring Boot `v4.1.
 
 Build 시간이 처리 요청 read timeout 120초보다 한참 짧아 timeout은 바꾸지 않았습니다.
 
-## 라이선스
+## 라이선스와 고지
 
-[MIT](LICENSE)
+DocLens 코드는 [Apache License 2.0](LICENSE)을 따릅니다. `v0.4.0`까지의 릴리스는 MIT License로
+배포했으며, 그 릴리스에 준 권리는 그대로 유지됩니다.
 
-DocLens 코드는 MIT입니다. Pack 안의 문서는 다릅니다. [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot)의 Spring Boot Reference 문서와 예제이고, Copyright 2012-present the original author or authors, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)을 따릅니다. DocLens는 AsciiDoc 원본을 변환해 섹션과 청크로 나눕니다. 모든 Pack에 이 고지가 들어가고, 문서 URL마다 원본 커밋이 고정됩니다.
+- [LICENSE](LICENSE): DocLens 코드의 Apache License 2.0 전문.
+- [NOTICE](NOTICE): 필수 고지. Pack에 담긴 문서의 Spring Boot NOTICE를 포함합니다.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): `mcp-server` jar에 묶인 라이브러리와 Java 런타임 압축 파일의 라이선스와 고지.
+- [Disclaimer](docs/legal/DISCLAIMER.md): 목적, 비제휴, 상표 귀속.
+- [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): Pack 내용의 출처와 수집 방식.
+- [Model attribution](docs/legal/MODEL_ATTRIBUTION.md): 검색 모델, 그 라이선스, 받는 방식.
 
-DocLens는 docs.spring.io에서 수집하지 않습니다. 인용 링크는 렌더링된 페이지를 읽을 수 있도록 그곳을 가리킬 수 있습니다.
+<details>
+<summary>Pack 안의 문서</summary>
 
-DocLens는 Spring 프로젝트나 Broadcom과 관계가 없으며 그들의 보증을 받지 않습니다. Spring은 Broadcom Inc. 및 자회사의 상표입니다.
+Pack에는 [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot)의 Spring Boot
+Reference 문서 본문과 예제 코드가 들어 있으며, Apache License 2.0을 따릅니다. DocLens는 AsciiDoc
+원본을 변환해 섹션과 청크로 나눕니다. 모든 Pack에 이 출처 표기가 들어가고, 문서 URL마다 원본 커밋이
+고정됩니다.
+
+수집 원본은 GitHub뿐입니다. DocLens는 docs.spring.io에서 수집하지 않습니다. 인용 링크는 렌더링된
+페이지를 읽을 수 있도록 그곳을 가리킬 수 있습니다. 자동 접근은 GitHub 이용약관과 속도 제한, 출처별로
+고정한 호스트와 경로 허용 목록, 같은 호스트 요청 사이의 최소 간격을 지킵니다.
+
+</details>
+
+<details>
+<summary>목적, 상표, 비제휴</summary>
+
+DocLens는 비상업적으로 운영하는 개인 프로젝트입니다. AI Agent가 문서를 찾을 때 쓰는 호출 토큰을
+줄이고 답변의 신뢰도를 높이는 것을 목적으로 합니다. 원본 문서의 권리는 원저작자(Spring 프로젝트
+기여자, VMware, Broadcom)에게 있습니다. 이 문장은 프로젝트 성격을 설명할 뿐이며, 위 라이선스에 따른
+누구의 이용도 제한하지 않습니다. DocLens는 Spring 프로젝트, VMware, Broadcom과 제휴하지 않았으며
+이들의 보증을 받지 않았습니다. Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
+
+</details>
+
+<details>
+<summary>검색 모델</summary>
+
+`hybrid` 검색 모드는 `intfloat/multilingual-e5-small`(모델 카드 기준 MIT)을 revision
+`ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3`으로 고정해 씁니다. 모델은 어디에도 묶어 배포하지 않으며,
+사용자 PC에서 Hugging Face로부터 받고 서버가 SHA-256을 확인합니다.
+
+</details>

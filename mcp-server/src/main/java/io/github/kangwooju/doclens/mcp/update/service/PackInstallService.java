@@ -19,7 +19,7 @@ import io.github.kangwooju.doclens.mcp.update.dto.PublicationManifest;
 import io.github.kangwooju.doclens.mcp.update.dto.S3Reply;
 import io.github.kangwooju.doclens.mcp.update.dto.UpdateState;
 import io.github.kangwooju.doclens.mcp.update.exception.PackUpdateException;
-import io.github.kangwooju.doclens.mcp.update.handler.S3ManifestHandler;
+import io.github.kangwooju.doclens.mcp.update.handler.PackSourceHandler;
 import io.github.kangwooju.doclens.mcp.update.policy.ManifestPolicy;
 import io.github.kangwooju.doclens.mcp.update.store.PackInstallStore;
 import io.github.kangwooju.doclens.mcp.update.store.UpdateStateStore;
@@ -36,7 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class PackInstallService {
 
-    private final S3ManifestHandler s3ManifestHandler;
+    private final PackSourceHandler packSourceHandler;
 
     private final ManifestPolicy manifestPolicy;
 
@@ -130,7 +130,7 @@ public class PackInstallService {
                             .output(temp),
                     digest
             )) {
-                reply = s3ManifestHandler
+                reply = packSourceHandler
                         .get(
                                 manifest
                                         .objectKey(),
