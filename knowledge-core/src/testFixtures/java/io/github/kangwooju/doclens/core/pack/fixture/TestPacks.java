@@ -14,6 +14,7 @@ import io.github.kangwooju.doclens.core.embedding.type.EmbeddingRole;
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.dto.PackChunk;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
+import io.github.kangwooju.doclens.core.pack.dto.PackLegal;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackSection;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
@@ -98,6 +99,7 @@ public final class TestPacks {
         private String version = VERSION;
         private String packId;
         private TextEmbedder embedder;
+        private PackLegal legal;
 
         // TestPacks.builder()로만 생성
         private Builder() {
@@ -121,6 +123,13 @@ public final class TestPacks {
         public Builder embedder(TextEmbedder value) {
 
             embedder = value;
+            return this;
+        }
+
+        /** 출처 기록 지정, 지정하지 않으면 출처 기록 키 없는 Pack */
+        public Builder legal(PackLegal value) {
+
+            legal = value;
             return this;
         }
 
@@ -266,12 +275,15 @@ public final class TestPacks {
                             buildId
                     );
 
-            if (packId == null) {
+            if (packId == null && legal == null) {
                 return meta;
             }
 
             return new PackMeta(
-                    packId,
+                    packId == null
+                            ? meta
+                                    .packId()
+                            : packId,
                     meta
                             .project(),
                     meta
@@ -291,7 +303,8 @@ public final class TestPacks {
                     meta
                             .sourceSnapshotIds(),
                     meta
-                            .createdBy()
+                            .createdBy(),
+                    legal
             );
         }
 
