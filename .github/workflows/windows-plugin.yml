@@ -120,7 +120,7 @@ jobs:
 
       # the SessionStart hook command by hand: test lock with the local runtime row, the jar from a local HTTPS server
       # and the real model rows
-      - name: fetch.sh runtime, then server and model
+      - name: fetch.sh runtime, server, then model
         run: |
           set -o pipefail
           mkdir -p "$W/serve"
@@ -145,21 +145,26 @@ jobs:
           awk -v b="$(wc -c < "$jar" | tr -d ' ')" -v s="$(sha256sum "$jar" | cut -d ' ' -f 1)" -v u="https://localhost:$(cat "$W/port")/mcp-server.jar" \
             '$1 == "server" { $4 = b; $5 = s; $6 = u } { print }' plugin/scripts/assets.lock > "$W/test.lock"
           grep -v '^#' "$W/test.lock"
-          # Schannel curl ignores CURL_CA_BUNDLE and reads a CA file only from --cacert or a config file
-          printf 'cacert = "%s"\nssl-revoke-best-effort\n' "$(cygpath -m "$W/cert.pem")" > "$W/.curlrc"
-          export CLAUDE_PLUGIN_DATA="$DATA" DOCLENS_ASSETS_LOCK="$(cygpath -w "$W/test.lock")" CURL_HOME="$(cygpath -w "$W")"
+          # Schannel curl ignores CURL_CA_BUNDLE and reads a CA file only from --cacert or a config file;
+          # that file replaces the Windows store, so only the local server run gets it
+          mkdir -p "$W/curl-home"
+          printf 'cacert = "%s"\nssl-revoke-best-effort\n' "$(cygpath -m "$W/cert.pem")" > "$W/curl-home/.curlrc"
+          export CLAUDE_PLUGIN_DATA="$DATA" DOCLENS_ASSETS_LOCK="$(cygpath -w "$W/test.lock")"
           fetch="$ROOT\\scripts\\fetch.sh"
           t0=$(date +%s%N)
           sh "$fetch" runtime | tee "$W/out-runtime.txt"
           t1=$(date +%s%N)
-          sh "$fetch" server model | tee "$W/out-server.txt"
+          CURL_HOME="$(cygpath -w "$W/curl-home")" sh "$fetch" server | tee "$W/out-server.txt"
           t2=$(date +%s%N)
+          sh "$fetch" model | tee "$W/out-model.txt"
+          t3=$(date +%s%N)
           kill "$serve" || true
           d=$(cygpath -u "$DATA")
           cat "$d/fetch.log"
           cp "$d/fetch.log" "$W/fetch.log"
           python -c 'import json,sys; c=json.loads(open(sys.argv[1]).read())["hookSpecificOutput"]["additionalContext"]; assert c.startswith("DocLens: server ready"), c' "$(cygpath -w "$W/out-server.txt")"
           test ! -s "$W/out-runtime.txt"
+          test ! -s "$W/out-model.txt"
           test "$(cat "$d/0.0.0-unpinned/runtime.sha256")" = local
           {
             echo "## fetch.sh on Windows"
@@ -167,7 +172,8 @@ jobs:
             echo "|---|---|"
             echo "| runtime group: Java 21 check and JDK copy | $(( (t1 - t0) / 1000000 )) ms |"
             echo "| copied JDK | $(du -sb "$d/0.0.0-unpinned/runtime" | cut -f 1) B, $(find "$d/0.0.0-unpinned/runtime" -type f | wc -l) files |"
-            echo "| server and model groups (local jar, model from Hugging Face) | $(( (t2 - t1) / 1000000 )) ms |"
+            echo "| server group: jar from the local HTTPS server | $(( (t2 - t1) / 1000000 )) ms |"
+            echo "| model group: model and tokenizer from Hugging Face | $(( (t3 - t2) / 1000000 )) ms |"
             echo "| fetch.log | $(awk '{ printf "%s %s %s B %s s; ", $4, $5, $7, $8 }' "$d/fetch.log") |"
           } >> "$GITHUB_STEP_SUMMARY"
 
