@@ -116,7 +116,7 @@ jobs:
             for f in scripts/fetch.sh scripts/assets.lock .mcp.json hooks/hooks.json; do
               echo "| $f | $(tr -cd '\r' < "plugin/$f" | wc -c) | $(tr -cd '\r' < "$(cygpath -u "$root")/$f" | wc -c) |"
             done
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # the SessionStart hook command by hand: test lock with the local runtime row, the jar from a local HTTPS server
       # and the real model rows
@@ -175,7 +175,7 @@ jobs:
             echo "| server group: jar from the local HTTPS server | $(( (t2 - t1) / 1000000 )) ms |"
             echo "| model group: model and tokenizer from Hugging Face | $(( (t3 - t2) / 1000000 )) ms |"
             echo "| fetch.log | $(awk '{ printf "%s %s %s B %s s; ", $4, $5, $7, $8 }' "$d/fetch.log") |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Server started as plugin/.mcp.json starts it, initialize, READY and one hybrid search
         run: |
