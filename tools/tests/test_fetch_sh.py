@@ -3,6 +3,9 @@
 Every case runs under each POSIX shell found: sh, dash and bash --posix. A test CA in CURL_CA_BUNDLE keeps the
 script's https-only curl as it is. Fakes in front of PATH stand in for sleep (records the pause), uname, sysctl,
 cygpath and java (Windows: the user's Java copied into the version directory).
+
+On a Windows runner (Git Bash) nothing but sleep is faked: real cygpath, kill -0 on Git Bash pids and the runner's
+Java 21 in JAVA_HOME, copied into the version directory; JAVA_HOME_17_X64 gives the Java 17 case.
 """
 
 import hashlib
@@ -14,7 +17,6 @@ import platform
 import shutil
 import ssl
 import subprocess
-import sys
 import tarfile
 import tempfile
 import threading
@@ -26,15 +28,26 @@ FETCH = ROOT / "plugin" / "scripts" / "fetch.sh"
 LOCK = ROOT / "plugin" / "scripts" / "assets.lock"
 VERSION = "9.9.9"
 SHELLS = [shell for shell in (["sh"], ["dash"], ["bash", "--posix"]) if shutil.which(shell[0])]
+WINDOWS = platform.system() == "Windows"
 SUPPORTED_HOST = (platform.system(), platform.machine()) in {
     ("Darwin", "arm64"),
     ("Linux", "x86_64"),
     ("Linux", "aarch64"),
+    ("Windows", "AMD64"),
 }
+# the runtime is a downloaded tar everywhere but on Windows, where it is the user's Java (the local row)
+TAR_RUNTIME = SUPPORTED_HOST and not WINDOWS
 
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def shell_pid(shell, script):
+    """Starts `script` in the shell under test and returns (process, the shell's own $$): Git Bash kill -0 knows
+    only Git Bash pids, not the Windows pid that Python sees."""
+    process = subprocess.Popen([*shell, "-c", f"echo $$; {script}"], stdout=subprocess.PIPE, text=True)
+    return process, process.stdout.readline().strip()
 
 
 def runtime_tar(with_java=True):
@@ -155,6 +168,8 @@ class FetchShTests(unittest.TestCase):
         lock_file = data.parent / f"{data.name}.lock"
         lock_file.write_bytes(lock.encode() if isinstance(lock, str) else lock)
         run_env = {
+            # Windows programs need SYSTEMROOT and the rest of the environment; JAVA_HOME is the runner's Java 21
+            **(os.environ if WINDOWS else {}),
             "PATH": f"{fakes or self.only_sleep}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.work),
             "CLAUDE_PLUGIN_DATA": str(data),
@@ -186,7 +201,7 @@ class FetchShTests(unittest.TestCase):
             with self.subTest(shell=shell):
                 subprocess.run([*shell, "-n", str(FETCH)], check=True)
 
-    @unittest.skipUnless(SUPPORTED_HOST, "host platform has no DocLens runtime")
+    @unittest.skipUnless(TAR_RUNTIME, "host platform has no DocLens runtime tar")
     def test_first_install_then_marker_only(self):
         for shell in SHELLS:
             with self.subTest(shell=shell):
@@ -226,19 +241,21 @@ class FetchShTests(unittest.TestCase):
     def test_live_part_of_another_session_is_busy(self):
         for shell in SHELLS:
             with self.subTest(shell=shell):
+                Release.requests = []
                 data = Path(tempfile.mkdtemp(dir=self.work))
                 (data / "tmp").mkdir()
-                owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+                owner, pid = shell_pid(shell, "exec sleep 60")
                 try:
-                    (data / "tmp" / f"{sha256(self.runtime)}.{owner.pid}.part").write_bytes(self.runtime[:100])
-                    process, _ = self.run_fetch(shell, ["runtime", "server", "model"], self.lock(), data=data)
+                    (data / "tmp" / f"{sha256(self.jar)}.{pid}.part").write_bytes(self.jar[:100])
+                    process, _ = self.run_fetch(shell, ["server", "model"], self.lock(), data=data)
                 finally:
                     owner.kill()
                     owner.wait()
+                    owner.stdout.close()
                 self.assertEqual((0, ""), (process.returncode, process.stdout), process.stderr)
-                self.assertEqual([["runtime", "busy"]], [row[3:5] for row in self.log(data)])
+                self.assertEqual([["mcp-server.jar", "busy"]], [row[3:5] for row in self.log(data)])
                 self.assertEqual([], Release.requests)
-                self.assertFalse((data / VERSION).exists())
+                self.assertFalse((data / VERSION / "app" / "mcp-server.jar").exists())
 
     @unittest.skipUnless(SUPPORTED_HOST, "host platform has no DocLens runtime")
     def test_part_of_a_dead_process_is_continued(self):
@@ -247,10 +264,11 @@ class FetchShTests(unittest.TestCase):
                 Release.requests = []
                 data = Path(tempfile.mkdtemp(dir=self.work))
                 (data / "tmp").mkdir()
-                gone = subprocess.Popen([sys.executable, "-c", "pass"])
+                gone, pid = shell_pid(shell, "true")
                 gone.wait()
+                gone.stdout.close()
                 half = len(self.jar) // 2
-                (data / "tmp" / f"{sha256(self.jar)}.{gone.pid}.part").write_bytes(self.jar[:half])
+                (data / "tmp" / f"{sha256(self.jar)}.{pid}.part").write_bytes(self.jar[:half])
                 process, _ = self.run_fetch(shell, ["server"], self.lock(), data=data)
                 self.assertEqual(0, process.returncode, process.stderr)
                 # the runtime is missing, so no ready line
@@ -306,7 +324,8 @@ class FetchShTests(unittest.TestCase):
                     (data / version / "runtime.sha256").write_text("old\n")
                     stamp = 1_700_000_000 - age * 1000
                     os.utime(data / version, (stamp, stamp))
-                process, _ = self.run_fetch(shell, ["runtime", "server"], self.lock(), data=data)
+                # the server row names the version to keep
+                process, _ = self.run_fetch(shell, ["server"], self.lock(), data=data)
                 self.assertEqual(0, process.returncode, process.stderr)
                 versions = sorted(path.name for path in data.iterdir() if path.name[0].isdigit())
                 self.assertEqual(["0.4.0", VERSION], versions)
@@ -321,7 +340,7 @@ class FetchShTests(unittest.TestCase):
                 self.assertIn("server ready", self.context(process))
                 self.assertTrue((data / VERSION / "app" / "mcp-server.jar").is_file())
 
-    @unittest.skipUnless(SUPPORTED_HOST, "host platform has no DocLens runtime")
+    @unittest.skipUnless(TAR_RUNTIME, "host platform has no DocLens runtime tar")
     def test_runtime_without_java_keeps_the_checked_part(self):
         broken = runtime_tar(with_java=False)
         Release.files["/broken.tar.gz"] = broken
@@ -341,6 +360,7 @@ class FetchShTests(unittest.TestCase):
                 self.assertEqual((2, ""), (process.returncode, process.stdout))
                 self.assertEqual(["mcp-server.jar", "unpinned"], self.log(data)[0][3:5])
 
+    @unittest.skipIf(WINDOWS, "fake uname; the Windows runner is a supported platform")
     def test_unsupported_platform_is_a_notice(self):
         cases = {
             ("FreeBSD", "amd64", "0"): "DocLens: FreeBSD is not supported.",
@@ -356,6 +376,7 @@ class FetchShTests(unittest.TestCase):
                     self.assertTrue(self.context(process).startswith(text))
                     self.assertFalse((data / "fetch.log").exists())
 
+    @unittest.skipIf(WINDOWS, "fake cygpath and java; the real ones are tested below")
     def test_windows_copies_the_users_java(self):
         for shell in SHELLS:
             for spec in ("21", "17"):
@@ -385,6 +406,43 @@ class FetchShTests(unittest.TestCase):
                         self.assertIn("Windows needs Java 21 or later", self.context(process))
                         self.assertEqual([["runtime", "fail", "java"]], [row[3:6] for row in self.log(data)])
                         self.assertFalse(runtime.exists())
+
+    @unittest.skipUnless(WINDOWS, "real Git Bash, cygpath and Java")
+    def test_real_windows_first_install_copies_java(self):
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                Release.requests = []
+                process, data = self.run_fetch(shell, ["runtime", "server", "model"], self.lock())
+                self.assertEqual(0, process.returncode, process.stderr)
+                self.assertIn("DocLens: server ready", self.context(process))
+                self.assertEqual("local", (data / f"{VERSION}/runtime.sha256").read_text().strip())
+                # the path .mcp.json gives, without .exe
+                java = subprocess.run([str(data / VERSION / "runtime" / "bin" / "java"), "-version"], capture_output=True, text=True)
+                self.assertEqual(0, java.returncode, java.stderr)
+                self.assertIn('version "21', java.stderr)
+                self.assertEqual(self.jar, (data / VERSION / "app" / "mcp-server.jar").read_bytes())
+                log = self.log(data)
+                self.assertEqual(
+                    [["runtime", "ok", "0"], ["mcp-server.jar", "ok", str(len(self.jar))], ["model.onnx", "ok", str(len(self.model))]],
+                    [[row[3], row[4], row[6]] for row in log],
+                )
+                self.assertEqual([], os.listdir(data / "tmp"))
+
+                before = len(Release.requests)
+                again, _ = self.run_fetch(shell, ["runtime", "server", "model"], self.lock(), data=data)
+                self.assertEqual((0, ""), (again.returncode, again.stdout), again.stderr)
+                self.assertEqual(before, len(Release.requests))
+
+    @unittest.skipUnless(WINDOWS and os.environ.get("JAVA_HOME_17_X64"), "Windows runner with Java 17 from setup-java")
+    def test_real_windows_java_17_is_a_notice(self):
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                env = {"JAVA_HOME": os.environ["JAVA_HOME_17_X64"]}
+                process, data = self.run_fetch(shell, ["runtime", "server"], self.lock(), env=env)
+                self.assertEqual(0, process.returncode, process.stderr)
+                self.assertIn("Windows needs Java 21 or later", self.context(process))
+                self.assertEqual([["runtime", "fail", "java"]], [row[3:6] for row in self.log(data)])
+                self.assertFalse((data / VERSION / "runtime").exists())
 
 
 if __name__ == "__main__":
