@@ -109,6 +109,8 @@ jobs:
           claude plugin list --json > "$W/plugin-list.json"
           root=$(python -c 'import json,sys; print(next(p["installPath"] for p in json.load(open(sys.argv[1])) if p["id"] == "doclens@doclens"))' "$(cygpath -w "$W/plugin-list.json")")
           echo "ROOT=$root" >> "$GITHUB_ENV"
+          # version directory of the data paths: the placeholder on dev, the pinned release after a pin PR
+          echo "V=$(python -c 'import json; print(json.load(open("plugin/.claude-plugin/plugin.json"))["version"])')" >> "$GITHUB_ENV"
           {
             echo "## CR count after a core.autocrlf=true checkout (PR0 #11)"
             echo "| file | checkout | installed plugin |"
@@ -165,13 +167,13 @@ jobs:
           python -c 'import json,sys; c=json.loads(open(sys.argv[1]).read())["hookSpecificOutput"]["additionalContext"]; assert c.startswith("DocLens: server ready"), c' "$(cygpath -w "$W/out-server.txt")"
           test ! -s "$W/out-runtime.txt"
           test ! -s "$W/out-model.txt"
-          test "$(cat "$d/0.0.0-unpinned/runtime.sha256")" = local
+          test "$(cat "$d/$V/runtime.sha256")" = local
           {
             echo "## fetch.sh on Windows"
             echo "| measure | value |"
             echo "|---|---|"
             echo "| runtime group: Java 21 check and JDK copy | $(( (t1 - t0) / 1000000 )) ms |"
-            echo "| copied JDK | $(du -sb "$d/0.0.0-unpinned/runtime" | cut -f 1) B, $(find "$d/0.0.0-unpinned/runtime" -type f | wc -l) files |"
+            echo "| copied JDK | $(du -sb "$d/$V/runtime" | cut -f 1) B, $(find "$d/$V/runtime" -type f | wc -l) files |"
             echo "| server group: jar from the local HTTPS server | $(( (t2 - t1) / 1000000 )) ms |"
             echo "| model group: model and tokenizer from Hugging Face | $(( (t3 - t2) / 1000000 )) ms |"
             echo "| fetch.log | $(awk '{ printf "%s %s %s B %s s; ", $4, $5, $7, $8 }' "$d/fetch.log") |"
@@ -182,7 +184,7 @@ jobs:
           set -o pipefail
           export CLAUDE_PLUGIN_DATA="$DATA" CLAUDE_PLUGIN_ROOT="$ROOT"
           # Node (libuv), as Claude Code spawns it: the java path without .exe (PR0 #9)
-          node -e 'const r=require("child_process").spawnSync(process.argv[1],["-version"]);console.log("node spawn without .exe:",r.error?r.error.code:"exit "+r.status);process.exit(r.status===0?0:1)' "$DATA\\0.0.0-unpinned\\runtime\\bin\\java"
+          node -e 'const r=require("child_process").spawnSync(process.argv[1],["-version"]);console.log("node spawn without .exe:",r.error?r.error.code:"exit "+r.status);process.exit(r.status===0?0:1)' "$DATA\\$V\\runtime\\bin\\java"
           # the first run has an empty Pack cache and installs pack-spring-boot-4.1.2 from the public Release
           for run in 1 2 3; do
             python tools/mcp_smoke.py --require-ready --mcp-json plugin/.mcp.json | tee -a "$W/smoke.jsonl"
@@ -218,8 +220,8 @@ jobs:
         run: |
           set -o pipefail
           d=$(cygpath -u "$DATA")
-          rm -f "$d/0.0.0-unpinned/runtime.sha256"
-          rm -rf "$d/0.0.0-unpinned/runtime"
+          rm -f "$d/$V/runtime.sha256"
+          rm -rf "$d/$V/runtime"
           export DOCLENS_ASSETS_LOCK="$(cygpath -w "$W/test.lock")"
           cat > "$W/idle-session.cjs" <<'JS'
           // idle stream-json session; prints the hook results and the server status before and after mcp_reconnect
