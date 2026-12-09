@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 
 import io.github.kangwooju.doclens.core.json.CanonicalJson;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
+import io.github.kangwooju.doclens.core.pack.type.DocumentType;
 import io.github.kangwooju.doclens.core.pack.type.PackMetaKey;
 import io.github.kangwooju.doclens.pipeline.global.store.ObjectStore;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRequest;
@@ -28,6 +29,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.BuildRow;
 import io.github.kangwooju.doclens.pipeline.pack.dto.IncludeRef;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalEvidence;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalOutcome;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PublishedPackView;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
@@ -82,17 +84,61 @@ public class LegalGateService {
             List<SourceRead> reads
     ) {
 
-        Map<SourceEntry, byte[]> raws = raws(
-                request,
-                reads
+        LegalOutcome outcome = evaluate(
+                published
+                        .project(),
+                published
+                        .exactVersion(),
+                request
+                        .sources(),
+                request
+                        .includes(),
+                raws(
+                        request,
+                        reads
+                ),
+                read(published)
         );
-        PublishedPackView pack = read(published);
+        LegalReport report = report(
+                published
+                        .pack()
+                        .objectKey(),
+                outcome
+                        .violations(),
+                outcome
+                        .retainedNotices()
+        );
+        publish(
+                report,
+                published,
+                outcome
+                        .includes()
+        );
+        log(
+                report,
+                published
+        );
+
+        return report;
+    }
+
+    /**
+     * 출처 버전 하나의 문서와 include 원본, Pack 내용으로 C1 판정, 객체 저장소에 쓰지 않음
+     * raws는 원본마다 읽은 bytes, 없는 원본은 읽지 못한 원본으로 위반, 발행 스크립트의 읽기 전용 재검사도 사용
+     */
+    public LegalOutcome evaluate(
+            String project,
+            String exactVersion,
+            List<SourceEntry> sources,
+            List<SourceEntry> requestIncludes,
+            Map<SourceEntry, byte[]> raws,
+            PublishedPackView pack
+    ) {
+
         LegalCopy copy = legalCopyStore
                 .copy(
-                        published
-                                .project(),
-                        published
-                                .exactVersion()
+                        project,
+                        exactVersion
                 )
                 .orElse(null);
         List<String> urls = new ArrayList<>();
@@ -102,8 +148,7 @@ public class LegalGateService {
         Map<String, SourceEntry> includes = new TreeMap<>(CanonicalJson::compareCodePoints);
         Set<String> snapshotIds = new LinkedHashSet<>();
 
-        for (SourceEntry source : request
-                .sources()) {
+        for (SourceEntry source : sources) {
             snapshotIds
                     .add(source
                             .sourceSnapshotId());
@@ -140,7 +185,7 @@ public class LegalGateService {
                             List
                                     .of())) {
                 SourceEntry entry = includeEntry(
-                        request,
+                        requestIncludes,
                         include
                 );
                 byte[] includeRaw = entry == null ? null : raws
@@ -197,10 +242,8 @@ public class LegalGateService {
                 .sort(CanonicalJson::compareCodePoints);
         Map<String, Object> source = legalNoticeHelper
                 .source(
-                        published
-                                .project(),
-                        published
-                                .exactVersion(),
+                        project,
+                        exactVersion,
                         copy,
                         copy == null ? null : LegalGatePolicy.LICENSE_NAMES
                                 .get(copy
@@ -211,7 +254,7 @@ public class LegalGateService {
         Map<String, String> expected = new LinkedHashMap<>();
         Map<String, String> stored = new HashMap<>();
         compareSource(
-                published,
+                project + "-" + exactVersion,
                 source,
                 pack,
                 expected,
@@ -227,10 +270,8 @@ public class LegalGateService {
 
         List<String> violations = legalGatePolicy
                 .violations(new LegalEvidence(
-                        published
-                                .project(),
-                        published
-                                .exactVersion(),
+                        project,
+                        exactVersion,
                         copy,
                         expected,
                         stored,
@@ -239,23 +280,15 @@ public class LegalGateService {
                         List
                                 .copyOf(unpreserved)
                 ));
-        LegalReport report = report(
-                published,
+
+        return new LegalOutcome(
                 violations,
                 (List<?>) source
-                        .get("retainedNotices")
+                        .get("retainedNotices"),
+                List
+                        .copyOf(includes
+                                .values())
         );
-        publish(
-                report,
-                published,
-                includes
-        );
-        log(
-                report,
-                published
-        );
-
-        return report;
     }
 
     // 요청 원본마다 읽은 bytes, 읽지 못한 원본은 없음
@@ -295,12 +328,11 @@ public class LegalGateService {
 
     // Pack include와 url, rawSha256이 같은 요청 include, 없으면 null
     private static SourceEntry includeEntry(
-            BuildRequest request,
+            List<SourceEntry> requestIncludes,
             IncludeRef include
     ) {
 
-        for (SourceEntry entry : request
-                .includes()) {
+        for (SourceEntry entry : requestIncludes) {
             if (entry
                     .canonicalUrl()
                     .equals(include
@@ -315,18 +347,15 @@ public class LegalGateService {
         return null;
     }
 
-    // sources 항목 필드마다 기대 값과 Pack 메타 값, Pack의 출처 버전 목록
+    // sources 항목 필드마다 기대 값과 Pack 메타 값, Pack의 출처 버전 목록, version은 project-exactVersion
     private static void compareSource(
-            BuildRow published,
+            String version,
             Map<String, Object> source,
             PublishedPackView pack,
             Map<String, String> expected,
             Map<String, String> stored
     ) {
 
-        String version = published
-                .project() + "-" + published
-                        .exactVersion();
         JsonNode storedSources = metaNode(
                 pack,
                 PackMetaKey.SOURCES
@@ -527,9 +556,9 @@ public class LegalGateService {
                         .toString());
     }
 
-    // 위반과 retainedNotices 묶음 수, 경로 수, 바이트 수
-    private static LegalReport report(
-            BuildRow published,
+    /** Pack object key 옆 보고 JSON key, 위반과 retainedNotices 묶음 수, 경로 수, 바이트 수 */
+    public static LegalReport report(
+            String packObjectKey,
             List<String> violations,
             List<?> retained
     ) {
@@ -543,9 +572,7 @@ public class LegalGateService {
         }
 
         return new LegalReport(
-                published
-                        .pack()
-                        .objectKey() + REPORT_SUFFIX,
+                packObjectKey + REPORT_SUFFIX,
                 violations,
                 retained
                         .size(),
@@ -560,13 +587,12 @@ public class LegalGateService {
     private void publish(
             LegalReport report,
             BuildRow published,
-            Map<String, SourceEntry> includes
+            List<SourceEntry> includes
     ) {
 
         List<Object> includeList = new ArrayList<>();
 
-        for (SourceEntry include : includes
-                .values()) {
+        for (SourceEntry include : includes) {
             includeList
                     .add(Map
                             .of(
@@ -774,8 +800,8 @@ public class LegalGateService {
         }
     }
 
-    // Pack 파일 하나의 메타, include, 청크 글
-    private static PublishedPackView read(Path file) {
+    /** Pack 파일 하나의 메타, 문서 원본, include, 청크 글 */
+    public static PublishedPackView read(Path file) {
 
         try (PackReader reader = PackReader
                 .open(file)) {
@@ -785,6 +811,7 @@ public class LegalGateService {
                                 .createStatement()) {
                             return new PublishedPackView(
                                     meta(statement),
+                                    sources(statement),
                                     includes(statement),
                                     chunkTexts(statement)
                             );
@@ -815,6 +842,44 @@ public class LegalGateService {
         }
 
         return meta;
+    }
+
+    // Pack 문서마다 원본 항목, documentId 순, 원본 object key는 Pack에 없어 빈 문자열
+    private static List<SourceEntry> sources(Statement statement) throws SQLException {
+
+        List<SourceEntry> sources = new ArrayList<>();
+
+        try (ResultSet rows = statement
+                .executeQuery("SELECT document_id, document_type, url, source_snapshot_id, raw_sha256, source_map_json FROM documents ORDER BY document_id")) {
+            while (rows
+                    .next()) {
+                JsonNode sourceMap = json(rows
+                        .getString(6));
+                sources
+                        .add(new SourceEntry(
+                                rows
+                                        .getString(1),
+                                DocumentType
+                                        .fromWireValue(rows
+                                                .getString(2)),
+                                rows
+                                        .getString(3),
+                                sourceMap
+                                        .path("originalUrl")
+                                        .asString(""),
+                                sourceMap
+                                        .path("finalUrl")
+                                        .asString(""),
+                                rows
+                                        .getString(4),
+                                rows
+                                        .getString(5),
+                                ""
+                        ));
+            }
+        }
+
+        return sources;
     }
 
     // 문서별 source_map_json includes의 url과 rawSha256
