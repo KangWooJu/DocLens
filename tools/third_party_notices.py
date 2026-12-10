@@ -126,7 +126,7 @@ def build(boot_jar, poms, overrides, root):
     host_entries = {}
     for file_name in sorted(libs):
         matches = by_file.get(file_name, [])
-        artifact = re.sub(r"-[0-9][^-]*\.jar$", "", file_name)
+        artifact = re.sub(r"-[0-9][^-]*(-[^-]+)?\.jar$", "", file_name)
         if not matches and artifact in own:
             own_modules.append(artifact)
             used_rows.add(("own", artifact))

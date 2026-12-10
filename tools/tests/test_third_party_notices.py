@@ -68,6 +68,15 @@ class ThirdPartyNoticesTest(unittest.TestCase):
         self.assertEqual(["META-INF/THIRD_PARTY_NOTICES.md"], model["meta_inf_missing"])
         self.assertEqual(["g:a:1.0", "g:b:2.0"], [library["coordinate"] for library in model["libraries"]])
 
+    def test_own_module_with_prerelease_version_is_recognized(self):
+        self.boot_jar.write_bytes(jar_bytes({
+            "BOOT-INF/lib/a-1.0.jar": jar_bytes({"META-INF/LICENSE.txt": "apache text\n"}),
+            "BOOT-INF/lib/own-0.5.0-rc.1.jar": jar_bytes({"own/O.class": "x"}),
+        }))
+        model = notices.build(self.boot_jar, self.poms, self.overrides, self.root)
+        self.assertEqual(["own"], model["own"])
+        self.assertNotIn("unknown library", {kind for kind, _, _ in model["problems"]})
+
     def test_render_dedupes_texts_and_keeps_fences_intact(self):
         model = notices.build(self.boot_jar, self.poms, self.overrides, self.root)
         text = notices.render(model)
