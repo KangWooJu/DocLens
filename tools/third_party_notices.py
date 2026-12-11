@@ -12,9 +12,9 @@ C2r: python3 tools/third_party_notices.py scan <jar>
     Bundled libraries of any bootJar and the license files each one carries.
 C2 release stage: python3 tools/third_party_notices.py runtime <source archive> <runtime tar>...
     Checks each jlink runtime archive and the Eclipse Temurin source archive against licenses/java-runtime.md
-    (release workflow, blocking there).
+    (release workflow).
 
-Exit 1 when the report lists a problem; CI runs it report-only (continue-on-error).
+Exit 1 when the report lists a problem; CI and the release workflow fail on it.
 Standard library only.
 """
 
@@ -308,7 +308,7 @@ def report(model, committed, generated):
         problems.append(("stale committed file", str(committed.name), "regenerate with --out and commit"))
     size = sum(len(text["data"]) for text in model["texts"].values())
     out = [
-        "## Third-party licenses (C2, report only)",
+        "## Third-party licenses (C2)",
         "",
         f"- Jar `{model['jar']}`: {len(model['libraries'])} third-party libraries,"
         f" {len(model['own'])} DocLens modules, {len(model['components'])} components",
