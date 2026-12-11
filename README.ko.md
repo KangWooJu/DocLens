@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.5.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.5.1"><img src="https://img.shields.io/badge/release-v0.5.1-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.5.1"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -96,6 +96,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | | MCP: 검색 결과 압축(`includeProvenance` 기본 `false`) | 완료([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | Agent 평가 도구([`eval/`](eval/README.md))와 pipeline 측정 도구([`bench/pipeline/`](bench/pipeline/README.md)) | 완료([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | 첫 실행 받기를 하는 Claude Code plugin, 공개 Pack Release 채널, hybrid 검색 기본값, jlink Java 런타임, Apache-2.0 | 완료([`v0.5.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0), 2026-12-10) |
+| | pipeline 법적 검사가 라이선스 위반 Build를 업로드 전에 막음(pipeline 마이그레이션 V006) | 완료([`v0.5.1`](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.1), 2026-12-11) |
 
 ## 저장소 구성
 
@@ -238,11 +239,11 @@ macOS와 Windows에서는 `-Djava.net.useSystemProxies=true`가 시스템 프록
 
 위 plugin이 이 절의 설정을 모두 대신합니다. 이 절은 서버를 직접 실행할 때 봅니다: 본인 배포의 S3 버킷, plugin 밖에서 쓰는 공개 Pack 채널, 직접 설치한 Pack. [지원 플랫폼](#지원-플랫폼)을 봅니다. plugin 없이 쓸 때는 모든 플랫폼에 JDK 21이 필요합니다.
 
-공개 Pack은 이 저장소의 GitHub Release로 배포합니다(아래 공개 채널, 자격 증명 없음). 서버는 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치할 수도 있고, 직접 설치해도 됩니다. 서버 jar는 [`v0.5.0` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
+공개 Pack은 이 저장소의 GitHub Release로 배포합니다(아래 공개 채널, 자격 증명 없음). 서버는 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치할 수도 있고, 직접 설치해도 됩니다. 서버 jar는 [`v0.5.1` 릴리스](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.1)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/mcp-server-0.5.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.1/mcp-server-0.5.1.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.1/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
@@ -307,7 +308,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.5.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.5.1.jar
    ```
 
 3. Tool: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section`(`exactVersion` 필수). Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
