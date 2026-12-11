@@ -134,10 +134,9 @@ jobs:
 
       - run: ./gradlew :mcp-server:bootJar :mcp-server:generateLicenseReport -Pversion="$VERSION" --console=plain
 
-      # C2 release stage, report only until the switch to blocking: the committed THIRD_PARTY_NOTICES.md
+      # C2 release stage, blocking: the committed THIRD_PARTY_NOTICES.md
       # (inside the jar) equals the file generated from this jar
-      - name: Third-party licenses and committed notices (C2, report only)
-        continue-on-error: true
+      - name: Third-party licenses and committed notices (C2)
         run: |
           set -o pipefail
           python3 tools/third_party_notices.py --jar "mcp-server/build/libs/mcp-server-$VERSION.jar" --committed THIRD_PARTY_NOTICES.md | tee -a "$GITHUB_STEP_SUMMARY"
@@ -302,10 +301,9 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # C2 release stage, report only until the switch to blocking: every MODULES entry has legal/<module>/,
+      # C2 release stage, blocking: every MODULES entry has legal/<module>/,
       # legal/java.base/LICENSE, IMPLEMENTOR and versions = licenses/java-runtime.md = source archive name and sha256
-      - name: Java runtime archives (C2, report only)
-        continue-on-error: true
+      - name: Java runtime archives (C2)
         run: |
           set -o pipefail
           python3 tools/third_party_notices.py runtime dist/OpenJDK21U-jdk-sources_*.tar.gz dist/doclens-runtime-*.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
