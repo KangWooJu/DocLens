@@ -31,6 +31,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalEvidence;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalOutcome;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
+import io.github.kangwooju.doclens.pipeline.pack.dto.PackRecord;
 import io.github.kangwooju.doclens.pipeline.pack.dto.PublishedPackView;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceEntry;
 import io.github.kangwooju.doclens.pipeline.pack.dto.SourceRead;
@@ -47,8 +48,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 발행 관문 C1, 발행한 Pack의 출처 기록과 청크 알림 줄을 법적 고정본과 원본 객체(문서와 문서가 푼 include)로 다시 검사
- * 결과는 Build 로그와 Pack 옆 보고 JSON(include 목록 포함), 보고 전용 단계라 발행을 막지 않음
+ * 발행 관문 C1, UPLOAD 전 Pack의 출처 기록과 청크 알림 줄을 법적 고정본과 원본 객체(문서와 문서가 푼 include)로 다시 검사
+ * 결과는 Build 로그와 Pack 옆 보고 JSON(include 목록 포함), 차단 여부는 호출자가 위반 목록으로 정함
  */
 @Slf4j
 @Service
@@ -75,19 +76,20 @@ public class LegalGateService {
     private final ObjectStore objectStore;
 
     /**
-     * 발행한 Build의 Pack을 검사해 보고 JSON을 게시하고 결과 반환
+     * 봉인된 Build가 로컬에 게시한 Pack을 검사해 보고 JSON을 게시하고 결과 반환
      * reads는 요청 sources 다음 includes 순서의 원본 읽기 결과
      */
     public LegalReport check(
             BuildRequest request,
-            BuildRow published,
+            BuildRow build,
+            PackRecord pack,
             List<SourceRead> reads
     ) {
 
         LegalOutcome outcome = evaluate(
-                published
+                build
                         .project(),
-                published
+                build
                         .exactVersion(),
                 request
                         .sources(),
@@ -97,11 +99,10 @@ public class LegalGateService {
                         request,
                         reads
                 ),
-                read(published)
+                read(pack)
         );
         LegalReport report = report(
-                published
-                        .pack()
+                pack
                         .objectKey(),
                 outcome
                         .violations(),
@@ -110,13 +111,14 @@ public class LegalGateService {
         );
         publish(
                 report,
-                published,
+                build,
+                pack,
                 outcome
                         .includes()
         );
         log(
                 report,
-                published
+                build
         );
 
         return report;
@@ -586,7 +588,8 @@ public class LegalGateService {
     // 보고 JSON을 Pack 옆에 한 번만 게시, 같은 bytes면 채택
     private void publish(
             LegalReport report,
-            BuildRow published,
+            BuildRow build,
+            PackRecord pack,
             List<SourceEntry> includes
     ) {
 
@@ -622,34 +625,32 @@ public class LegalGateService {
         json
                 .put(
                         "buildId",
-                        published
+                        build
                                 .buildId()
                                 .toString()
                 );
         json
                 .put(
                         "project",
-                        published
+                        build
                                 .project()
                 );
         json
                 .put(
                         "exactVersion",
-                        published
+                        build
                                 .exactVersion()
                 );
         json
                 .put(
                         "packObjectKey",
-                        published
-                                .pack()
+                        pack
                                 .objectKey()
                 );
         json
                 .put(
                         "packChecksum",
-                        published
-                                .pack()
+                        pack
                                 .checksum()
                 );
         json
@@ -716,7 +717,7 @@ public class LegalGateService {
     // 위반마다 WARN 한 줄(상한까지)과 요약 INFO 한 줄
     private static void log(
             LegalReport report,
-            BuildRow published
+            BuildRow build
     ) {
 
         List<String> violations = report
@@ -732,7 +733,7 @@ public class LegalGateService {
             log
                     .warn(
                             "legalGate buildId={} violation={}",
-                            published
+                            build
                                     .buildId(),
                             violations
                                     .get(index)
@@ -742,7 +743,7 @@ public class LegalGateService {
         log
                 .info(
                         "legalGate buildId={} mode={} violations={} retainedNoticeGroups={} retainedNoticePaths={} retainedNoticesBytes={} report={}",
-                        published
+                        build
                                 .buildId(),
                         LegalGatePolicy.MODE,
                         violations
@@ -758,11 +759,10 @@ public class LegalGateService {
                 );
     }
 
-    // 발행한 Pack의 메타, 문서별 include, 문서별 청크와 탭 변형 글, 로컬 Pack이 없으면 객체 저장소에서 받음
-    private PublishedPackView read(BuildRow published) {
+    // 게시한 Pack의 메타, 문서별 include, 문서별 청크와 탭 변형 글, 로컬 Pack이 없으면 객체 저장소에서 받음
+    private PublishedPackView read(PackRecord pack) {
 
-        String objectKey = published
-                .pack()
+        String objectKey = pack
                 .objectKey();
         Path local = localObjectStore
                 .resolve(objectKey);

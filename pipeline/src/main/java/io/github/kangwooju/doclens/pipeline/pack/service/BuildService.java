@@ -507,6 +507,19 @@ public class BuildService {
                 );
     }
 
+    /** 발행 관문 C1이 막은 SEALED Build를 사유와 함께 실패로 끝냄, 다른 요청이 먼저 상태를 바꿨으면 false */
+    public boolean failSealed(
+            UUID buildId,
+            String reason
+    ) {
+
+        return buildRepository
+                .failSealed(
+                        buildId,
+                        reason
+                );
+    }
+
     /** Export 대상과 Pack 메타 원본 목록, CHUNK 영수증, 임베딩 modelKey와 EMBED 영수증, 없는 Build면 BuildNotExportableException */
     public ExportTarget exportTarget(UUID buildId) {
 

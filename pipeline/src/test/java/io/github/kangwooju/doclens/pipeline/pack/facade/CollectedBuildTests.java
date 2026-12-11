@@ -1,8 +1,11 @@
 package io.github.kangwooju.doclens.pipeline.pack.facade;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -32,12 +35,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.pipeline.collected.exception.CollectedRunIncompleteException;
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
 import io.github.kangwooju.doclens.pipeline.pack.dto.BuildResult;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalReport;
+import io.github.kangwooju.doclens.pipeline.pack.exception.BuildFailedException;
+import io.github.kangwooju.doclens.pipeline.pack.policy.LegalGatePolicy;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.service.LegalGateService;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
@@ -45,6 +51,7 @@ import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.testsupport.CollectedRunFixtures;
 import io.github.kangwooju.doclens.testsupport.CollectedRunFixtures.Bundle;
 import io.github.kangwooju.doclens.testsupport.CollectedRunFixtures.Document;
+import io.github.kangwooju.doclens.testsupport.PackRequestFixtures;
 import io.github.kangwooju.doclens.testsupport.PostgresTestConfiguration;
 import io.github.kangwooju.doclens.testsupport.S3MockTestConfiguration;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -77,6 +84,9 @@ class CollectedBuildTests {
 
     @Autowired
     private S3Client s3Client;
+
+    @MockitoSpyBean
+    private LegalGateService legalGateService;
 
     // 시험 Pack 작업 디렉터리 지정
     @DynamicPropertySource
@@ -116,16 +126,25 @@ class CollectedBuildTests {
     }
 
     @Test
-    @DisplayName("합성 fixture readyRun을 processRequest로 처리하면 SUCCEEDED, Pack이 S3 packs 경로에 같은 checksum으로 있음")
-    void buildsCollectedRun() {
+    @DisplayName("발행 관문 C1 위반 0인 git fixture readyRun은 SUCCEEDED와 발행 번호 1, Pack이 S3 packs 경로에 같은 checksum, 보고 JSON은 mode block과 빈 위반, include 목록")
+    void buildsCollectedRunWithoutLegalViolations() {
 
         BuildResult result = process(CollectedRunFixtures
-                .bundle());
+                .gitBundle());
 
         assertEquals(
                 BuildStatus.SUCCEEDED,
                 result
                         .status()
+        );
+        assertEquals(
+                1L,
+                jdbcClient
+                        .sql("SELECT publication_sequence FROM pipeline.builds WHERE build_id = ?")
+                        .param(result
+                                .buildId())
+                        .query(Long.class)
+                        .single()
         );
         assertTrue(result
                 .pack()
@@ -147,6 +166,38 @@ class CollectedBuildTests {
                                         .build())
                                 .asByteArray())
         );
+
+        JsonNode report = report(result
+                .pack()
+                .objectKey());
+
+        assertEquals(
+                LegalGatePolicy.MODE,
+                report
+                        .path("mode")
+                        .asString()
+        );
+        assertEquals(
+                0,
+                report
+                        .path("violations")
+                        .size()
+        );
+        assertTrue(report
+                .path("includes")
+                .size() > 0);
+
+        for (JsonNode include : report
+                .path("includes")) {
+            assertTrue(include
+                    .path("url")
+                    .asString()
+                    .startsWith(CollectedRunFixtures.LEGAL_RAW_ROOT));
+            assertTrue(include
+                    .path("rawObjectKey")
+                    .asString()
+                    .startsWith("raw/spring-boot/4.1.2/"));
+        }
     }
 
     @Test
@@ -154,9 +205,7 @@ class CollectedBuildTests {
     void buildsCollectedGitRun() throws Exception {
 
         BuildResult result = process(CollectedRunFixtures
-                .write(CollectedRunFixtures
-                        .gitParts(CollectedRunFixtures
-                                .succeededGitDocuments())));
+                .gitBundle());
 
         assertEquals(
                 BuildStatus.SUCCEEDED,
@@ -194,8 +243,8 @@ class CollectedBuildTests {
             assertEquals(
                     List
                             .of(
-                                    ParseFixtures.RAW_ROOT + ParseFixtures.PAGES + "nested/deep.adoc 0",
-                                    ParseFixtures.RAW_ROOT + ParseFixtures.PAGES + "sample.adoc 5"
+                                    CollectedRunFixtures.LEGAL_RAW_ROOT + ParseFixtures.PAGES + "nested/deep.adoc 0",
+                                    CollectedRunFixtures.LEGAL_RAW_ROOT + ParseFixtures.PAGES + "sample.adoc 5"
                             ),
                     reader
                             .query(connection -> texts(
@@ -206,8 +255,8 @@ class CollectedBuildTests {
             assertEquals(
                     List
                             .of(
-                                    ParseFixtures.RAW_ROOT + ParseFixtures.PAGES + "nested/deep.adoc " + ParseFixtures.RAW_ROOT + ParseFixtures.PAGES + "sample.adoc",
-                                    ParseFixtures.RAW_ROOT + ParseFixtures.PAGES + "sample.adoc -"
+                                    CollectedRunFixtures.LEGAL_RAW_ROOT + ParseFixtures.PAGES + "nested/deep.adoc " + CollectedRunFixtures.LEGAL_RAW_ROOT + ParseFixtures.PAGES + "sample.adoc",
+                                    CollectedRunFixtures.LEGAL_RAW_ROOT + ParseFixtures.PAGES + "sample.adoc -"
                             ),
                     reader
                             .query(connection -> texts(
@@ -239,80 +288,136 @@ class CollectedBuildTests {
     }
 
     @Test
-    @DisplayName("발행 관문 C1은 보고 전용, 원본 URL이 고정본 커밋과 달라도 발행하고 위반과 include 목록을 Pack 옆 보고 JSON에 남김")
-    void reportsLegalGateWithoutBlocking() {
+    @DisplayName("발행 관문 C1 위반이 있으면 UPLOAD 전에 Build FAILED와 실패 이유, S3에 Pack과 manifest 없고 발행 번호 없음, 위반은 mode block 보고 JSON에 남김")
+    void blocksLegalGateViolations() {
 
-        BuildResult result = process(CollectedRunFixtures
-                .write(CollectedRunFixtures
-                        .gitParts(CollectedRunFixtures
-                                .succeededGitDocuments())));
+        // HTML 원본 URL은 commit을 고정하지 않아 문서마다 위반
+        Bundle bundle = upload(CollectedRunFixtures
+                .bundle());
+
+        assertThrows(
+                BuildFailedException.class,
+                () -> facade
+                        .process(processRequest(bundle))
+        );
+
+        Map<String, Object> build = buildRow();
+        String violation = "source url does not pin commit " + CollectedRunFixtures.LEGAL_COMMIT + ": " + PackRequestFixtures.BASE_URL;
+        String reason = (String) build
+                .get("failure_reason");
 
         assertEquals(
-                BuildStatus.SUCCEEDED,
-                result
-                        .status()
+                "FAILED",
+                build
+                        .get("status")
+        );
+        assertTrue(reason
+                .startsWith("legal gate C1 found 2 violations, first: " + violation));
+        assertTrue(reason
+                .endsWith(LegalGateService.REPORT_SUFFIX));
+        assertNull(build
+                .get("publication_sequence"));
+        assertNull(build
+                .get("pack_object_key"));
+
+        List<String> keys = keys("packs/spring-boot-4.1.2/" + build
+                .get("build_id") + "/");
+
+        assertEquals(
+                1,
+                keys
+                        .size()
+        );
+        assertTrue(keys
+                .getFirst()
+                .endsWith(".pack" + LegalGateService.REPORT_SUFFIX));
+        assertEquals(
+                List
+                        .of(),
+                keys("packs/spring-boot-4.1.2/publications/")
         );
 
         JsonNode report = JsonMapper
                 .builder()
                 .build()
-                .readTree(s3Client
-                        .getObjectAsBytes(GetObjectRequest
-                                .builder()
-                                .bucket(S3MockTestConfiguration.BUCKET)
-                                .key(result
-                                        .pack()
-                                        .objectKey() + LegalGateService.REPORT_SUFFIX)
-                                .build())
-                        .asByteArray());
-        List<String> violations = new ArrayList<>();
-
-        for (JsonNode violation : report
-                .path("violations")) {
-            violations
-                    .add(violation
-                            .asString());
-        }
+                .readTree(object(keys
+                        .getFirst()));
 
         assertEquals(
-                "report",
+                LegalGatePolicy.MODE,
                 report
                         .path("mode")
                         .asString()
         );
-        assertTrue(violations
-                .stream()
-                .anyMatch(violation -> violation
-                        .startsWith("source url does not pin commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec: " + ParseFixtures.RAW_ROOT)));
-        assertTrue(violations
-                .stream()
-                .noneMatch(violation -> violation
-                        .startsWith("pack_meta ")));
-        assertTrue(report
-                .path("includes")
-                .size() > 0);
+        assertEquals(
+                2,
+                report
+                        .path("violations")
+                        .size()
+        );
 
-        for (JsonNode include : report
-                .path("includes")) {
-            assertTrue(include
-                    .path("url")
+        for (JsonNode stored : report
+                .path("violations")) {
+            assertTrue(stored
                     .asString()
-                    .startsWith(ParseFixtures.RAW_ROOT));
-            assertTrue(include
-                    .path("rawObjectKey")
-                    .asString()
-                    .startsWith("raw/spring-boot/4.1.2/"));
+                    .startsWith(violation));
         }
     }
 
     @Test
-    @DisplayName("발행 스크립트의 C1 읽기 전용 재검사는 Build 시점 보고와 위반, retainedNotices가 같고 원본 하나가 빠지면 읽지 못한 원본 위반 추가")
+    @DisplayName("발행 관문 C1 검사가 예외로 끝나면 실패 닫힘, Build FAILED와 실패 이유, S3에 Pack과 보고 JSON, manifest 없고 발행 번호 없음")
+    void blocksWhenLegalGateCheckFails() {
+
+        doThrow(new IllegalStateException("legal copy unreadable"))
+                .when(legalGateService)
+                .check(
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+        Bundle bundle = upload(CollectedRunFixtures
+                .gitBundle());
+
+        assertThrows(
+                BuildFailedException.class,
+                () -> facade
+                        .process(processRequest(bundle))
+        );
+
+        Map<String, Object> build = buildRow();
+
+        assertEquals(
+                "FAILED",
+                build
+                        .get("status")
+        );
+        assertEquals(
+                "legal gate C1 check failed: java.lang.IllegalStateException: legal copy unreadable",
+                build
+                        .get("failure_reason")
+        );
+        assertNull(build
+                .get("publication_sequence"));
+        assertEquals(
+                List
+                        .of(),
+                keys("packs/spring-boot-4.1.2/" + build
+                        .get("build_id") + "/")
+        );
+        assertEquals(
+                List
+                        .of(),
+                keys("packs/spring-boot-4.1.2/publications/")
+        );
+    }
+
+    @Test
+    @DisplayName("발행 스크립트의 C1 읽기 전용 재검사는 Build 시점 보고와 위반(0건), retainedNotices가 같고 원본 하나가 빠지면 읽지 못한 원본 위반 추가")
     void rechecksLegalGateReadOnly(@TempDir Path work) throws IOException {
 
         Bundle bundle = CollectedRunFixtures
-                .write(CollectedRunFixtures
-                        .gitParts(CollectedRunFixtures
-                                .succeededGitDocuments()));
+                .gitBundle();
         BuildResult result = process(bundle);
         String objectKey = result
                 .pack()
@@ -381,7 +486,7 @@ class CollectedBuildTests {
                 );
 
         assertTrue(storedViolations
-                .size() > 0);
+                .isEmpty());
         assertEquals(
                 storedViolations,
                 rechecked
@@ -438,11 +543,11 @@ class CollectedBuildTests {
     }
 
     @Test
-    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 발행 관문, manifest 게시까지 순서대로 남김, 새 Pack은 adopted=false")
+    @DisplayName("processRequest Build는 단계 끝 로그를 요청 검증부터 manifest 게시까지 순서대로 남기고 발행 관문은 Pack 작성과 업로드 사이, 새 Pack은 adopted=false")
     void logsStageTimings(CapturedOutput output) {
 
         process(CollectedRunFixtures
-                .bundle());
+                .gitBundle());
 
         List<String> stages = new ArrayList<>();
         Matcher ends = Pattern
@@ -470,10 +575,10 @@ class CollectedBuildTests {
                                 "PARSE_CHUNK",
                                 "SEAL",
                                 "PACK_WRITE",
+                                "LEGAL_GATE",
                                 "UPLOAD",
                                 "MARK_SUCCEEDED",
                                 "PRUNE",
-                                "LEGAL_GATE",
                                 "MANIFEST"
                         ),
                 stages
@@ -539,6 +644,40 @@ class CollectedBuildTests {
         }
 
         return texts;
+    }
+
+    // 시험마다 비운 Build 표의 유일한 행
+    private Map<String, Object> buildRow() {
+
+        return jdbcClient
+                .sql("SELECT build_id, status, failure_reason, publication_sequence, pack_object_key FROM pipeline.builds")
+                .query()
+                .singleRow();
+    }
+
+    // 시험 bucket에서 접두어 아래 object key, 이름 순
+    private List<String> keys(String prefix) {
+
+        return s3Client
+                .listObjectsV2(ListObjectsV2Request
+                        .builder()
+                        .bucket(S3MockTestConfiguration.BUCKET)
+                        .prefix(prefix)
+                        .build())
+                .contents()
+                .stream()
+                .map(S3Object::key)
+                .sorted()
+                .toList();
+    }
+
+    // Pack 옆 보고 JSON
+    private JsonNode report(String packObjectKey) {
+
+        return JsonMapper
+                .builder()
+                .build()
+                .readTree(object(packObjectKey + LegalGateService.REPORT_SUFFIX));
     }
 
     // 시험 bucket 객체 하나의 bytes

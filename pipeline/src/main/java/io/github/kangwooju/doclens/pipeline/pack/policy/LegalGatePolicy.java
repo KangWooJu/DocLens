@@ -12,7 +12,7 @@ import io.github.kangwooju.doclens.pipeline.pack.dto.LegalEvidence;
 
 /**
  * 발행 관문 C1 위반 판정, 고정본 확인, 커밋 대조, Pack 메타 대조, 청크 알림 줄 보존
- * 보고 전용 단계에서는 결과를 기록만 하고 발행을 막지 않음
+ * 위반이 하나라도 있으면 Build를 FAILED로 끝내 발행을 막음
  */
 @Component
 public class LegalGatePolicy {
@@ -24,8 +24,8 @@ public class LegalGatePolicy {
                     "Apache License, Version 2.0"
             );
 
-    /** 지금 단계, 위반이 있어도 발행 진행 */
-    public static final String MODE = "report";
+    /** 보고 JSON과 로그의 관문 방식, 위반이 있으면 발행 차단 */
+    public static final String MODE = "block";
 
     /** 판정 재료의 위반 목록, 없으면 빈 목록 */
     public List<String> violations(LegalEvidence evidence) {

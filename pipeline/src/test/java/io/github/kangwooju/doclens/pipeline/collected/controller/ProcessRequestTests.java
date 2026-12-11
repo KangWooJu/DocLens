@@ -144,7 +144,7 @@ class ProcessRequestTests {
         }
 
         bundle = CollectedRunFixtures
-                .bundle();
+                .gitBundle();
 
         for (Map.Entry<String, byte[]> object : bundle
                 .objects()

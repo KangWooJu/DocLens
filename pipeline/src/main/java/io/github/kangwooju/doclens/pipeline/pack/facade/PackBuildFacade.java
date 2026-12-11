@@ -63,7 +63,7 @@ import lombok.extern.slf4j.Slf4j;
  * 단계마다 `stage=<이름> buildId=<id> start`와 `end ms=<n>` 로그 한 줄씩, 측정 하네스가 읽음
  * 임베딩이 켜져 있으면 PARSE_CHUNK와 SEAL 사이에 EMBED 단계
  * 발행한 Build마다 앞 발행 Build와의 원본 차이 `snapshotDiff` 로그 한 줄
- * manifest 게시 전 발행 관문 C1 검사, 지금은 보고 전용
+ * processRequest Build는 PACK_WRITE와 UPLOAD 사이에 발행 관문 C1, 위반이 있거나 검사가 실패하면 Build를 FAILED로 끝내 업로드와 발행 번호, manifest 없음
  */
 @Slf4j
 @Component
@@ -137,7 +137,8 @@ public class PackBuildFacade {
             BuildResult result = build(
                     request,
                     processRequest
-                            .expectedPublicationSequence()
+                            .expectedPublicationSequence(),
+                    true
             );
 
             return receipt(
@@ -195,10 +196,25 @@ public class PackBuildFacade {
      * ingest 뒤 봉인됐거나 이미 성공한 Build면 export까지, 같은 요청 재전송은 재개
      * SUCCEEDED 기록은 Pack의 현재 최대 발행 번호(없으면 0)가 expected일 때만, 다르면 Build를 SEALED로 두고 PublicationConflictException
      * expected가 null이면 확인 없이 다음 번호, 이미 성공한 Build는 다시 확인하지 않음
+     * 발행 관문 C1은 processRequest 처리에서만
      */
     public BuildResult build(
             BuildRequest request,
             Long expected
+    ) {
+
+        return build(
+                request,
+                expected,
+                false
+        );
+    }
+
+    // ingest 뒤 봉인됐거나 이미 성공한 Build면 export까지, legalGate면 봉인된 Build의 UPLOAD 전 발행 관문 C1
+    private BuildResult build(
+            BuildRequest request,
+            Long expected,
+            boolean legalGate
     ) {
 
         BuildResult ingested = ingest(request);
@@ -209,7 +225,8 @@ public class PackBuildFacade {
             return export(
                     ingested
                             .buildId(),
-                    expected
+                    expected,
+                    legalGate ? request : null
             );
         }
 
@@ -224,14 +241,16 @@ public class PackBuildFacade {
 
         return export(
                 buildId,
+                null,
                 null
         );
     }
 
-    // 봉인된 Build의 Export, SUCCEEDED 기록은 expected 발행 번호 확인 뒤
+    // 봉인된 Build의 Export, SUCCEEDED 기록은 expected 발행 번호 확인 뒤, legalGate가 있으면 그 요청의 원본으로 UPLOAD 전 발행 관문 C1
     private BuildResult export(
             UUID buildId,
-            Long expected
+            Long expected,
+            BuildRequest legalGate
     ) {
 
         ExportTarget target = transactionExecutor
@@ -262,7 +281,8 @@ public class PackBuildFacade {
             case SEALED -> {
                 return exportSealed(
                         target,
-                        expected
+                        expected,
+                        legalGate
                 );
             }
         }
@@ -721,10 +741,11 @@ public class PackBuildFacade {
                 .document();
     }
 
-    // 봉인된 Build의 Pack 채택 또는 작성, 게시, 업로드, SUCCEEDED 기록, 정리
+    // 봉인된 Build의 Pack 채택 또는 작성, 게시, 발행 관문 C1(legalGate가 있을 때), 업로드, SUCCEEDED 기록, 정리
     private BuildResult exportSealed(
             ExportTarget target,
-            Long expected
+            Long expected,
+            BuildRequest legalGate
     ) {
 
         BuildRow build = target
@@ -773,6 +794,14 @@ public class PackBuildFacade {
                     " bytes=" + pack
                             .sizeBytes() + " adopted=false"
             );
+        }
+
+        if (legalGate != null && !passesLegalGate(
+                legalGate,
+                build,
+                pack
+        )) {
+            return result(buildId);
         }
 
         long uploadStarted = stageStart(
@@ -945,16 +974,11 @@ public class PackBuildFacade {
                 .status());
     }
 
-    // 발행 관문 C1 검사 뒤 발행한 Build의 manifest 게시와 receipt, 활성화 작업은 아직 없어 null
+    // 발행한 Build의 manifest 게시와 receipt, 활성화 작업은 아직 없어 null
     private ProcessingReceipt receipt(
             BuildRequest request,
             BuildRow published
     ) {
-
-        legalGate(
-                request,
-                published
-        );
 
         long started = stageStart(
                 "MANIFEST",
@@ -996,17 +1020,20 @@ public class PackBuildFacade {
         );
     }
 
-    // 발행 관문 C1, 문서와 include 원본을 다시 읽어 검사하고 보고, 보고 전용이라 검사 실패도 WARN만 남기고 발행 진행
-    private void legalGate(
+    // 발행 관문 C1, UPLOAD 전 문서와 include 원본을 다시 읽어 로컬 Pack 검사, 위반이 있거나 검사가 실패하면 Build를 FAILED로 끝내고 false
+    private boolean passesLegalGate(
             BuildRequest request,
-            BuildRow published
+            BuildRow build,
+            PackRecord pack
     ) {
 
+        UUID buildId = build
+                .buildId();
         long started = stageStart(
                 "LEGAL_GATE",
-                published
-                        .buildId()
+                buildId
         );
+        String reason;
 
         try {
             List<SourceEntry> entries = new ArrayList<>(request
@@ -1017,39 +1044,65 @@ public class PackBuildFacade {
             LegalReport report = legalGateService
                     .check(
                             request,
-                            published,
+                            build,
+                            pack,
                             buildService
                                     .readSources(
-                                            published,
+                                            build,
                                             entries
                                     )
                     );
+            List<String> violations = report
+                    .violations();
             stageEnd(
                     "LEGAL_GATE",
-                    published
-                            .buildId(),
+                    buildId,
                     started,
-                    " violations=" + report
-                            .violations()
+                    " violations=" + violations
                             .size()
             );
+
+            if (violations
+                    .isEmpty()) {
+                return true;
+            }
+
+            reason = "legal gate C1 found " + violations
+                    .size() + " violations, first: " + violations
+                            .getFirst() + ", report " + report
+                                    .objectKey();
         } catch (RuntimeException exception) {
             log
                     .warn(
                             "legalGate buildId={} check failed: {}",
-                            published
-                                    .buildId(),
+                            buildId,
                             exception
                                     .toString()
                     );
             stageEnd(
                     "LEGAL_GATE",
-                    published
-                            .buildId(),
+                    buildId,
                     started,
                     " failed=true"
             );
+            reason = "legal gate C1 check failed: " + exception;
         }
+
+        String failureReason = reason;
+        transactionExecutor
+                .write(() -> buildService
+                        .failSealed(
+                                buildId,
+                                failureReason
+                        ));
+        log
+                .warn(
+                        "legalGate buildId={} blocked: {}",
+                        buildId,
+                        failureReason
+                );
+
+        return false;
     }
 
     // 원본 bytes가 rawSha256과 달라 Build 실패 기록 뒤 현재 상태
