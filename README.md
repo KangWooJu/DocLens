@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-early_development-A6E15E?style=flat-square&labelColor=0E1512" alt="Status: early development">
-  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.5.0"></a>
+  <a href="https://github.com/KangWooJu/DocLens/releases/tag/v0.5.1"><img src="https://img.shields.io/badge/release-v0.5.1-A6E15E?style=flat-square&labelColor=0E1512" alt="Release v0.5.1"></a>
   <img src="https://img.shields.io/badge/java-21-F3E7D3?style=flat-square&labelColor=0E1512" alt="Java 21">
   <img src="https://img.shields.io/badge/spring_boot-4.1-F3E7D3?style=flat-square&labelColor=0E1512" alt="Spring Boot 4.1">
   <img src="https://img.shields.io/badge/python-3.13-F3E7D3?style=flat-square&labelColor=0E1512" alt="Python 3.13">
@@ -96,6 +96,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 | | MCP: compact search results (`includeProvenance` default `false`) | Done ([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | Agent evaluation harness ([`eval/`](eval/README.md)) and pipeline bench ([`bench/pipeline/`](bench/pipeline/README.md)) | Done ([`v0.4.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.4.0), 2026-12-08) |
 | | Claude Code plugin with first-run downloads, public Pack Release channel, hybrid search by default, jlink Java runtimes, Apache-2.0 | Done ([`v0.5.0`](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0), 2026-12-10) |
+| | Pipeline legal gate blocks a Build with license violations before upload (pipeline migration V006) | Done ([`v0.5.1`](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.1), 2026-12-11) |
 
 ## Repository layout
 
@@ -240,11 +241,11 @@ If your network replaces TLS certificates with a corporate CA:
 
 The plugin above sets all of this up. Use this section to run the server by hand: with your own deployment's S3 bucket, with the public Pack channel outside the plugin, or with a Pack you install yourself. See [Supported platforms](#supported-platforms). Without the plugin, every platform needs JDK 21.
 
-Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [`v0.5.0` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.0) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
+Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [`v0.5.1` release](https://github.com/KangWooJu/DocLens/releases/tag/v0.5.1) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/mcp-server-0.5.0.jar
-curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.0/SHA256SUMS
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.1/mcp-server-0.5.1.jar
+curl -fLO https://github.com/KangWooJu/DocLens/releases/download/v0.5.1/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
 
@@ -309,7 +310,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
    export DOCLENS_CACHE="$HOME/Library/Caches/doclens"
    key=$(curl -sf http://127.0.0.1:9090/doclens/packs/<packId>/publications/<sequence>.json | python3 -c "import json,sys;print(json.load(sys.stdin)['objectKey'])")
    mkdir -p "$DOCLENS_CACHE/$(dirname "$key")" && curl -sf -o "$DOCLENS_CACHE/$key" "http://127.0.0.1:9090/doclens/$key"
-   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.5.0.jar
+   claude mcp add doclens -e DOCLENS_CACHE="$DOCLENS_CACHE" -- java -jar /absolute/path/to/mcp-server-0.5.1.jar
    ```
 
 3. Tools: `get_status`, `list_projects`, `list_versions`, `search_docs`, `get_document_section` (`exactVersion` is required). Packs are read once at startup; restart the server to pick up a new publication.

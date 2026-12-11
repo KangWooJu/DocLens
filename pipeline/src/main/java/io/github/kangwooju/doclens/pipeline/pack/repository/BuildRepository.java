@@ -440,6 +440,21 @@ public class BuildRepository {
                 .update() == 1;
     }
 
+    /** 발행 관문 C1이 막은 SEALED Build를 사유와 함께 FAILED로, 바뀌었으면 true */
+    public boolean failSealed(
+            UUID buildId,
+            String reason
+    ) {
+
+        return jdbcClient
+                .sql("UPDATE pipeline.builds SET status = 'FAILED', failure_reason = ? WHERE build_id = ? AND status = 'SEALED'")
+                .params(
+                        reason,
+                        buildId
+                )
+                .update() == 1;
+    }
+
     /** 원본 파일의 알림 줄, 같은 Build에 같은 URL이 이미 있으면 그대로 */
     public void insertNotices(
             UUID buildId,

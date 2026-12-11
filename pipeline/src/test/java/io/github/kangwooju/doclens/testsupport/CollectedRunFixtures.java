@@ -42,6 +42,16 @@ public final class CollectedRunFixtures {
     /** 합성 git fixture의 commit, AsciiDoc fixture 원본 URL 뿌리의 commit과 같음 */
     public static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
+    /** 법적 고정본 source.json의 commit, 발행 관문 C1을 통과하는 git fixture의 commit */
+    public static final String LEGAL_COMMIT = "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec";
+
+    /** 법적 고정본 commit을 고정한 원본 URL 뿌리 */
+    public static final String LEGAL_RAW_ROOT = ParseFixtures.RAW_ROOT
+            .replace(
+                    COMMIT,
+                    LEGAL_COMMIT
+            );
+
     /** commit 고정 원본의 버전 규칙 */
     public static final String GIT_VERSION_RULE = "gradle-properties-version-v1";
 
@@ -106,6 +116,16 @@ public final class CollectedRunFixtures {
         return write(parts(succeededReferences()));
     }
 
+    /** 실패 없는 git blob 문서의 묶음, 원본 URL이 법적 고정본 commit을 고정해 발행 관문 C1 위반 없음 */
+    public static Bundle gitBundle() {
+
+        return write(parts(
+                succeededGitDocuments(),
+                true,
+                LEGAL_COMMIT
+        ));
+    }
+
     /** 실패 없는 git blob 문서, Reference 쪽 둘과 예시 코드와 partial과 gradle.properties의 예시 */
     public static List<Document> succeededGitDocuments() {
 
@@ -155,7 +175,8 @@ public final class CollectedRunFixtures {
 
         return parts(
                 documents,
-                false
+                false,
+                null
         );
     }
 
@@ -164,7 +185,8 @@ public final class CollectedRunFixtures {
 
         return parts(
                 documents,
-                true
+                true,
+                COMMIT
         );
     }
 
@@ -203,7 +225,8 @@ public final class CollectedRunFixtures {
     // 문서 목록의 manifest 내용, git이면 commit 고정 원본과 근거
     private static Parts parts(
             List<Document> documents,
-            boolean git
+            boolean git,
+            String commit
     ) {
 
         List<Map<String, Object>> targets = new ArrayList<>();
@@ -218,8 +241,12 @@ public final class CollectedRunFixtures {
                     document,
                     git
             );
-            String url = (git ? ParseFixtures.RAW_ROOT : PackRequestFixtures.BASE_URL) + document
-                    .fixture();
+            String url = (git ? ParseFixtures.RAW_ROOT
+                    .replace(
+                            COMMIT,
+                            commit
+                    ) : PackRequestFixtures.BASE_URL) + document
+                            .fixture();
             String documentId = IdHash
                     .hash(
                             "document-v1",
@@ -284,7 +311,8 @@ public final class CollectedRunFixtures {
                                             rawKey,
                                             raw
                                     ) : null,
-                            git
+                            git,
+                            commit
                     ));
         }
 
@@ -327,7 +355,7 @@ public final class CollectedRunFixtures {
             discovery
                     .put(
                             "officialRevision",
-                            COMMIT
+                            commit
                     );
         }
 
@@ -698,7 +726,8 @@ public final class CollectedRunFixtures {
     private static Map<String, Object> outcome(
             Map<String, Object> target,
             Map<String, Object> raw,
-            boolean git
+            boolean git,
+            String commit
     ) {
 
         Map<String, Object> outcome = new LinkedHashMap<>(target);
@@ -800,7 +829,7 @@ public final class CollectedRunFixtures {
             outcome
                     .put(
                             "sourceCommit",
-                            COMMIT
+                            commit
                     );
         }
 

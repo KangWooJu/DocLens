@@ -48,15 +48,14 @@ jobs:
       - name: Tool tests
         run: python3 -m unittest discover -s tools/tests -v
 
-      # C2 report only: POM license and license text for every bundled library, allow list, bootJar META-INF files.
+      # C2, blocking: POM license and license text for every bundled library, allow list, bootJar META-INF files.
       # Generated vs committed THIRD_PARTY_NOTICES.md is compared only in the release workflow, so dependency update PRs stay green.
-      - name: Third-party licenses (C2, report only)
-        continue-on-error: true
+      - name: Third-party licenses (C2)
         run: |
           set -o pipefail
           ./gradlew :mcp-server:generateLicenseReport --console=plain
           python3 tools/third_party_notices.py | tee -a "$GITHUB_STEP_SUMMARY" || {
-            echo "::warning::C2 third-party licenses reported problems; see the job summary"
+            echo "::error::C2 third-party licenses reported problems; see the job summary"
             exit 1
           }
 
@@ -89,10 +88,9 @@ jobs:
 
       - run: uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py
 
-      # C3 pinned legal copies, report-only (job summary) until the switch to blocking removes continue-on-error;
+      # C3 pinned legal copies, blocking (report in the job summary);
       # a pull request that changes legal/** also compares the changed copies with upstream at the pinned commit
-      - name: Pinned legal copies (C3, report-only)
-        continue-on-error: true
+      - name: Pinned legal copies (C3)
         run: |
           changed=""
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
