@@ -32,10 +32,10 @@ and against the source files it collected before a Pack can be published.
 Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison with upstream,
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
 `disclaimer` in `pack_meta`) and the per-Build check are in place. The per-Build check runs after
-upload and before the Pack is published, re-reads every source file and every resolved include of
-the Build, and writes a `.legal-report.json` next to the Pack. It is report-only for now: a
-violation is logged and recorded in the report but does not stop publication. It will block once
-its results have been reviewed.
+the Pack is written and before it is uploaded, re-reads every source file and every resolved
+include of the Build, and writes a `.legal-report.json` next to the Pack. It blocks publication:
+if it finds a violation, or cannot complete the check, the Build ends as failed with the reason
+recorded, and its Pack is not uploaded and gets no publication number and no publication manifest.
 
 - The upstream LICENSE and NOTICE template of every source version are kept byte for byte in
   this repository (pipeline/src/main/resources/legal/), pinned by commit and SHA-256. CI
