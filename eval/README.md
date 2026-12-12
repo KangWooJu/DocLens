@@ -147,6 +147,15 @@ python3 eval/analyze.py <runs-root> --seed 20261208
 - Parsing: the first `{` to the last `}` of the reply; every mandatory and conditional rubric item needs a score of 0, 1 or 2 (or `applies: false` for a conditional one). Completion is `answered`, `clarified`, `abstained`, `tool_failure` or `timeout`; `clarified` (the answer stops to ask for missing information, says why the answer depends on it and how to find it) is kept only when the rubric's `expected_answerability` is `requires_clarification`, otherwise it is recorded as `abstained` with `completion_downgraded`. A failed call or reply is retried once in a new session, then the pass is `judge_error` (a later call grades it again).
 - `--passes 2` grades every answer twice in separate sessions; all (run, pass) jobs are shuffled with `--seed`. `out/judge-<pass>.json` holds the item scores, citations (`supported` / `unsupported` / `unverifiable`, `version_unpinned`), version mixing, critical errors, completion, usage and cost estimate per attempt. Scores are computed by the harness: `required_score` (mandatory items only, the primary metric; with answer paths, the best path's items only, see below), `content_score` (mandatory plus applied conditional items), `citation_support_ratio` (supported over verifiable), `unverifiable_ratio`. A run that is not `success` or has no answer gets `no_answer` with score 0 and completion `timeout` or `tool_failure`, without a judge call.
 
+Phase 6 rubrics (with `gold_relations`; grading policy v3 lives with the question set, outside this repository):
+
+- The judge also gets the question's `version_pair` and the rubric's `gold_relations`, and returns `relations`: every name-level relation the answer asserts (`RENAMED_TO`, `REPLACED_BY`, `REMOVED_IN`, `DEPRECATED_IN`, `INTRODUCED_IN`, `NO_CHANGE`; negated claims and default or type changes left out). A reply without a valid list is unparsable.
+- With `--passes 2`, answers whose two lists differ get a third pass in `out/tiebreak-3.json`. Scores never use it; `relations.merge` keeps each relation that 2 of the 3 passes list (`relations.merged_from(out)`).
+- H3 false positive (`relations.false_positives`): for a gold `NO_CHANGE` name (a trailing `.*` covers a prefix), a name-level relation whose version is inside `(from, to]` of the version pair, or has no version. An item is a false positive when more than half of its valid runs are (`relations.item_false_positive`, 3 of 5, 2 of 3).
+- `relations.precision_recall` compares merged lists with human labels (micro over answers).
+- Normalization also removes the graph arms' layer wording ("두 버전 metadata 비교 결과", "두 버전 metadata에서" before "변화 없음"); "변화 없음" and "확인 필요" stay, since the facts are graded, not the wording.
+- `judge.py` stops before grading when a fact has an unknown `basis.kind` or a gold relation an unknown kind.
+
 `retrieval.py` (Case 3 and 4 runs only, evaluator side): from the `search_docs` and `get_document_section` results in the stream it lists each call's returned `sectionId`, `documentId`, URL and heading path with their rank, and checks every rubric fact whose basis is a Pack section: hit when a returned result has the basis `section_id`, `document_hit` for the same document, first hit (call, rank), `hit_ratio`, `mandatory_hit_ratio` and each call's first hit rank. Facts without a Pack section basis (external or policy facts) are left out. Writes `out/retrieval.json`; the answering agent never sees it.
 
 `analyze.py` writes `analysis.json` and `analysis.md` into the runs root:
@@ -169,6 +178,8 @@ python3 -m unittest discover -s eval/tests -v
 ```
 
 The CI job `Eval harness tests` runs the same command. The tests use a synthetic stream and never call claude.
+
+`test_fixture_names.py` is the allowlist check of design §4.3: property names in graph fixtures and Phase 6 synthetic test data (the files and directories in its `CHECKED` list) must be in `graph-fixture-names.txt` at the repository root, which holds only names already public in the tuning set and the research notes.
 
 ## Not verified yet (pilot runs)
 

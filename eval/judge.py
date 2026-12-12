@@ -6,6 +6,10 @@ Usage: python3 eval/judge.py <runs-root> --questions <questions.jsonl> --rubrics
 Each answer is normalized first (out/answer.normalized.md, the original answer.md stays), so the judge cannot
 tell the case from tool traces. Each pass writes out/judge-<pass>.json; an existing file is kept, except a
 judge_error, which a new call grades again.
+
+Rubrics with gold_relations (Phase 6) also get a predicted relation list from the judge. With 2 passes, answers
+whose two lists differ get a third pass in out/tiebreak-3.json, which scores never use; relations.merge keeps
+what 2 of 3 passes list.
 """
 
 import argparse
@@ -19,6 +23,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import relations
 from run_case import check_run_dir, child_env
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -46,7 +51,24 @@ NORMALIZATION = [
     ),
     # Lookarounds instead of \b: Hangul right after a word is also \w
     ("product_name", re.compile(r"(?<![A-Za-z])(?:DocLens|MCP|Packs?)(?![A-Za-z])"), "[source]"),
+    # Evidence layer wording of the graph arms; the fact stays, "변화 없음" and "확인 필요" are kept
+    ("layer_phrase", re.compile(r"두 버전(?: 모두)? metadata(?:를)? 비교(?:한)? 결과(?:[,:]|로는|로|에서)?[ \t]*"), ""),
+    ("layer_phrase", re.compile(r"두 버전(?: 모두)? metadata에서[ \t]*(?=변화 없음)"), ""),
 ]
+
+# Fact basis kinds of the rubrics (Phase 3 and Phase 6 question sets)
+BASIS_KINDS = {
+    "pack",
+    "external_official",
+    "config_metadata",
+    "config_metadata_absence",
+    "config_metadata_comparison",
+    "additional_metadata",
+    "wiki",
+    "wiki_absence",
+    "spring_boot_source",
+    "evaluation_policy",
+}
 
 # Rubric fields the judge gets
 RUBRIC_FIELDS = [
@@ -62,11 +84,19 @@ RUBRIC_FIELDS = [
     "optional",
     "critical_errors",
     "version_mixing_errors",
+    "gold_relations",
     "notes",
 ]
 
 # Question fields the judge gets; the agent got user_input and the build file from the other two
-QUESTION_FIELDS = ["question_id", "user_input", "project_version", "project_dependencies", "supplied_context"]
+QUESTION_FIELDS = [
+    "question_id",
+    "user_input",
+    "project_version",
+    "project_dependencies",
+    "supplied_context",
+    "version_pair",
+]
 
 OUTPUT_SPEC = """Reply with exactly one JSON object and nothing else (no code fence, no prose), with these keys:
 {
@@ -79,7 +109,8 @@ OUTPUT_SPEC = """Reply with exactly one JSON object and nothing else (no code fe
   ],
   "version_mixing": [{"description": "...", "evidence": "short quote from the answer"}],
   "critical_errors": [{"description": "...", "evidence": "short quote", "false_citation": false}],
-  "completion": "answered"
+  "completion": "answered",
+  "relations": [{"kind": "RENAMED_TO", "from": "old.name", "to": "new.name", "version": "4.0.0"}]
 }
 Rules for the object:
 - items: one entry for every mandatory and every conditional item of the rubric, by item_id. Mandatory items
@@ -92,6 +123,11 @@ Rules for the object:
   answer stops to ask for information the question leaves out, says why the answer depends on it and how to find
   it; use it only when the rubric's expected_answerability is "requires_clarification".
 - answer_paths, when the rubric has them: score every mandatory item on its own; the harness picks the path.
+- relations: every name-level relation the answer asserts, one entry each, whatever the rubric says. "kind" is
+  RENAMED_TO, REPLACED_BY, REMOVED_IN, DEPRECATED_IN, INTRODUCED_IN or NO_CHANGE; "from" is the property name in
+  dotted lower-case form; "to" is the new name for RENAMED_TO and REPLACED_BY, else null; "version" is the version
+  the answer gives for the change, else null. Leave out negated claims ("was not removed") and default value or
+  type changes. An empty list when the answer asserts none.
 """
 
 COMPLETIONS = ("answered", "clarified", "abstained", "tool_failure", "timeout")
@@ -107,7 +143,14 @@ def load_jsonl(path):
 
 
 def check_rubric(rubric):
-    """Raises ValueError when an answer path names an item that is not mandatory"""
+    """Raises ValueError for an answer path with a non-mandatory item, an unknown basis kind or relation kind"""
+    for fact in rubric.get("facts") or []:
+        kind = (fact.get("basis") or {}).get("kind")
+        if kind not in BASIS_KINDS:
+            raise ValueError(f"{rubric['question_id']} fact {fact.get('fact_id')}: basis kind {kind!r}")
+    for gold in rubric.get("gold_relations") or []:
+        if gold.get("kind") not in relations.KINDS:
+            raise ValueError(f"{rubric['question_id']} gold relation kind {gold.get('kind')!r}")
     mandatory = {item["item_id"] for item in rubric.get("mandatory") or []}
     for path in rubric.get("answer_paths") or []:
         unknown = set(path.get("items") or []) - mandatory
@@ -168,6 +211,10 @@ def parse_verdict(text, rubric):
             raise ValueError(f"citation support {citation.get('support')!r}")
     if verdict.get("completion") not in COMPLETIONS:
         raise ValueError(f"completion {verdict.get('completion')!r}")
+    if "gold_relations" in rubric:
+        if "relations" not in verdict:
+            raise ValueError("relations missing")
+        relations.check(verdict["relations"])
     # Asking back only counts where the rubric expects it
     if verdict["completion"] == "clarified" and rubric.get("expected_answerability") != "requires_clarification":
         verdict["completion"], verdict["completion_downgraded"] = "abstained", True
@@ -322,6 +369,38 @@ def parse_args(argv=None):
     return args
 
 
+def tiebreak_runs(dirs, rubrics):
+    """Runs whose first two graded passes list different relations and that have no graded third pass yet"""
+    chosen = []
+    for run_dir in dirs:
+        paths = [run_dir / "out" / name for name in ("judge-1.json", "judge-2.json", "tiebreak-3.json")]
+        if not (paths[0].exists() and paths[1].exists()):
+            continue
+        first, second = (json.loads(path.read_text()) for path in paths[:2])
+        if first["status"] != "ok" or second["status"] != "ok":
+            continue
+        if "gold_relations" not in rubrics[first["question_id"]]:
+            continue
+        if paths[2].exists() and json.loads(paths[2].read_text())["status"] != "judge_error":
+            continue
+        if relations.needs_third_pass(first["relations"], second["relations"]):
+            chosen.append(run_dir)
+    return chosen
+
+
+def grade(args, jobs, questions, rubrics, policy, prefix_name="judge"):
+    work_root = args.runs_root / ".judge-work"
+    for index, (run_dir, pass_number) in enumerate(jobs, start=1):
+        path = run_dir / "out" / f"{prefix_name}-{pass_number}.json"
+        prefix = f"[{index}/{len(jobs)}] {run_dir.name} pass {pass_number}"
+        if path.exists() and json.loads(path.read_text())["status"] != "judge_error":
+            print(f"{prefix} skipped, graded", flush=True)
+            continue
+        result = judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
+        path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+        print(f"{prefix} {result['status']} required={result.get('required_score')}", flush=True)
+
+
 def main(argv=None):
     args = parse_args(argv)
     questions, rubrics = load_jsonl(args.questions), load_jsonl(args.rubrics)
@@ -333,19 +412,14 @@ def main(argv=None):
     policy = json.loads(args.policy.read_text(encoding="utf-8"))
     # Stops here when the config dir is missing or ANTHROPIC_API_KEY is set
     child_env()
-    jobs = [(run, n) for run in run_dirs(args.runs_root, args.runs) for n in range(1, args.passes + 1)]
+    dirs = run_dirs(args.runs_root, args.runs)
+    jobs = [(run, n) for run in dirs for n in range(1, args.passes + 1)]
     random.Random(args.seed).shuffle(jobs)
-    work_root = args.runs_root / ".judge-work"
-    for index, (run_dir, pass_number) in enumerate(jobs, start=1):
-        path = run_dir / "out" / f"judge-{pass_number}.json"
-        prefix = f"[{index}/{len(jobs)}] {run_dir.name} pass {pass_number}"
-        if path.exists() and json.loads(path.read_text())["status"] != "judge_error":
-            print(f"{prefix} skipped, graded", flush=True)
-            continue
-        result = judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
-        path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-        print(f"{prefix} {result['status']} required={result.get('required_score')}", flush=True)
-
+    grade(args, jobs, questions, rubrics, policy)
+    if args.passes == 2:
+        # Third pass only for answers whose relation lists differ
+        tiebreaks = [(run, 3) for run in tiebreak_runs(dirs, rubrics)]
+        grade(args, tiebreaks, questions, rubrics, policy, prefix_name="tiebreak")
 
 if __name__ == "__main__":
     main()
