@@ -17,6 +17,9 @@ ALLOWLIST = REPO / "graph-fixture-names.txt"
 CHECKED = [
     "eval/tests/test_relations.py",
     "eval/tests/test_judge_phase6.py",
+    "eval/tests/test_arm_hooks.py",
+    "eval/tests/test_gate_arms.py",
+    "eval/tests/test_validity.py",
     "pipeline/src/test/resources/graph",
 ]
 
