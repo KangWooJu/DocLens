@@ -21,6 +21,7 @@ CHECKED = [
     "eval/tests/test_gate_arms.py",
     "eval/tests/test_validity.py",
     "eval/tests/test_gate.py",
+    "eval/tests/test_sealed_runs.py",
     "pipeline/src/test/resources/graph",
 ]
 
