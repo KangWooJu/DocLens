@@ -263,6 +263,8 @@ public class LegalGateService {
                 stored
         );
         compareMeta(
+                project,
+                exactVersion,
                 copy,
                 sortedSnapshotIds,
                 pack,
@@ -410,8 +412,10 @@ public class LegalGateService {
         }
     }
 
-    // licenses, 원본 snapshot 목록, 고정본 요약값, 변경 표시, 비보증 문구의 기대 값과 Pack 메타 값
+    // licenses, 원본 snapshot 목록, 출처 버전 고정본 요약값, 변경 표시, 비보증 문구의 기대 값과 Pack 메타 값
     private void compareMeta(
+            String project,
+            String exactVersion,
             LegalCopy copy,
             List<String> snapshotIds,
             PublishedPackView pack,
@@ -457,7 +461,10 @@ public class LegalGateService {
                 PackMetaKey.LEGAL_DIGEST
                         .key(),
                 legalCopyStore
-                        .digest(),
+                        .digest(
+                                project,
+                                exactVersion
+                        ),
                 storedValue(
                         pack,
                         PackMetaKey.LEGAL_DIGEST
