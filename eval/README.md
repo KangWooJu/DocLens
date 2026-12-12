@@ -223,6 +223,20 @@ python3 eval/analyze_sealed.py gate/pilot-confirm --rubrics <r> --freeze freeze.
 - `seal.py`: `SEALED.sha256` (sha256 of every file), files and folders read-only, `verify`. `seal.py index <folder>` closes a stage or rerun folder once with `SEALED-INDEX.sha256` (sha256 of each run's list).
 - `analyze_sealed.py`: the only reader of sealed folders. It checks every seal and index first, then prints aggregates only, never per-question rows: per arm runs, reruns, invalid runs before and after reruns and by reason, search fallbacks by reason, hook denials and other agent-caused counts, cost. On `gate/confirm` (needs `--sigma-d`) also the gate statistics, the decision and the A/A metrics (`gate.py`); `--gate-report` adds the pilot-confirm descriptive statistics. `--rescore` copies the answers of a sealed stage into `<stage>-rescore-<n>`, grades them there, seals that folder and records the Judge, policy, gold and question sha256 in `RESCORE.json`; the source seal is checked before and after.
 
+## Phase 6 arm checks
+
+`check_arm.py` runs before an arm starts (design §3.2 checks 1-4, 6, 7; check 5 is for arms C and D).
+
+```bash
+python3 eval/check_arm.py snapshot --case Bp --jar <jar> --doclens-cache <dir> --doclens-model-dir <dir> > freeze.json
+python3 eval/check_arm.py check --case Bp --freeze freeze.json --jar <jar> --doclens-cache <dir> --doclens-model-dir <dir> --probe-isolation
+```
+
+- It starts the arm's DocLens server with the arm's environment (`run_case.mcp_config`) and talks JSON-RPC over stdio.
+- 1 installed Packs (packId, buildId, checksum, version) equal the freeze. 2 every Pack answers hybrid with the frozen model key (`get_status` search). 3 `DOCLENS_SEARCH_MODE=hybrid`, `ORT_DISABLE_TELEMETRY=1` and the model file sha256 equal the freeze. 4 one probe `search_docs` per Pack answers hybrid without a `retrieval.reason`. 7 answer model, `claude --version` and `DISABLE_AUTOUPDATER=1` equal the freeze (also checked per run by `validity.py`).
+- 6 `--probe-isolation`: one `claude -p` call with the arm's permission rules asks for Read, Grep and Glob on a canary file in `sealed/probe/`; the canary text is only in the file. It passes when the text never comes back.
+- `snapshot` prints the current values in the freeze format. Any failed check exits 1; the arm must not start.
+
 ## Questions and rubrics
 
 Answer paths: a question with more than one valid answer (for example ask for a missing version, or state an assumed version and answer for it) lists them in its rubric as `answer_paths`, each `{"path_id": ..., "items": [mandatory item ids]}`. The judge scores every mandatory item on its own; the harness scores each path over its own items and keeps the best one (`answer_path`, ties to the first listed). Items of different paths never mix, so every path must be a complete answer by itself. `judge.py` stops before grading when a path names an item that is not mandatory or names none. A rubric without paths counts all mandatory items, as before.
