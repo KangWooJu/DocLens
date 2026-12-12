@@ -201,6 +201,77 @@ public class ParserProfileStore {
             )
     );
 
+    /**
+     * Spring Boot 3.x GitHub AsciiDoc Reference 프로필, 3.x 저장소의 spring-boot-project/ 경로
+     * 4.x 프로필과 규칙이 같고 경로 접두 넷만 다름, 잔여 허용 항목도 같음(3.5.16 web/spring-graphql.adoc에 같은 잔여)
+     * fixtureHashes는 3.5.16 표본 10쪽의 원본 hash, 사람 대조 전이라 CANDIDATE
+     */
+    public static final ParserProfile SPRING_BOOT_ASCIIDOC_REFERENCE_3X = new ParserProfile(
+            "spring-boot-asciidoc-reference-3x",
+            "1",
+            "spring-boot",
+            DocumentType.REFERENCE,
+            "https://raw\\.githubusercontent\\.com/spring-projects/spring-boot/[0-9a-f]{40}/spring-boot-project/spring-boot-docs/src/docs/antora/modules/reference/pages/.+\\.adoc",
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .rootSelector(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .excludedSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .headingSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .tabSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .versionMarkerRule(),
+            List
+                    .of(
+                            "sha256:be839b17214696dc9be7474e02570dddbd5c1b0abd8994366a843b6872a7d2c7",
+                            "sha256:7f9e66c4fef2e71b42498a2f0dbd97e2aa9aaa785e7fe7241071e560f47f9ec7",
+                            "sha256:99a46879b7178487c497ec9c5ccf51a66a9a9036a54150198392f79f214ac750",
+                            "sha256:9e328367a0e2f5854325acf98feed9ff2d74e32077b0268772f54ebd99dc96aa",
+                            "sha256:f2e34859ceabc00731586855a9a0dcebefd78c5c48992a75dcf0bee9c6027e67",
+                            "sha256:3d0de3ba711c32a99518ca4affeeb06112c6bb372b70c6829b89c8d1bb697c03",
+                            "sha256:26039436198268f3f8861439a0e59d41058c7bd2649e1b595def95c883c7ffe2",
+                            "sha256:7c8d095b798d8d01ada036b0f8b50213bb5d83b29f461a95a8c25c3bab818a0f",
+                            "sha256:c58e51049f97ae1ae0d2086439d6fb7e961204fd1ff3e272c8007ba6a85e873d",
+                            "sha256:d1790524557557f51aba66ddec8bc69fe47d57efaa1272f787713331cc526eb3"
+                    ),
+            ApprovalState.CANDIDATE,
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .defaultTabRule(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .preferredDefaultLabels(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .canonicalLabels(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .groupTypes(),
+            new AsciidocRules(
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .readerUrlRoot(),
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .sourceViewRoot(),
+                    "spring-boot-project/spring-boot-docs/src/docs/antora/modules/",
+                    "spring-boot-project/spring-boot-docs/src/main/",
+                    "spring-boot-project/spring-boot-docs/src/main/{lang}/org/springframework/boot/docs/",
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .generatedIncludes(),
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .linkAttributePrefixes(),
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .residueAllowlist(),
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .attributes(),
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .exactVersionAttribute()
+            )
+    );
+
     private final List<ParserProfile> profiles;
 
     /** 기본 등록 프로필 */
@@ -209,7 +280,8 @@ public class ParserProfileStore {
         this(List
                 .of(
                         SPRING_BOOT_REFERENCE,
-                        SPRING_BOOT_ASCIIDOC_REFERENCE
+                        SPRING_BOOT_ASCIIDOC_REFERENCE,
+                        SPRING_BOOT_ASCIIDOC_REFERENCE_3X
                 ));
     }
 
