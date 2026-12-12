@@ -50,18 +50,44 @@ Each run gets a fresh directory, by default `/private/tmp/doclens-eval/runs/<run
   build.gradle.kts                    Spring Boot version for the skills
   .claude/skills/<skill>/SKILL.md
   .claude/settings.json               Read(~/**) denied; Case 2 adds the hook
-  .claude/hooks/cap_web_calls.py      Cases 2 and 4
+  .claude/hooks/cap_web_calls.py      Cases 2, 4, B and Bp
   .claude/hooks/final_answer_guard.py unless --no-final-answer-guard
 <run_id>/out/
   stream.jsonl  stream-times.jsonl  stderr.txt  answer.md  record.json
-  mcp.json                            Cases 3 and 4
-  hook-state/<session_id>.json        Cases 2 and 4, allowed and denied counts
+  mcp.json                            Cases 3, 4, B and Bp
+  hook-state/<session_id>.json        Cases 2, 4, B and Bp, allowed and denied counts
   guard-state/<session_id>.json       final answer guard counts
 ```
 
 The command uses `--setting-sources project`, `--strict-mcp-config`, `--output-format stream-json --verbose`, `--permission-mode dontAsk`, `--no-session-persistence`, `--tools` and `--allowedTools` per case, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. The prompt is `/<skill> <question>`.
 
 `python3 eval/summarize.py <stream.jsonl> --case <n>` rebuilds the summary part of a record.
+
+### Phase 6 gate arms B and Bp
+
+Cases `B` and `Bp` are the gate arms of design v0.10 §3.2 and §3.8:
+
+```bash
+python3 eval/run_case.py --case Bp --question "..." --question-id V01 --version-pair 3.5.16,4.1.2 \
+  --jar /absolute/path/to/mcp-server-0.5.1.jar \
+  --doclens-cache /absolute/path/to/cache --doclens-model-dir /absolute/path/to/model
+```
+
+| | B | Bp |
+|---|---|---|
+| Skill | `eval/skills/research-b`: the product Skill with tag-source-only web | `eval/skills/research-bp`: B plus the version pair rules, caps 8 / 32,000 |
+| Packs (`DOCLENS_PACKS`) | `spring-boot-4.1.2` | `spring-boot-3.5.16,spring-boot-4.0.9,spring-boot-4.1.2` |
+| DocLens cap (hook) | 6 calls, 24,000 estimated tokens | 8 calls, 32,000 estimated tokens |
+| WebFetch prefixes | `raw.githubusercontent.com/spring-projects/spring-boot/v4.1.2/`, `github.com/spring-projects/spring-boot/blob/v4.1.2/` | the same two for both versions of `--version-pair` |
+
+- MCP server environment, fixed: `DOCLENS_CACHE`, `DOCLENS_MODEL_DIR`, the arm's `DOCLENS_PACKS`, `DOCLENS_SEARCH_MODE=hybrid`, `ORT_DISABLE_TELEMETRY=1`, and no S3 or channel variable, so only the Packs installed in the cache count. The cache and model paths are the operator's own; nothing of them is stored here.
+- No `WebSearch` tool; `WebFetch` is allowed for the two GitHub hosts and the hook checks the URL.
+- One hook (`cap_web_calls.py`, PreToolUse and PostToolUse, fail-closed) counts `search_docs`, `get_document_section` and the graph tools; `get_status` and `list_versions` are free. The token estimate is the tool result characters / 4, rounded up, added after each call; the next call is denied once a cap is reached. WebFetch URLs are normalized first (https only, host lower-cased, no user or port, `%`-escapes decoded until stable, dot segments resolved, a prefix only matches up to its trailing `/`). `out/hook-state` keeps the counts, fetched and denied URLs; `record.json` copies them into `hook_state`.
+- Settings deny `Read` of the home, `/private/tmp`, `/tmp`, the sealed folder `/Users/Shared/doclens-eval/sealed` and the run's own `out/` (absolute paths use the `//` form; whether Grep and Glob follow is checked by the isolation probe of `check_arm.py`). Runs therefore live below `/Users/Shared/doclens-eval` (default `active/`), never in `/private/tmp`.
+- Every run gets `DISABLE_AUTOUPDATER=1`. `run_batch.py` passes each question's `version_pair` as `--version-pair` and takes `--cases B,Bp`.
+- `record.json` has `fallbacks` (reason -> count over every `search_docs` result: the response's `retrieval.reason`, or `USED_<mode>` when the mode differs without a reason), WebFetch `url` and `error_text` per tool call, and `error_text` for a failed run.
+
+`validity.classify(record, freeze)` (design §3.5): infrastructure errors make a run invalid (`instrumentation_error`, `api_error` for 5xx/429/overload, `cli_error`, `mcp_not_connected`, `mcp_closed`, `fallback`, `off_allowlist_fetch` for an off-list URL that was fetched, `model_mismatch`, `cli_mismatch`, `autoupdater_on`); agent-caused errors stay valid and are counted (`tool_errors`, `hook_denials`, `web_fetch_errors`, `timeout`).
 
 ## Final answer guard
 
