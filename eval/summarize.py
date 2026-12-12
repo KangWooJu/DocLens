@@ -9,6 +9,7 @@ A value the stream does not provide is null, with the reason in null_reasons, ne
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 # modelUsage key -> run record key
@@ -79,6 +80,21 @@ def readiness(content):
         return None
 
 
+def fallback(content):
+    """Search fallback of a search_docs result: retrieval.reason, or used vs requested when no reason is given"""
+    try:
+        retrieval = json.loads(result_text(content)).get("retrieval")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(retrieval, dict):
+        return None
+    if retrieval.get("reason"):
+        return retrieval["reason"]
+    if retrieval.get("used") != retrieval.get("requested"):
+        return f"USED_{retrieval.get('used')}"
+    return None
+
+
 def tool_calls(numbered, times=None):
     """Tool calls in stream order; with times, receive times of tool_use and tool_result and their latency"""
     times = times or {}
@@ -99,6 +115,8 @@ def tool_calls(numbered, times=None):
                     "t_result_ms": None,
                     "latency_ms": None,
                 }
+                if block["name"] == "WebFetch":
+                    calls[block["id"]]["url"] = (block.get("input") or {}).get("url")
             elif block.get("type") == "tool_result" and block.get("tool_use_id") in calls:
                 call = calls[block["tool_use_id"]]
                 call["result_chars"] = result_chars(block.get("content"))
@@ -108,6 +126,10 @@ def tool_calls(numbered, times=None):
                     call["latency_ms"] = call["t_result_ms"] - call["t_use_ms"]
                 if call["name"].endswith("__get_status"):
                     call["readiness"] = readiness(block.get("content"))
+                if call["name"].endswith("__search_docs"):
+                    call["fallback"] = fallback(block.get("content"))
+                if call["is_error"]:
+                    call["error_text"] = result_text(block.get("content"))[:300]
     return list(calls.values())
 
 
@@ -361,6 +383,8 @@ def summarize(stream_path, expected=None):
         "tool_calls": calls,
         "tool_calls_by_name": names,
         "tool_failures": [call for call in calls if call["is_error"]],
+        # Search fallback reason -> count over all search_docs results; any is an infrastructure error (design §3.2)
+        "fallbacks": dict(Counter(call["fallback"] for call in calls if call.get("fallback"))),
         "web": {
             "search_calls": names.get("WebSearch", {}).get("count", 0),
             "fetch_calls": names.get("WebFetch", {}).get("count", 0),
@@ -382,6 +406,7 @@ def summarize(stream_path, expected=None):
         nulls["status_detail"] = "no result event"
     elif result.get("is_error") or result.get("subtype") != "success":
         record["status"] = "error"
+        record["error_text"] = str(result.get("result") or result.get("subtype"))[:300]
     elif not (answer or "").strip():
         record["status"] = "empty_answer"
     else:
