@@ -206,6 +206,23 @@ python3 eval/gate.py simulate --sigma-d 0.30 --group-sd <s> --run-sd <s> --seed 
 - `aa_metrics`: repetitions 1 and 2, items valid in both: group mean difference with its t 95% CI, `s_AA`, item agreement, judge pass disagreement; drift when |difference| >= 0.05 and the CI leaves out 0. `s_pilot`: SD of group m(B′) − m(B) over dev groups that run on 4.1.2 only.
 - `go_probability`: share of simulated gates with G1 and G1-T over the (h_MO, h_nonMO) grid 0.1..0.6, 11 metadata-only and 12 other groups, 3 repetitions, fixed seed.
 
+## Phase 6 sealed gate runs
+
+Gate root `/Users/Shared/doclens-eval` (mode 700): `active/<run_id>` (the one run in progress), `dev/<stage>/<run_id>`, `sealed/<stage>/<run_id>` and `sealed/<stage>/rerun-<n>/<run_id>`. Arm runs deny Read of `sealed/`.
+
+```bash
+python3 eval/gate_batch.py pilot <questions.jsonl> --split split-seed.txt --cases B,Bp --repetitions 1 --seed <n> \
+    --judge "--questions <q> --rubrics <r> --policy <p>" --jar <jar> --doclens-cache <dir> --doclens-model-dir <dir>
+python3 eval/seal.py index gate/pilot-confirm
+python3 eval/analyze_sealed.py gate/pilot-confirm --rubrics <r> --freeze freeze.json
+```
+
+- `gate_batch.py` stages: `pilot` (dev and confirm questions; confirm runs sealed in `gate/pilot-confirm`, dev runs kept in `dev/gate/pilot-dev`), `strawman` (dev questions only), `gate-confirm` (confirm questions only, needs `--confirm-run-ids`, the list frozen in freeze-gate.md). Runs go one at a time in a seeded random order: answer (`run_case.py`), grade (`judge.py --runs <id>`), then seal or keep. `--rerun <n>` gives run ids `-rerun<n>`, sealed below `rerun-<n>/`.
+- Output routing: a confirm run's `run_case.py` and `judge.py` output goes to files inside the run (`harness/`) and is sealed with it; the batch prints and logs only the run id and exit codes. Dev runs also print the run summary line.
+- Guards: a question of the wrong half, a run id outside the frozen list, a run in a closed folder (its `SEALED-INDEX.sha256` exists), a run left in `active/` or a second active run stop the batch.
+- `seal.py`: `SEALED.sha256` (sha256 of every file), files and folders read-only, `verify`. `seal.py index <folder>` closes a stage or rerun folder once with `SEALED-INDEX.sha256` (sha256 of each run's list).
+- `analyze_sealed.py`: the only reader of sealed folders. It checks every seal and index first, then prints aggregates only, never per-question rows: per arm runs, reruns, invalid runs before and after reruns and by reason, search fallbacks by reason, hook denials and other agent-caused counts, cost. On `gate/confirm` (needs `--sigma-d`) also the gate statistics, the decision and the A/A metrics (`gate.py`); `--gate-report` adds the pilot-confirm descriptive statistics. `--rescore` copies the answers of a sealed stage into `<stage>-rescore-<n>`, grades them there, seals that folder and records the Judge, policy, gold and question sha256 in `RESCORE.json`; the source seal is checked before and after.
+
 ## Questions and rubrics
 
 Answer paths: a question with more than one valid answer (for example ask for a missing version, or state an assumed version and answer for it) lists them in its rubric as `answer_paths`, each `{"path_id": ..., "items": [mandatory item ids]}`. The judge scores every mandatory item on its own; the harness scores each path over its own items and keeps the best one (`answer_path`, ties to the first listed). Items of different paths never mix, so every path must be a complete answer by itself. `judge.py` stops before grading when a path names an item that is not mandatory or names none. A rubric without paths counts all mandatory items, as before.
