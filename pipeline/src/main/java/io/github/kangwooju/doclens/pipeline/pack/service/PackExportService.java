@@ -491,7 +491,7 @@ public class PackExportService {
         );
     }
 
-    // 처리 설정 고정 문구, 법적 고정본, 원본 알림 줄로 만든 출처 기록, 고정 문구가 없는 예전 처리 설정 Build면 null
+    // 처리 설정 고정 문구, 출처 버전 법적 고정본과 그 요약값, 원본 알림 줄로 만든 출처 기록, 고정 문구가 없는 예전 처리 설정 Build면 null
     private PackLegal legal(ExportTarget target) {
 
         LegalTexts texts = target
@@ -533,8 +533,13 @@ public class PackExportService {
                         .of() : List
                                 .of(legalNoticeHelper
                                         .license(copy)),
-                texts
-                        .legalDigest(),
+                legalCopyStore
+                        .digest(
+                                build
+                                        .project(),
+                                build
+                                        .exactVersion()
+                        ),
                 texts
                         .modifications(),
                 texts

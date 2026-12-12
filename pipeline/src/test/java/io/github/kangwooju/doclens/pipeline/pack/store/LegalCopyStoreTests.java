@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 4.1.2 고정본 세 파일, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 Spring Boot 3.5.16, 4.0.9, 4.1.2 고정본 세 파일씩, source.json 값과 파일 sha256이 같음")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -39,6 +40,12 @@ class LegalCopyStoreTests {
         assertEquals(
                 List
                         .of(
+                                "spring-boot-3.5.16/LICENSE.txt",
+                                "spring-boot-3.5.16/NOTICE.txt",
+                                "spring-boot-3.5.16/source.json",
+                                "spring-boot-4.0.9/LICENSE.txt",
+                                "spring-boot-4.0.9/NOTICE.txt",
+                                "spring-boot-4.0.9/source.json",
                                 "spring-boot-4.1.2/LICENSE.txt",
                                 "spring-boot-4.1.2/NOTICE.txt",
                                 "spring-boot-4.1.2/source.json"
@@ -50,6 +57,14 @@ class LegalCopyStoreTests {
         );
         assertTrue(copy
                 .filesMatch());
+        assertTrue(pinned(
+                "3.5.16",
+                "0566f6933049aca6bc5ffc6d559fffade9cd2e0c"
+        ));
+        assertTrue(pinned(
+                "4.0.9",
+                "27b9287f50b807b900e43f4c26c3335a1eb18d4d"
+        ));
         assertEquals(
                 "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec",
                 copy
@@ -125,6 +140,120 @@ class LegalCopyStoreTests {
                 )
                 .orElseThrow()
                 .filesMatch());
+    }
+
+    @Test
+    @DisplayName("버전별 고정본 요약값은 그 버전 디렉터리 파일만 반영, 다른 버전 디렉터리를 더하거나 바꿔도 같고 전체 요약값만 바뀜")
+    void versionDigestCoversOnlyItsDirectory() {
+
+        Map<String, byte[]> only412 = new TreeMap<>();
+
+        for (Map.Entry<String, byte[]> entry : store
+                .files()
+                .entrySet()) {
+            if (entry
+                    .getKey()
+                    .startsWith("spring-boot-4.1.2/")) {
+                only412
+                        .put(
+                                entry
+                                        .getKey(),
+                                entry
+                                        .getValue()
+                        );
+            }
+        }
+
+        LegalCopyStore before = new LegalCopyStore(only412);
+        Map<String, byte[]> changed = store
+                .files();
+        byte[] notice = changed
+                .get("spring-boot-3.5.16/NOTICE.txt");
+        notice[notice.length - 1] = '!';
+        LegalCopyStore changedStore = new LegalCopyStore(changed);
+
+        assertEquals(
+                before
+                        .digest(),
+                before
+                        .digest(
+                                "spring-boot",
+                                "4.1.2"
+                        )
+        );
+        assertEquals(
+                before
+                        .digest(
+                                "spring-boot",
+                                "4.1.2"
+                        ),
+                store
+                        .digest(
+                                "spring-boot",
+                                "4.1.2"
+                        )
+        );
+        assertEquals(
+                store
+                        .digest(
+                                "spring-boot",
+                                "4.1.2"
+                        ),
+                changedStore
+                        .digest(
+                                "spring-boot",
+                                "4.1.2"
+                        )
+        );
+        assertNotEquals(
+                store
+                        .digest(
+                                "spring-boot",
+                                "3.5.16"
+                        ),
+                changedStore
+                        .digest(
+                                "spring-boot",
+                                "3.5.16"
+                        )
+        );
+        assertNotEquals(
+                before
+                        .digest(),
+                store
+                        .digest()
+        );
+        assertNotEquals(
+                store
+                        .digest(
+                                "spring-boot",
+                                "4.1.2"
+                        ),
+                store
+                        .digest(
+                                "spring-boot",
+                                "4.0.9"
+                        )
+        );
+    }
+
+    // 정확 버전 고정본이 있고 commit이 같으며 파일 sha256이 source.json 값과 같음
+    private boolean pinned(
+            String exactVersion,
+            String commit
+    ) {
+
+        LegalCopy copy = store
+                .copy(
+                        "spring-boot",
+                        exactVersion
+                )
+                .orElseThrow();
+
+        return copy
+                .filesMatch() && commit
+                        .equals(copy
+                                .commit());
     }
 
     // 고정본 저장소 하나로 만든 임베딩 꺼짐 처리 설정 hash

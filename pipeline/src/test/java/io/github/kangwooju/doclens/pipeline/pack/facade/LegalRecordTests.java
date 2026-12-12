@@ -126,7 +126,7 @@ class LegalRecordTests {
     }
 
     @Test
-    @DisplayName("출처 기록은 고정본 LICENSE 전문과 NOTICE 틀, 채운 NOTICE, 원본 알림 줄 묶음, 처리 설정 고정 문구")
+    @DisplayName("출처 기록은 고정본 LICENSE 전문과 NOTICE 틀, 채운 NOTICE, 원본 알림 줄 묶음, 처리 설정 고정 문구, legalDigest는 출처 버전 고정본 요약값")
     void recordsSources() throws Exception {
 
         BuildResult result = facade
@@ -175,6 +175,16 @@ class LegalRecordTests {
                         .get("licenses")
         );
         assertEquals(
+                CanonicalJson
+                        .write(store
+                                .digest(
+                                        "spring-boot",
+                                        "4.1.2"
+                                )),
+                meta
+                        .get("legalDigest")
+        );
+        assertNotEquals(
                 CanonicalJson
                         .write(store
                                 .digest()),
