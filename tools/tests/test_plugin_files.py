@@ -1,5 +1,6 @@
 """The plugin directory is copied alone into the Claude Code plugin cache, so it carries byte-equal LICENSE and NOTICE."""
 
+import json
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,18 @@ class PluginFilesTests(unittest.TestCase):
                     (ROOT / "plugin" / name).read_bytes(),
                     f"copy {name} to plugin/{name}",
                 )
+
+    def test_notice_carries_the_rendered_notice_of_every_pinned_source_version(self):
+        notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+
+        for source in sorted((ROOT / "pipeline/src/main/resources/legal").glob("*/source.json")):
+            pinned = json.loads(source.read_text(encoding="utf-8"))
+            version = pinned["exactVersion"]
+            template = (source.parent / "NOTICE.txt").read_text(encoding="utf-8")
+            rendered = template.replace("${version}", version).replace("${license}", "Apache License, Version 2.0")
+
+            with self.subTest(version=version):
+                self.assertIn(f"(tag {pinned['tag']}, commit {pinned['commit']}):\n\n{rendered}\n", notice)
 
 
 if __name__ == "__main__":

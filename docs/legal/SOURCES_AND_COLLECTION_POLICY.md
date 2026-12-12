@@ -4,8 +4,9 @@
 
 - DocLens collects documentation only from the source repositories on GitHub, at a pinned
   commit (for Spring Boot 4.1.2: spring-projects/spring-boot at
-  634e6fd6bc2e475d745c0bdceb8e775864f7f2ec, through raw.githubusercontent.com). Every document
-  URL in a Pack pins that commit.
+  634e6fd6bc2e475d745c0bdceb8e775864f7f2ec, for 4.0.9: 27b9287f50b807b900e43f4c26c3335a1eb18d4d,
+  for 3.5.16: 0566f6933049aca6bc5ffc6d559fffade9cd2e0c, through raw.githubusercontent.com).
+  Every document URL in a Pack pins that commit.
 - DocLens does not collect from docs.spring.io. Its terms of use do not fit automated
   collection for this project, so citation links may point there only for people to read
   the rendered page.
@@ -31,7 +32,11 @@ and against the source files it collected before a Pack can be published.
 
 Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison with upstream,
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
-`disclaimer` in `pack_meta`) and the per-Build check are in place. The per-Build check runs after
+`disclaimer` in `pack_meta`) and the per-Build check are in place. Pinned copies exist for
+Spring Boot 4.1.2, 4.0.9 and 3.5.16. A Pack's `legalDigest` covers the pinned copies of its own
+source version only, so adding another version's copies does not change the check of Packs
+built for other versions; a Pack built before this rule stored the digest of all pinned copies
+and fails a later recheck once. The per-Build check runs after
 the Pack is written and before it is uploaded, re-reads every source file and every resolved
 include of the Build, and writes a `.legal-report.json` next to the Pack. It blocks publication:
 if it finds a violation, or cannot complete the check, the Build ends as failed with the reason
