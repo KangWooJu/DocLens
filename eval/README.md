@@ -188,8 +188,23 @@ Phase 6 rubrics (with `gold_relations`; grading policy v3 lives with the questio
 
 - Per run: judge values as the median over graded passes; completion 1 for `answered` or `clarified`, else 0; wall, first tool call, tool wait, model and MCP readiness seconds; main loop input (input + cache creation + cache read) and output tokens; total input over all models (page processing included); cost estimate; API calls; tool calls; tool result characters; retrieval hit ratio. Two counts from `answer.normalized.md`, code blocks removed, split into sentences at line breaks and sentence ends: `unverified_sentences` (says a claim was not confirmed or not found, or comes from general knowledge, memory or inference) and `deferral_sentences` (asks the user to check or review something, and the same sentence is about docs or an unverified claim, so checks of the user's own environment do not count). Both are pattern counts, lower is better, and are not judge scores.
 - Per question and case: mean over repetitions and coefficient of variation (sample standard deviation over mean). Per case: mean over questions, each question weighing the same, and the median CV.
-- Pairs 3v1, 3v2, 2v1, 4v1, 4v3 per metric (a pair is skipped when one of its cases has no runs) over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.
+- Pairs 3v1, 3v2, 2v1, 4v1, 4v3 and BpvB (Phase 6 gate arms) per metric (a pair is skipped when one of its cases has no runs) over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.
 - Judge agreement, pass 1 against pass 2: exact item agreement (same `applies` and score) and the mean absolute difference of `required_score`.
+
+## Phase 6 gate statistics
+
+`gate.py` (stdlib, plain values in and out; design v0.10 §3.4 and §3.5):
+
+```bash
+python3 eval/gate.py split <rubrics.tuning.jsonl> --out split-seed.txt
+python3 eval/gate.py simulate --sigma-d 0.30 --group-sd <s> --run-sd <s> --seed <n>
+```
+
+- Split: the 3.4.13 groups go to dev; the other groups fall into six strata by (has a non-metadata-only item, has a metadata-only item, every item runs on 4.1.2), in the design's order. Each stratum is sorted by `family_id`, one `random.Random(seed)` shuffles the strata in order, and even positions of the joined list are confirm. Seed 20261214; when the confirm half has fewer than 10 G1-T groups or 8 metadata-only groups the next seed is tried (up to 100). `split-seed.txt` is JSON: seeds, tries, algorithm, Python version, both lists and their sha256 (sorted ids, one per line). `split` refuses to overwrite a file.
+- `item_mean` (missing rule: at least 1 valid repetition in the pilot, 2 in the confirm measurement), `group_means`, `gate_statistics` (`h_MO`, `h_nonMO` = `h_T`, `h_C_w` = 35/43 `h_MO` + 8/43 `h_nonMO`, unweighted `h_C`, t-based lower bound of `h_T` over its groups, BCa lower bound reported only, mean `v`), `sigma_d` = max(`s_pilot`, 0.30, `s_AA`), `mde` = 2.88 σ_d / √37.
+- `decide`: the eight G1/G1-T/G2 combinations (GO, HOLD, HOLD (U-G24), USER) and the undecidable cases (A/A drift, invalid share above 5%, strawman failed twice, fewer than 10 G1-T or 8 metadata-only groups).
+- `aa_metrics`: repetitions 1 and 2, items valid in both: group mean difference with its t 95% CI, `s_AA`, item agreement, judge pass disagreement; drift when |difference| >= 0.05 and the CI leaves out 0. `s_pilot`: SD of group m(B′) − m(B) over dev groups that run on 4.1.2 only.
+- `go_probability`: share of simulated gates with G1 and G1-T over the (h_MO, h_nonMO) grid 0.1..0.6, 11 metadata-only and 12 other groups, 3 repetitions, fixed seed.
 
 ## Questions and rubrics
 
