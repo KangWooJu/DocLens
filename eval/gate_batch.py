@@ -7,6 +7,10 @@ Stages (design §3.4): pilot (dev and confirm questions; confirm runs sealed in 
 strawman (dev questions only), gate-confirm (confirm questions only, once; sealed in sealed/gate/confirm).
 A run id ending in -rerun<n> is a rerun of an invalid run and is sealed below rerun-<n>/.
 
+Usage limit (subscription limit, 429, rate limit): no run is recorded and the batch exits 75. An answer run that hit it
+is removed from active/ and runs again on resume; a run whose Judge hit it stays ungraded in active/ and is graded on
+resume. Run the same command again once the limit resets.
+
 Output routing (design §3.7): for a confirm run, run_case and judge output, scores and answers stay in the run's
 sealed folder; this process prints and logs only the run id and the exit codes.
 """
@@ -14,6 +18,7 @@ sealed folder; this process prints and logs only the run id and the exit codes.
 import argparse
 import json
 import random
+import re
 import shlex
 import shutil
 import subprocess
@@ -21,12 +26,15 @@ import sys
 from pathlib import Path
 
 import seal
-from run_case import GATE_ROOT, child_env
+from run_case import GATE_ROOT, USAGE_LIMIT, USAGE_LIMIT_EXIT, child_env
 from run_batch import load_questions, run_case_args
 
 HERE = Path(__file__).resolve().parent
 RUN_CASE = HERE / "run_case.py"
 JUDGE = HERE / "judge.py"
+# In harness/<run_id> while the run's answer is kept and its grading waits for the usage limit to reset
+JUDGE_PENDING = "JUDGE-PENDING"
+LIMIT_NOTICE = re.compile(r"hit your (?:\w+ )*limit|usage limit reached|API Error: 429", re.IGNORECASE)
 
 STAGES = {
     # stage: (question halves allowed, sealed stage folder for confirm runs, dev folder)
@@ -74,6 +82,25 @@ def check_stage(stage, order, questions, confirm_families, gate_root, confirm_ru
                 sys.exit(f"{index} exists: {entry['run_id']} belongs to a closed folder; refused")
 
 
+def answer_limited(run_dir):
+    """True when the answer run failed on a usage limit, 429 or rate limit (result text, stderr or a short answer)"""
+    out = run_dir / "out"
+    record = json.loads((out / "record.json").read_text()) if (out / "record.json").exists() else {}
+    if record.get("status") == "success":
+        # Only the CLI's own limit notice returned as the answer: short, no link, never in a real answer
+        answer = (out / "answer.md").read_text() if (out / "answer.md").exists() else ""
+        return len(answer) < 400 and "http" not in answer and bool(LIMIT_NOTICE.search(answer))
+    texts = [record.get("error_text") or ""]
+    if (out / "stderr.txt").exists():
+        texts.append((out / "stderr.txt").read_text(errors="replace"))
+    return any(USAGE_LIMIT.search(text) for text in texts)
+
+
+def stop_on_limit(entry, log, text):
+    log(f"{entry['run_id']} {text}; batch stopped (exit {USAGE_LIMIT_EXIT}), run the same command again after the reset")
+    raise SystemExit(USAGE_LIMIT_EXIT)
+
+
 def run_one(entry, question, half, stage, args, gate_root, log):
     active = gate_root / "active"
     run_dir = active / entry["run_id"]
@@ -87,21 +114,35 @@ def run_one(entry, question, half, stage, args, gate_root, log):
     if target.exists():
         log(f"{entry['run_id']} skipped, done")
         return
-    if run_dir.exists():
-        sys.exit(f"{run_dir} is left from an interrupted run; move it away first")
-    others = [path.name for path in active.iterdir() if path.is_dir() and not path.name.startswith(".")] if active.exists() else []
-    if others:
-        sys.exit(f"another run is active ({others[0]}); runs go one at a time")
     harness = gate_root / "harness" / entry["run_id"]
-    harness.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, str(RUN_CASE), *run_case_args(question, entry, active, args.passthrough)]
-    with open(harness / "run_case.out", "w") as out, open(harness / "run_case.err", "w") as err:
-        answer_code = subprocess.run(cmd, stdout=out, stderr=err).returncode
+    pending = harness / JUDGE_PENDING
+    if run_dir.exists() and not pending.exists():
+        sys.exit(f"{run_dir} is left from an interrupted run; move it away first")
+    if pending.exists():
+        # Answer kept from the batch that stopped on a usage limit while grading; only the grading runs again
+        answer_code = int(pending.read_text())
+    else:
+        others = [path.name for path in active.iterdir() if path.is_dir() and not path.name.startswith(".")] if active.exists() else []
+        if others:
+            sys.exit(f"another run is active ({others[0]}); runs go one at a time")
+        harness.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, str(RUN_CASE), *run_case_args(question, entry, active, args.passthrough)]
+        with open(harness / "run_case.out", "w") as out, open(harness / "run_case.err", "w") as err:
+            answer_code = subprocess.run(cmd, stdout=out, stderr=err).returncode
+        if run_dir.exists() and answer_limited(run_dir):
+            # Not a measurement: nothing is recorded, moved or sealed, and the run runs again on resume
+            shutil.rmtree(run_dir)
+            shutil.rmtree(harness)
+            stop_on_limit(entry, log, "answer hit a usage limit; run removed from active/")
     judge_code = None
     if answer_code == 0:
         cmd = [sys.executable, str(JUDGE), str(active), "--runs", entry["run_id"], *shlex.split(args.judge)]
-        with open(harness / "judge.out", "w") as out, open(harness / "judge.err", "w") as err:
+        with open(harness / "judge.out", "a") as out, open(harness / "judge.err", "a") as err:
             judge_code = subprocess.run(cmd, stdout=out, stderr=err).returncode
+        if judge_code == USAGE_LIMIT_EXIT:
+            pending.write_text(str(answer_code))
+            stop_on_limit(entry, log, "Judge hit a usage limit; run left ungraded in active/")
+    pending.unlink(missing_ok=True)
     if run_dir.exists():
         # Harness output goes with the run, so a confirm run's scores never stay outside its seal
         shutil.move(str(harness), str(run_dir / "harness"))
