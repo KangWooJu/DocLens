@@ -124,11 +124,30 @@ Rules for the object:
   answer stops to ask for information the question leaves out, says why the answer depends on it and how to find
   it; use it only when the rubric's expected_answerability is "requires_clarification".
 - answer_paths, when the rubric has them: score every mandatory item on its own; the harness picks the path.
-- relations: every name-level relation the answer asserts, one entry each, whatever the rubric says. "kind" is
-  RENAMED_TO, REPLACED_BY, REMOVED_IN, DEPRECATED_IN, INTRODUCED_IN or NO_CHANGE; "from" is the property name in
-  dotted lower-case form; "to" is the new name for RENAMED_TO and REPLACED_BY, else null; "version" is the version
-  the answer gives for the change, else null. Leave out negated claims ("was not removed") and default value or
-  type changes. An empty list when the answer asserts none.
+- relations: every name-level relation the answer asserts about a configuration property, one entry each,
+  whatever the rubric says and whether or not it is true. "kind" is RENAMED_TO, REPLACED_BY, REMOVED_IN,
+  DEPRECATED_IN, INTRODUCED_IN or NO_CHANGE; "from" is the property name in dotted lower-case form without
+  backticks; "to" is the new name for RENAMED_TO and REPLACED_BY, else null; "version" is the version the answer
+  gives for the change, else null. Rules:
+  - Names: write a group of keys the way the answer names it, keeping a trailing ".*" ("spring.jackson.parser.*"
+    renamed to "spring.jackson.read.*"); a single key has no ".*".
+  - RENAMED_TO: the answer says the key was renamed, moved, became or is now another key, or tells the user to
+    change or move the old key to the new one ("rename", "use X instead of Y", "바꾸세요", "옮기세요").
+  - REPLACED_BY: only when the answer ties the new key to a deprecation or removal of the old one ("deprecated
+    ... points to X", "replacement property X", "no longer exists ... use X instead"). When the answer states a
+    rename and such a replacement as separate claims, list both entries.
+  - REMOVED_IN: the answer states that the key does not exist, is not bound or is ignored in the target version.
+  - INTRODUCED_IN: only with a change marker ("new", "added", "adds", "now also"); a key the answer only lists as
+    present in one version is not introduced.
+  - NO_CHANGE: only when the answer states the key has the same name in both versions.
+  - version: only a version the answer attaches to the change itself ("removed in 4.0.0", "4.1.2 adds",
+    "deprecated since 3.5.0"); a state description such as "is gone in 4.1.2" or "does not exist in 4.1.2" gets
+    null. Never fill it in from the question's version pair.
+  - A relation the answer states for an unnamed key ("the other one moved the same way") counts only when the
+    answer makes the name unambiguous; then use that name.
+  - Leave out negated claims ("was not removed"), default value or type changes, claims about classes,
+    annotations or dependencies, and claims the answer itself calls an inference, unconfirmed or not found in the
+    documents. An empty list when the answer asserts none.
 """
 
 COMPLETIONS = ("answered", "clarified", "abstained", "tool_failure", "timeout")
