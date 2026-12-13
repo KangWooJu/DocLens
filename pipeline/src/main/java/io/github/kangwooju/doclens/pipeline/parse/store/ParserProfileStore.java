@@ -204,7 +204,8 @@ public class ParserProfileStore {
     /**
      * Spring Boot 3.x GitHub AsciiDoc Reference 프로필, 3.x 저장소의 spring-boot-project/ 경로
      * 4.x 프로필과 규칙이 같고 경로 접두 넷만 다름, 잔여 허용 항목도 같음(3.5.16 web/spring-graphql.adoc에 같은 잔여)
-     * fixtureHashes는 3.5.16 표본 10쪽의 원본 hash, 사람 대조 전이라 CANDIDATE
+     * fixtureHashes는 3.5.16 표본 10쪽의 원본 hash
+     * 표본 10쪽을 원문 adoc와 독립 대조해 불일치 0(제목 304, 코드 블록 429, 다른 module xref 45) 뒤 ENABLED
      */
     public static final ParserProfile SPRING_BOOT_ASCIIDOC_REFERENCE_3X = new ParserProfile(
             "spring-boot-asciidoc-reference-3x",
@@ -235,7 +236,7 @@ public class ParserProfileStore {
                             "sha256:c58e51049f97ae1ae0d2086439d6fb7e961204fd1ff3e272c8007ba6a85e873d",
                             "sha256:d1790524557557f51aba66ddec8bc69fe47d57efaa1272f787713331cc526eb3"
                     ),
-            ApprovalState.CANDIDATE,
+            ApprovalState.ENABLED,
             SPRING_BOOT_ASCIIDOC_REFERENCE
                     .defaultTabRule(),
             SPRING_BOOT_ASCIIDOC_REFERENCE
