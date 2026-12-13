@@ -26,8 +26,11 @@ for line in sys.stdin:
         if name == "get_status":
             result = {"structuredContent": {"results": [{"attributes": state["status"]}]}}
         else:
-            version = message["params"]["arguments"]["exactVersion"]
-            result = {"structuredContent": state["search"][version]}
+            arguments = message["params"]["arguments"]
+            if arguments["maxContextTokens"] < state["min_budget"]:
+                result = {"structuredContent": {"status": "ERROR", "code": "BUDGET_TOO_SMALL", "minBudget": state["min_budget"]}}
+            else:
+                result = {"structuredContent": state["search"][arguments["exactVersion"]]}
     print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
 """
 
@@ -51,6 +54,7 @@ def state(**change):
             },
         },
         "search": {"3.5.16": HYBRID, "4.1.2": HYBRID},
+        "min_budget": 2763,
     }
     return value | change
 
@@ -62,7 +66,9 @@ class CheckArmTests(unittest.TestCase):
         (self.dir / "fake_doclens.py").write_text(FAKE_SERVER)
         self.model_dir = self.dir / "model"
         self.model_dir.mkdir()
-        (self.model_dir / "model.onnx").write_bytes(b"weights")
+        (self.model_dir / "config.json").write_bytes(b"{}")
+        (self.model_dir / "onnx").mkdir()
+        (self.model_dir / "onnx" / "model.onnx").write_bytes(b"weights")
         config = self.dir / "config"
         config.mkdir()
         patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(config)})
@@ -76,7 +82,7 @@ class CheckArmTests(unittest.TestCase):
         self.freeze = {
             "packs": BUILDS,
             "model_key": KEY,
-            "model_files": {"model.onnx": check_arm.sha256(self.model_dir / "model.onnx")},
+            "model_files": check_arm.model_files(self.model_dir),
             "model": "claude-sonnet-5-5",
             "claude_version": "2.1.400 (Claude Code)",
         }
@@ -107,7 +113,7 @@ class CheckArmTests(unittest.TestCase):
         no_vectors["status"]["search"]["packs"][0] |= {"modeEffective": "bm25", "reason": "PACK_HAS_NO_VECTORS"}
         self.assertIn("2_vectors", self.run_check(no_vectors)[1])
 
-        self.assertIn("3_environment", self.run_check(state(), self.freeze | {"model_files": {"model.onnx": "0"}})[1])
+        self.assertIn("3_environment", self.run_check(state(), self.freeze | {"model_files": {"config.json": "0"}})[1])
 
         fallback = {"results": [{"id": 1}], "retrieval": {"requested": "hybrid", "used": "bm25", "reason": "MODEL_UNAVAILABLE"}}
         results, failed = self.run_check(state(search={"3.5.16": HYBRID, "4.1.2": fallback}))
@@ -115,6 +121,20 @@ class CheckArmTests(unittest.TestCase):
         self.assertEqual(results["4_fallbacks"], {"spring-boot-4.1.2": "MODEL_UNAVAILABLE"})
 
         self.assertIn("7_versions", self.run_check(state(), self.freeze | {"model": "claude-opus-5-5"})[1])
+
+    def test_model_files_include_subfolders(self):
+        self.assertEqual(sorted(self.freeze["model_files"]), ["config.json", "onnx/model.onnx"])
+        (self.model_dir / "onnx" / "model.onnx").write_bytes(b"other weights")
+        self.assertIn("3_environment", self.run_check(state())[1])
+
+    def test_probe_uses_the_skill_budget(self):
+        for case in ("B", "Bp"):
+            text = (check_arm.run_case.ARMS[case]["skill_dir"] / "SKILL.md").read_text()
+            self.assertIn(f"`maxContextTokens` (default {check_arm.skill_budget(case)})", text)
+        self.assertEqual(self.run_check(state())[1], [])
+        results, failed = self.run_check(state(min_budget=check_arm.skill_budget("Bp") + 1))
+        self.assertIn("4_probe_search", failed)
+        self.assertEqual(set(results["4_fallbacks"].values()), {"no results (BUDGET_TOO_SMALL)"})
 
 
 if __name__ == "__main__":

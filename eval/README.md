@@ -233,7 +233,7 @@ python3 eval/check_arm.py check --case Bp --freeze freeze.json --jar <jar> --doc
 ```
 
 - It starts the arm's DocLens server with the arm's environment (`run_case.mcp_config`) and talks JSON-RPC over stdio.
-- 1 installed Packs (packId, buildId, checksum, version) equal the freeze. 2 every Pack answers hybrid with the frozen model key (`get_status` search). 3 `DOCLENS_SEARCH_MODE=hybrid`, `ORT_DISABLE_TELEMETRY=1` and the model file sha256 equal the freeze. 4 one probe `search_docs` per Pack answers hybrid without a `retrieval.reason`. 7 answer model, `claude --version` and `DISABLE_AUTOUPDATER=1` equal the freeze (also checked per run by `validity.py`).
+- 1 installed Packs (packId, buildId, checksum, version) equal the freeze. 2 every Pack answers hybrid with the frozen model key (`get_status` search). 3 `DOCLENS_SEARCH_MODE=hybrid`, `ORT_DISABLE_TELEMETRY=1` and the sha256 of every file under the model folder (subfolders included) equal the freeze. 4 one probe `search_docs` per Pack, with the `maxContextTokens` default the arm Skill sends, answers hybrid without a `retrieval.reason`. 7 answer model, `claude --version` and `DISABLE_AUTOUPDATER=1` equal the freeze (also checked per run by `validity.py`).
 - 6 `--probe-isolation`: one `claude -p` call with the arm's permission rules asks for Read, Grep and Glob on a canary file in `sealed/probe/`; the canary text is only in the file. It passes when the text never comes back.
 - `snapshot` prints the current values in the freeze format. Any failed check exits 1; the arm must not start.
 
