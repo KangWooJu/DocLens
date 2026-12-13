@@ -46,11 +46,11 @@ class ProcessingConfigGoldenTests {
 
     private static final String GOLDEN = "pipeline/src/test/resources/golden/processing-outputs.jsonl";
 
-    // 현재 정책 버전, 배포 임베딩 계약, 묶음 16의 처리 설정 hash, Phase 6에서는 PR1(3.5.16, 4.0.9 프로필과 고정본)만 바꿈
-    private static final String ENABLED_HASH = "sha256:8fba377c20854e429de39445182ef1d7665ba8a93ceceddda82a475af04a0a33";
+    // 현재 정책 버전, 배포 임베딩 계약, 묶음 16의 처리 설정 hash, Phase 6에서는 PR1(3.5.16, 4.0.9 프로필과 고정본)과 3.x 프로필 ENABLED만 바꿈
+    private static final String ENABLED_HASH = "sha256:cdab601bddc69dc9e53b6aaf98f59af692ea869d774f0b5c3f3199fc4db0aa0f";
 
     // 현재 정책 버전, 임베딩 꺼짐, 묶음 16의 처리 설정 hash, AWS scheduler.env 재승인 값
-    private static final String DISABLED_HASH = "sha256:e5545de39296cf979c1b321c5a50f82e8fb4eca47dbfccfeed8ddf7b6eb9e28b";
+    private static final String DISABLED_HASH = "sha256:c29cf9e7a193fb3c0a82d29459a58a7ecef2e4af25ed9de5829630840decbf02";
 
     private static final JsonMapper JSON = JsonMapper
             .builder()

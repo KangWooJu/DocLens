@@ -48,7 +48,7 @@ class ParserProfileStoreTests {
     }
 
     @Test
-    @DisplayName("3.x 프로필은 사람 대조 전이라 CANDIDATE, 표본 10쪽 hash를 갖고 경로 접두 넷 외 규칙은 4.x와 같음")
+    @DisplayName("3.x 프로필은 표본 대조 뒤 ENABLED, 표본 10쪽 hash를 갖고 경로 접두 넷 외 규칙은 4.x와 같음")
     void threeXProfileDiffersOnlyInPaths() {
 
         ParserProfile threeX = ParserProfileStore.SPRING_BOOT_ASCIIDOC_REFERENCE_3X;
@@ -89,7 +89,7 @@ class ParserProfileStoreTests {
         );
 
         assertEquals(
-                ApprovalState.CANDIDATE,
+                ApprovalState.ENABLED,
                 threeX
                         .approvalState()
         );
