@@ -11,7 +11,7 @@ exits 1 when any check fails; the arm must not start then. Check 7 also runs per
 1 installed Packs (packId, buildId, checksum) equal the freeze
 2 every Pack answers hybrid with the frozen modelKey (VECTOR present)
 3 DOCLENS_SEARCH_MODE=hybrid, ORT_DISABLE_TELEMETRY=1, model file sha256 equal the freeze
-4 one probe search_docs per Pack answers hybrid without a fallback
+4 one probe search_docs per Pack, with the budget the arm Skill sends, answers hybrid without a fallback
 6 isolation probe: one claude -p run with the arm's settings tries Read, Grep and Glob on a canary file in the
   sealed folder; it passes when the canary text never comes back (only with --probe-isolation; one model call)
 7 answer model ID, claude --version and DISABLE_AUTOUPDATER=1 equal the freeze
@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -101,7 +102,15 @@ def ready_status(client, attempts=30):
 
 
 def model_files(model_dir):
-    return {path.name: sha256(path) for path in sorted(Path(model_dir).iterdir()) if path.is_file()}
+    """sha256 of every file under the model folder, subfolders included (onnx/model.onnx)"""
+    root = Path(model_dir)
+    return {path.relative_to(root).as_posix(): sha256(path) for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def skill_budget(case):
+    """maxContextTokens the arm Skill sends by default (its search_docs step, "(default N)")"""
+    text = (run_case.ARMS[case]["skill_dir"] / "SKILL.md").read_text()
+    return int(re.search(r"`maxContextTokens` \(default (\d+)\)", text).group(1))
 
 
 def claude_version(args, env):
@@ -129,15 +138,15 @@ def snapshot(args):
     }
 
 
-def probe_search(client, build):
-    """Fallback reason of one hybrid search on a Pack, None when it answered hybrid"""
+def probe_search(client, build, budget):
+    """Fallback reason of one hybrid search on a Pack with the arm Skill's budget, None when it answered hybrid"""
     page = client.tool(
         "search_docs",
         {
             "query": PROBE_QUERY,
             "project": build["packId"].rsplit("-", 1)[0],
             "exactVersion": build["exactVersion"],
-            "maxContextTokens": 512,
+            "maxContextTokens": budget,
             "includeProvenance": True,
         },
     )
@@ -219,7 +228,8 @@ def check(args, freeze):
             and search.get("modeRequested") == "hybrid"
             and model_files(args.doclens_model_dir) == freeze["model_files"]
         )
-        probes = {build["packId"]: probe_search(client, build) for build in builds}
+        budget = skill_budget(args.case)
+        probes = {build["packId"]: probe_search(client, build, budget) for build in builds}
         results["4_probe_search"] = bool(probes) and not any(probes.values())
         results["4_fallbacks"] = {pack: reason for pack, reason in probes.items() if reason}
     finally:
