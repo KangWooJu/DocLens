@@ -41,6 +41,7 @@ Claude Code lists the DocLens tools as `mcp__plugin_doclens_doclens__<tool>` whe
    - The project is on `toVersion`: answer for the project's version and put the earlier version next to every old name.
    - Put a version next to every property name.
 5. Search the Pack of either version of the pair with its `exactVersion`. Web pages are limited as in Rules: no `WebSearch`, and `WebFetch` only below the two versions' tag source prefixes.
+6. When the answer turns on the version in which a property or feature was added, removed, renamed or deprecated, and another version is installed between `fromVersion` and `toVersion` (from `list_versions`), search that version too. Then date the change by the installed versions on each side, for example "present in 3.5.16, absent in 4.0.9 and 4.1.2: removed in 4.0" or "absent in 4.0.9, present in 4.1.2: added in 4.1", and say that the exact version is inferred from the installed versions.
 
 ## Steps
 
