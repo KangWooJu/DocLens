@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import secrets
 import shlex
 import signal
@@ -39,6 +40,14 @@ DEFAULT_RUNS_ROOT = Path("/private/tmp/doclens-eval/runs")
 
 # Isolated Claude Code config dir with its own login, CLAUDE_CONFIG_DIR overrides it
 DEFAULT_CONFIG_DIR = Path("~/doclens-ops/eval/claude-config")
+
+# Subscription usage limit, 429 or rate limit: no measurement, the gate batch stops and the run runs again on resume
+USAGE_LIMIT = re.compile(
+    r"hit your (?:\w+ )*limit|usage limit|spend limit|out of (?:extra )?usage|usage credits|credit balance (?:is )?too low"
+    r"|rate[ _-]?limit|too many requests|API Error: 429|\b429\b",
+    re.IGNORECASE,
+)
+USAGE_LIMIT_EXIT = 75
 
 # Project file the skills read the Spring Boot version from
 BUILD_FILE = 'plugins {{\n    id("org.springframework.boot") version "{version}"\n}}\n'

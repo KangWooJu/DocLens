@@ -5,7 +5,8 @@ Usage: python3 eval/judge.py <runs-root> --questions <questions.jsonl> --rubrics
 
 Each answer is normalized first (out/answer.normalized.md, the original answer.md stays), so the judge cannot
 tell the case from tool traces. Each pass writes out/judge-<pass>.json; an existing file is kept, except a
-judge_error, which a new call grades again.
+judge_error, which a new call grades again. A call that hits a usage limit, 429 or rate limit is not a judge_error:
+that pass gets no file and the process exits 75, so the same command grades it after the reset.
 
 Rubrics with gold_relations (Phase 6) also get a predicted relation list from the judge. With 2 passes, answers
 whose two lists differ get a third pass in out/tiebreak-3.json, which scores never use; relations.merge keeps
@@ -24,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import relations
-from run_case import check_run_dir, child_env
+from run_case import USAGE_LIMIT, USAGE_LIMIT_EXIT, check_run_dir, child_env
 
 DEFAULT_MODEL = "claude-opus-5-5"
 
@@ -298,6 +299,10 @@ def call_judge(args, prompt, work_root, label, system_prompt=SYSTEM_PROMPT):
     return output.get("result"), usage, None
 
 
+class UsageLimit(Exception):
+    """A Judge call hit a usage limit, 429 or rate limit: no grade is written for that pass"""
+
+
 def judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root):
     record = json.loads((run_dir / "out" / "record.json").read_text())
     question_id = record["question_id"]
@@ -328,10 +333,15 @@ def judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
     for attempt in (1, 2):
         text, usage, error = call_judge(args, prompt, work_root, f"{record['run_id']}-p{pass_number}-a{attempt}")
         result["attempts"].append({"usage": usage, "error": error})
+        if error is not None and USAGE_LIMIT.search(error):
+            raise UsageLimit(error)
         if error is None:
             try:
                 verdict = parse_verdict(text, rubrics[question_id])
             except ValueError as problem:
+                if len(text) < 400 and USAGE_LIMIT.search(text):
+                    # A limit notice returned as the reply instead of a verdict
+                    raise UsageLimit(text) from problem
                 result["attempts"][-1] |= {"error": f"unparsable reply: {problem}", "reply": text}
                 continue
             result |= {"status": "ok", **verdict, **scores(verdict, rubrics[question_id])}
@@ -396,7 +406,11 @@ def grade(args, jobs, questions, rubrics, policy, prefix_name="judge"):
         if path.exists() and json.loads(path.read_text())["status"] != "judge_error":
             print(f"{prefix} skipped, graded", flush=True)
             continue
-        result = judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
+        try:
+            result = judge_run(args, run_dir, pass_number, questions, rubrics, policy, work_root)
+        except UsageLimit as limit:
+            print(f"{prefix} usage limit, not graded: {str(limit)[:200]}", file=sys.stderr, flush=True)
+            raise SystemExit(USAGE_LIMIT_EXIT) from limit
         path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
         print(f"{prefix} {result['status']} required={result.get('required_score')}", flush=True)
 
