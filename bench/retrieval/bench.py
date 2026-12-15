@@ -50,6 +50,8 @@ SELECT_SPLITS = ("T", "D")
 RESAMPLES = 10000
 HANGUL = re.compile("[가-힣]")
 READY = ("READY", "READY_STALE")
+STATUS_BUDGET = 16384
+DEFAULT_TARGET = ("spring-boot", "4.1.2")
 
 
 # Query set
@@ -398,14 +400,26 @@ class Server:
         return result, (time.perf_counter() - started) * 1000
 
     def wait_ready(self, timeout=120):
-        """get_status attributes once the server is ready"""
+        """get_status attributes once the server is ready, asked with the largest budget; a budget refusal fails at once"""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            status = self.tool("get_status", {})[0].get("structuredContent") or {}
+            result = self.tool("get_status", {"maxContextTokens": STATUS_BUDGET})[0]
+            status = result.get("structuredContent") or {}
+            if result.get("isError") and status.get("code") == "BUDGET_TOO_SMALL":
+                raise RuntimeError(f"get_status does not fit {STATUS_BUDGET} tokens: {status}")
             if status.get("readiness") in READY:
                 return ((status.get("results") or [{}])[0]).get("attributes") or {}
             time.sleep(0.2)
         raise RuntimeError("no Pack became ready before the deadline")
+
+    def max_heap_bytes(self):
+        """MaxHeapSize of the server JVM from jcmd VM.flags, None when jcmd is missing or says nothing"""
+        try:
+            out = subprocess.run(["jcmd", str(self.pid), "VM.flags"], capture_output=True, text=True).stdout
+        except OSError:
+            return None
+        match = re.search(r"MaxHeapSize=(\d+)", out)
+        return int(match.group(1)) if match else None
 
     def heap_used_kb(self):
         """Heap used after a full GC"""
@@ -462,10 +476,27 @@ def search(server, query, args, extra):
     }, millis
 
 
+def default_budget_status(server):
+    """One get_status with the default budget: whether it fits, the minimum budget when refused, the size when it fits"""
+    result = server.tool("get_status", {})[0]
+    content = result.get("structuredContent") or {}
+    if result.get("isError"):
+        return {"ok": False, "code": content.get("code"), "min_budget": content.get("minBudget")}
+    budget = content.get("budget") or {}
+    return {"ok": True, "requested": budget.get("requested"), "estimated_tokens": budget.get("estimatedTokens"),
+            "wire_bytes": budget.get("wireBytes")}
+
+
 def check_status(attributes, args):
-    """Stop before measuring when the server does not serve the expected build or model"""
+    """Stop before measuring when the server does not serve the expected build or model.
+    With --expect-builds the build set is checked there and --expect-build only names the build that must answer"""
     builds = [b.get("buildId") for b in attributes.get("installedBuilds") or []]
-    if args.expect_build and builds != [args.expect_build]:
+    if args.expect_builds:
+        if set(builds) != set(args.expect_builds):
+            raise RuntimeError(f"cache serves builds {sorted(builds)}, expected {sorted(args.expect_builds)}")
+        if args.expect_build and args.expect_build not in args.expect_builds:
+            raise RuntimeError(f"--expect-build {args.expect_build} is not in --expect-builds")
+    elif args.expect_build and builds != [args.expect_build]:
         raise RuntimeError(f"cache serves builds {builds}, expected only {args.expect_build}")
     search = attributes.get("search")
     packs = [p for p in (search or {}).get("packs") or [] if not args.expect_build or p.get("buildId") == args.expect_build]
@@ -487,11 +518,85 @@ def check_status(attributes, args):
         shas = set(pack_files(args.cache).values())
         if shas != {args.expect_pack_sha}:
             raise RuntimeError(f"cache Pack sha256 {shas}, expected only {args.expect_pack_sha}")
+    if args.expect_pack_shas:
+        shas = set(pack_files(args.cache).values())
+        if shas != set(args.expect_pack_shas):
+            raise RuntimeError(f"cache Pack sha256 {sorted(shas)}, expected {sorted(args.expect_pack_shas)}")
 
 
 def pack_files(cache):
     return {str(p.relative_to(cache)): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(Path(cache).glob("packs/*/*/*.pack"))}
+
+
+def installed_packs(cache):
+    """Every Pack file of the cache: packId, buildId, sha256, chunk count (None when unreadable) and modification time"""
+    packs = []
+    for path in sorted(Path(cache).glob("packs/*/*/*.pack")):
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            chunks = connection.execute("SELECT count(*) FROM chunks").fetchone()[0]
+        except sqlite3.Error:
+            chunks = None
+        finally:
+            connection.close()
+        packs.append({"pack_id": path.parent.parent.name, "build_id": path.parent.name,
+                      "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "chunks": chunks,
+                      "mtime": datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat()})
+    return packs
+
+
+def query_target(project, version, pack_ids):
+    """(project, version) to search: the old defaults fill a cache of one packId; more packIds need both named"""
+    if len(set(pack_ids)) > 1 and (project is None or version is None):
+        raise SystemExit(f"the cache holds packIds {sorted(set(pack_ids))}; pass both --project and --version")
+    return project or DEFAULT_TARGET[0], version or DEFAULT_TARGET[1]
+
+
+def gc_log_arg(run_dir):
+    return f"-Xlog:gc*:file={Path(run_dir).resolve()}/gc-%p.log"
+
+
+def check_jvm_args(jvm_args):
+    """stdout is the JSON-RPC channel, so unified logging must go to a file"""
+    for arg in jvm_args:
+        if arg.startswith("-Xlog") and "file=" not in arg:
+            raise SystemExit(f"{arg} would log to stdout, the JSON-RPC channel; give it a file= target or use --gc-log")
+
+
+GC_PAUSE = re.compile(r"GC\(\d+\) Pause (\w+)(.*) (\d+(?:\.\d+)?)ms\s*$")
+GC_CAUSE = re.compile(r" \((.+?)\) \d")
+BENCH_FULL_CAUSES = ("Diagnostic Command", "System.gc()")
+
+
+def gc_summary(text):
+    """Pauses, total pause ms and Pause Full by cause from unified GC log lines; judged_full leaves out the Full GCs
+    the bench (jcmd GC.run) or an explicit call made (design 5.2 D2-M)"""
+    pauses, pause_ms, full = 0, 0.0, {}
+    for line in text.splitlines():
+        match = GC_PAUSE.search(line)
+        if not match:
+            continue
+        pauses += 1
+        pause_ms += float(match.group(3))
+        if match.group(1) == "Full":
+            cause = GC_CAUSE.match(match.group(2))
+            name = cause.group(1) if cause else "unknown"
+            full[name] = full.get(name, 0) + 1
+    return {"pauses": pauses, "pause_ms": round(pause_ms, 3), "full": sum(full.values()), "full_by_cause": full,
+            "judged_full": sum(n for cause, n in full.items() if cause not in BENCH_FULL_CAUSES)}
+
+
+def p95_bootstrap_ci(by_query, seed, resamples=RESAMPLES):
+    """Two-sided 95% percentile interval of p95 with the query as the unit: each resample draws queries and takes
+    every repetition of each"""
+    if not by_query:
+        return None
+    rng = random.Random(seed)
+    n = len(by_query)
+    values = sorted(percentile([ms for _ in range(n) for ms in by_query[rng.randrange(n)]], 0.95)
+                    for _ in range(resamples))
+    return [values[int(0.025 * resamples)], values[int(0.975 * resamples) - 1]]
 
 
 def environment(args, attributes):
@@ -537,21 +642,27 @@ def cmd_run(args):
     if len({row["key"] for row in rows}) != len(rows):
         raise SystemExit("duplicate query keys across files")
     extra = {key: json.loads(value) for key, value in (a.split("=", 1) for a in args.arg)}
+    check_jvm_args(args.jvm_arg)
+    packs = installed_packs(args.cache)
+    args.project, args.version = query_target(args.project, args.version, [p["pack_id"] for p in packs])
     block = f"-block{args.block}" if args.block else ""
     run_dir = args.out / f"{datetime.now():%Y%m%d-%H%M%S}-{args.label}{block}"
     run_dir.mkdir(parents=True)
+    jvm_args = args.jvm_arg + ([gc_log_arg(run_dir)] if args.gc_log else [])
     started = time.perf_counter()
-    server = Server(args.java, args.jar, args.cache, dict(a.split("=", 1) for a in args.env), args.jvm_arg)
+    server = Server(args.java, args.jar, args.cache, dict(a.split("=", 1) for a in args.env), jvm_args)
     try:
-        status = server.wait_ready()
+        status = server.wait_ready(args.ready_timeout)
         ready_ms = (time.perf_counter() - started) * 1000
         check_status(status, args)
+        default_status = default_budget_status(server)
+        max_heap = server.max_heap_bytes()
         # cold first search: before the heap GC and warmup touch the index
         first_search_ms = search(server, rows[0]["query"], args, extra)[1]
         heap_before = server.heap_used_kb()
         for i in range(args.warmup):
             search(server, rows[i % len(rows)]["query"], args, extra)
-        rankings, timings, mismatches = {}, [], 0
+        rankings, timings, by_query, mismatches = {}, [], [], 0
         rng = random.Random(args.seed)
         for rep in range(args.reps):
             order = rows[:]
@@ -559,6 +670,7 @@ def cmd_run(args):
             for row in order:
                 outcome, millis = search(server, row["query"], args, extra)
                 timings.append(millis)
+                by_query.append({"key": row["key"], "rep": rep, "ms": millis})
                 if rep == 0:
                     rankings[row["key"]] = outcome
                 elif outcome["chunks"] != rankings[row["key"]]["chunks"]:
@@ -568,6 +680,12 @@ def cmd_run(args):
     finally:
         server.close()
     time_rss = server.time_rss_max_bytes
+    per_query = {}
+    for call in by_query:
+        per_query.setdefault(call["key"], []).append(call["ms"])
+    gc = None
+    if args.gc_log:
+        gc = gc_summary("".join(p.read_text(errors="replace") for p in sorted(run_dir.glob("gc-*.log*"))))
     for row in rows:
         row["result"] = rankings[row["key"]]
         row["metrics"] = query_metrics(row["result"]["sections"], row["qrels"])
@@ -578,16 +696,25 @@ def cmd_run(args):
         "seed": args.seed,
         "queries_files": {str(p): hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in args.queries},
         "splits": args.split,
-        "expect": {"mode": args.expect_mode, "build": args.expect_build, "model_key": args.expect_model_key},
+        "expect": {"mode": args.expect_mode, "build": args.expect_build, "model_key": args.expect_model_key,
+                   "builds": args.expect_builds, "pack_shas": args.expect_pack_shas},
+        "target": {"project": args.project, "version": args.version},
         "search_arguments": {"topK": args.top_k, "maxContextTokens": args.max_context_tokens, **extra},
         "reps": args.reps,
         "warmup": args.warmup,
-        "jvm_args": args.jvm_arg,
+        "jvm_args": jvm_args,
+        "max_heap_size_bytes": max_heap,
+        "installed_packs": packs,
+        "ready_timeout_s": args.ready_timeout,
+        "status_default_budget": default_status,
         "env": sorted(a.split("=", 1)[0] for a in args.env),
         "cold_start_ms": {"ready": ready_ms, "first_search": first_search_ms},
         "environment": environment(args, status),
         "latency_ms": {"n": len(timings), "p50": percentile(timings, 0.5), "p95": percentile(timings, 0.95),
-                       "max": max(timings)},
+                       "max": max(timings), "p95_ci95": p95_bootstrap_ci(list(per_query.values()), args.bootstrap_seed)},
+        "bootstrap_seed": args.bootstrap_seed,
+        "latency_median_ms_by_query": {key: statistics.median(ms) for key, ms in per_query.items()},
+        "gc": gc,
         "heap_used_kb": {"before": heap_before, "after": heap_after},
         "rss_max_kb": rss_max,
         "time_max_rss_bytes": time_rss,
@@ -600,6 +727,7 @@ def cmd_run(args):
     }
     (run_dir / "results.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     (run_dir / "timings.json").write_text(json.dumps(timings) + "\n")
+    (run_dir / "timings_by_query.json").write_text(json.dumps(by_query) + "\n")
     table = markdown(report)
     (run_dir / "summary.md").write_text(table)
     print(run_dir)
@@ -1081,9 +1209,14 @@ def parse_args(argv=None):
     r.add_argument("--split", type=lambda v: v.split(","), default=list(SELECT_SPLITS), help="question splits, e.g. T,D")
     r.add_argument("--allow-final", action="store_true", help="run sealed final questions (after the freeze decision)")
     r.add_argument("--expect-mode", default="bm25", help="mode every search and get_status search.packs must report")
-    r.add_argument("--expect-build", help="the only buildId the cache may serve")
+    r.add_argument("--expect-build", help="the only buildId the cache may serve, or with --expect-builds the one that answers")
     r.add_argument("--expect-model-key", help="search.modelKey (and the Pack's) get_status must report")
     r.add_argument("--expect-pack-sha", help="sha256 every Pack file in the cache must have")
+    r.add_argument("--expect-builds", type=lambda v: v.split(","),
+                   help="comma-separated buildId set the cache must serve; --expect-build then names the answering build")
+    r.add_argument("--expect-pack-shas", type=lambda v: v.split(","), help="comma-separated sha256 set of the cache Packs")
+    r.add_argument("--ready-timeout", type=float, default=120, help="seconds to wait for a ready get_status")
+    r.add_argument("--gc-log", action="store_true", help="JVM GC log to <run dir>/gc-<pid>.log, counted in results")
     r.add_argument("--require-retrieval", action="store_true", help="fail when a search response has no retrieval object")
     r.add_argument("--env", action="append", default=[], help="extra server environment KEY=VALUE")
     r.add_argument("--jvm-arg", action="append", default=[], help="JVM argument before -jar, recorded in results")
@@ -1092,14 +1225,15 @@ def parse_args(argv=None):
     r.add_argument("--cache", type=Path, required=True, help="DOCLENS_CACHE with the installed Pack")
     r.add_argument("--label", required=True)
     r.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    r.add_argument("--project", default="spring-boot")
-    r.add_argument("--version", default="4.1.2")
+    r.add_argument("--project", help="default spring-boot when the cache holds one packId")
+    r.add_argument("--version", help="default 4.1.2 when the cache holds one packId")
     r.add_argument("--top-k", type=int, default=10)
     r.add_argument("--max-context-tokens", type=int, default=16384)
     r.add_argument("--arg", action="append", default=[], help="extra search_docs argument KEY=JSON")
     r.add_argument("--reps", type=int, default=3)
     r.add_argument("--warmup", type=int, default=20)
     r.add_argument("--seed", type=int, default=20261209)
+    r.add_argument("--bootstrap-seed", type=int, default=20261215, help="seed of the p95 bootstrap interval")
     r.add_argument("--java", default="java")
     c = sub.add_parser("compare")
     c.add_argument("base", type=Path)

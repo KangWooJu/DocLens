@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import bench
 
@@ -188,7 +189,7 @@ class StatusTests(unittest.TestCase):
     @staticmethod
     def args(**kwargs):
         defaults = {"expect_build": "b1", "expect_mode": "bm25", "expect_model_key": None, "expect_pack_sha": None,
-                    "require_retrieval": False, "cache": "."}
+                    "expect_builds": None, "expect_pack_shas": None, "require_retrieval": False, "cache": "."}
         return argparse.Namespace(**{**defaults, **kwargs})
 
     def test_v040_status_vouches_only_for_bm25(self):
@@ -231,6 +232,259 @@ class StatusTests(unittest.TestCase):
             bench.search(FakeServer(), "q", self.args(require_retrieval=True, project="p", version="v", top_k=5,
                                                       max_context_tokens=10), {})
 
+
+def status_of(builds, mode="hybrid"):
+    """get_status attributes of a cache serving the given builds"""
+    return {"installedBuilds": [{"packId": f"p{i // 2}", "buildId": b} for i, b in enumerate(builds)],
+            "search": {"modelKey": "m1", "packs": [{"buildId": b, "modeEffective": mode, "modelKey": "m1"} for b in builds]}}
+
+
+class StatusServer:
+    """Fake server: get_status answers from a list of results in turn, search_docs answers from one build"""
+
+    def __init__(self, statuses, build="b1"):
+        self.statuses, self.build, self.calls = list(statuses), build, []
+
+    def tool(self, name, arguments):
+        self.calls.append((name, arguments))
+        if name == "get_status":
+            return self.statuses.pop(0), 1.0
+        return {"structuredContent": {"results": [], "resolved": {"buildId": self.build},
+                                      "retrieval": {"used": "hybrid"}}}, 1.0
+
+
+def ready(attributes, budget=None):
+    return {"structuredContent": {"readiness": "READY", "results": [{"attributes": attributes}],
+                                  "budget": budget or {"requested": 4096, "estimatedTokens": 900, "wireBytes": 2700}}}
+
+
+def write_pack(cache, pack_id, build_id, content):
+    path = Path(cache, "packs", pack_id, build_id, f"{build_id}.pack")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
+    return bench.hashlib.sha256(content).hexdigest()
+
+
+GC_LOG = """[0.012s][info][gc,init] Version: 21.0.2+13-58 (release)
+[0.013s][info][gc     ] Using G1
+[1.201s][info][gc,start    ] GC(0) Pause Young (Normal) (G1 Evacuation Pause)
+[1.204s][info][gc,phases   ] GC(0)   Pre Evacuate Collection Set: 0.1ms
+[1.205s][info][gc          ] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 24M->4M(256M) 3.500ms
+[2.100s][info][gc,start    ] GC(1) Pause Full (Diagnostic Command)
+[2.150s][info][gc          ] GC(1) Pause Full (Diagnostic Command) 50M->20M(256M) 45.250ms
+[3.000s][info][gc,start    ] GC(2) Pause Full (System.gc())
+[3.040s][info][gc          ] GC(2) Pause Full (System.gc()) 50M->20M(256M) 40.000ms
+[4.000s][info][gc,start    ] GC(3) Pause Full (G1 Compaction Pause)
+[4.100s][info][gc          ] GC(3) Pause Full (G1 Compaction Pause) 250M->200M(256M) 100.250ms
+[4.101s][info][gc,cpu      ] GC(3) User=0.20s Sys=0.01s Real=0.10s
+"""
+
+
+class ManyPackTests(unittest.TestCase):
+    args = staticmethod(StatusTests.args)
+
+    def test_expect_builds_checks_the_build_set(self):
+        status = status_of(["b1", "b2"])
+        bench.check_status(status, self.args(expect_build=None, expect_mode="hybrid", expect_builds=["b2", "b1"]))
+        for wrong in (["b1"], ["b1", "b2", "b3"], ["b1", "b3"]):
+            with self.assertRaises(RuntimeError):
+                bench.check_status(status, self.args(expect_build=None, expect_mode="hybrid", expect_builds=wrong))
+
+    def test_expect_build_with_expect_builds_checks_only_the_answering_build(self):
+        status = status_of(["b1", "b2"])
+        args = self.args(expect_mode="hybrid", expect_builds=["b1", "b2"], project="p", version="v", top_k=10,
+                         max_context_tokens=16384)
+        bench.check_status(status, args)
+        self.assertEqual(bench.search(StatusServer([], build="b1"), "q", args, {})[0]["build"], "b1")
+        with self.assertRaises(RuntimeError):
+            bench.search(StatusServer([], build="b2"), "q", args, {})
+        with self.assertRaises(RuntimeError):
+            bench.check_status(status, self.args(expect_mode="hybrid", expect_builds=["b2", "b3"]))
+        # without --expect-builds the old rule stays: the cache may serve only --expect-build
+        with self.assertRaises(RuntimeError):
+            bench.check_status(status, self.args(expect_mode="hybrid"))
+
+    def test_expect_pack_shas_checks_the_sha_set(self):
+        with tempfile.TemporaryDirectory() as cache:
+            shas = [write_pack(cache, "p0", "b1", b"one"), write_pack(cache, "p0", "b2", b"two")]
+            status = status_of(["b1", "b2"])
+            bench.check_status(status, self.args(cache=cache, expect_mode="hybrid", expect_build=None,
+                                                 expect_pack_shas=shas[::-1]))
+            for wrong in (shas[:1], shas + ["0" * 64]):
+                with self.assertRaises(RuntimeError):
+                    bench.check_status(status, self.args(cache=cache, expect_mode="hybrid", expect_build=None,
+                                                         expect_pack_shas=wrong))
+
+    def test_status_of_twenty_and_forty_builds_is_read_and_checked(self):
+        for count in (20, 40):
+            builds = [f"b{i}" for i in range(count)]
+            server = StatusServer([ready(status_of(builds)), ready(status_of(builds),
+                                   {"requested": 4096, "estimatedTokens": 3900, "wireBytes": 11700})])
+            attributes = bench.Server.wait_ready(server, 1)
+            self.assertEqual(len(attributes["installedBuilds"]), count)
+            bench.check_status(attributes, self.args(expect_build="b0", expect_mode="hybrid", expect_builds=builds))
+            self.assertEqual(bench.default_budget_status(server),
+                             {"ok": True, "requested": 4096, "estimated_tokens": 3900, "wire_bytes": 11700})
+            self.assertEqual(server.calls, [("get_status", {"maxContextTokens": 16384}), ("get_status", {})])
+
+    def test_budget_too_small_while_waiting_fails_at_once(self):
+        refused = {"isError": True, "structuredContent": {"status": "ERROR", "code": "BUDGET_TOO_SMALL", "minBudget": 17000}}
+        server = StatusServer([refused, ready({})])
+        with self.assertRaises(RuntimeError):
+            bench.Server.wait_ready(server, 60)
+        self.assertEqual(len(server.calls), 1)
+
+    def test_default_budget_refusal_records_the_minimum_budget(self):
+        refused = {"isError": True, "structuredContent": {"status": "ERROR", "code": "BUDGET_TOO_SMALL", "minBudget": 5120}}
+        self.assertEqual(bench.default_budget_status(StatusServer([refused])),
+                         {"ok": False, "code": "BUDGET_TOO_SMALL", "min_budget": 5120})
+
+    def test_query_target_fills_defaults_only_for_one_pack_id(self):
+        self.assertEqual(bench.query_target(None, None, ["spring-boot-4.1.2", "spring-boot-4.1.2"]), ("spring-boot", "4.1.2"))
+        self.assertEqual(bench.query_target(None, None, []), ("spring-boot", "4.1.2"))
+        for project, version in ((None, None), ("doclens-synth", None), (None, "0.0.1")):
+            with self.assertRaises(SystemExit):
+                bench.query_target(project, version, ["a", "b"])
+        self.assertEqual(bench.query_target("doclens-synth", "0.0.1", ["a", "b"]), ("doclens-synth", "0.0.1"))
+
+    def test_installed_packs_list_ids_sha_chunks_and_mtime(self):
+        with tempfile.TemporaryDirectory() as cache:
+            write_pack(cache, "p1", "b2", b"not sqlite")
+            pack = Path(cache, "packs", "p0", "b1", "x.pack")
+            pack.parent.mkdir(parents=True)
+            with sqlite3.connect(pack) as connection:
+                connection.execute("CREATE TABLE chunks (id INTEGER)")
+                connection.executemany("INSERT INTO chunks VALUES (?)", [(1,), (2,), (3,)])
+            connection.close()
+            packs = bench.installed_packs(cache)
+            self.assertEqual([(p["pack_id"], p["build_id"], p["chunks"]) for p in packs], [("p0", "b1", 3), ("p1", "b2", None)])
+            self.assertEqual(packs[0]["sha256"], bench.hashlib.sha256(pack.read_bytes()).hexdigest())
+            self.assertIn("T", packs[0]["mtime"])
+
+    def test_max_heap_size_comes_from_jcmd_and_is_none_without_it(self):
+        server = argparse.Namespace(pid=1)
+        flags = mock.Mock(stdout="-XX:InitialHeapSize=268435456 -XX:MaxHeapSize=4294967296 -XX:+UseG1GC")
+        with mock.patch.object(bench.subprocess, "run", return_value=flags):
+            self.assertEqual(bench.Server.max_heap_bytes(server), 4294967296)
+        with mock.patch.object(bench.subprocess, "run", side_effect=FileNotFoundError("jcmd")):
+            self.assertIsNone(bench.Server.max_heap_bytes(server))
+
+    def test_gc_log_counts_full_pauses_by_cause_and_judges_only_the_others(self):
+        summary = bench.gc_summary(GC_LOG)
+        self.assertEqual(summary["full"], 3)
+        self.assertEqual(summary["judged_full"], 1)
+        self.assertEqual(summary["full_by_cause"], {"Diagnostic Command": 1, "System.gc()": 1, "G1 Compaction Pause": 1})
+        self.assertEqual(summary["pauses"], 4)
+        self.assertAlmostEqual(summary["pause_ms"], 189.0)
+
+    def test_xlog_without_a_file_target_is_refused(self):
+        for arg in ("-Xlog:gc*", "-Xlog:gc*:stdout", "-Xlog"):
+            with self.assertRaises(SystemExit):
+                bench.check_jvm_args(["-Xmx512m", arg])
+        bench.check_jvm_args(["-XX:MaxRAM=8g", "-Xlog:gc*:file=/tmp/gc.log", bench.gc_log_arg("run")])
+        self.assertRegex(bench.gc_log_arg("run"), r"^-Xlog:gc\*:file=/.+/run/gc-%p\.log$")
+
+    def test_same_bootstrap_seed_gives_the_same_p95_interval(self):
+        by_query = [[float(i), float(i) + 0.5, float(i) * 2] for i in range(50)]
+        low, high = bench.p95_bootstrap_ci(by_query, 20261215, resamples=500)
+        self.assertLessEqual(low, bench.percentile([ms for q in by_query for ms in q], 0.95))
+        self.assertLessEqual(low, high)
+        self.assertEqual(bench.p95_bootstrap_ci(by_query, 20261215, resamples=500), [low, high])
+        self.assertIsNone(bench.p95_bootstrap_ci([], 1))
+
+    def test_run_defaults_keep_the_single_pack_command(self):
+        args = bench.parse_args(["run", "q.jsonl", "--jar", "j", "--cache", "c", "--label", "x"])
+        self.assertEqual((args.project, args.version, args.seed, args.bootstrap_seed, args.ready_timeout, args.gc_log,
+                          args.expect_builds, args.expect_pack_shas), (None, None, 20261209, 20261215, 120, False, None, None))
+        args = bench.parse_args(["run", "q.jsonl", "--jar", "j", "--cache", "c", "--label", "x", "--expect-builds", "b1,b2",
+                                 "--expect-pack-shas", "s1,s2", "--ready-timeout", "600", "--gc-log"])
+        self.assertEqual((args.expect_builds, args.expect_pack_shas, args.ready_timeout, args.gc_log),
+                         (["b1", "b2"], ["s1", "s2"], 600, True))
+
+
+class RunTests(unittest.TestCase):
+    """cmd_run end to end with a fake server: single Pack output stays, new fields and files are added"""
+
+    def run_bench(self, root, *extra):
+        cache = root / "cache"
+        write_pack(cache, "spring-boot-4.1.2", "b1", b"pack")
+        queries = root / "q.jsonl"
+        queries.write_text("".join(json.dumps({"key": f"orig:T0{i}:k", "set": "orig", "question_id": f"T0{i}", "category": "A",
+                                               "qtype": "other", "lang": "ko", "query": f"q{i}", "qrels": {"s1": 2}}) + "\n"
+                                   for i in range(2)))
+        (root / "j.jar").write_bytes(b"jar")
+        seen = {}
+
+        class FakeServer(StatusServer):
+            wait_ready = bench.Server.wait_ready
+
+            def __init__(self, java, jar, cache, env, jvm_args):
+                super().__init__([ready(status_of(["b1"])), ready(status_of(["b1"]))])
+                seen["jvm_args"] = jvm_args
+                for arg in jvm_args:
+                    if arg.startswith("-Xlog"):
+                        Path(arg.split("file=")[1].replace("%p", "42")).write_text(GC_LOG)
+                self.rss_max_kb, self.time_rss_max_bytes = 1, None
+
+            def tool(self, name, arguments):
+                result, millis = super().tool(name, arguments)
+                if name == "search_docs":
+                    seen["target"] = (arguments["project"], arguments["exactVersion"])
+                    result["structuredContent"]["results"] = [{"id": "c1", "attributes": {"sectionId": "s1"}}]
+                return result, millis
+
+            def heap_used_kb(self):
+                return 100
+
+            def max_heap_bytes(self):
+                return 4294967296
+
+            def close(self):
+                pass
+
+        args = bench.parse_args(["run", str(queries), "--jar", str(root / "j.jar"), "--cache", str(cache), "--label", "x",
+                                 "--out", str(root / "out"), "--expect-build", "b1", "--expect-mode", "hybrid",
+                                 "--warmup", "1", "--reps", "2", "--java", "true", *extra])
+        with mock.patch.object(bench, "Server", FakeServer), mock.patch("builtins.print"):
+            bench.cmd_run(args)
+        run_dir = next((root / "out").iterdir())
+        return run_dir, json.loads((run_dir / "results.json").read_text()), seen
+
+    def test_single_pack_run_keeps_the_old_output_and_adds_the_new_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir, report, seen = self.run_bench(Path(tmp))
+            self.assertEqual(seen["target"], ("spring-boot", "4.1.2"))
+            self.assertEqual(seen["jvm_args"], [])
+            timings = json.loads((run_dir / "timings.json").read_text())
+            self.assertEqual(len(timings), 4)
+            self.assertTrue(all(isinstance(ms, float) for ms in timings))
+            by_query = json.loads((run_dir / "timings_by_query.json").read_text())
+            self.assertEqual(sorted((c["key"], c["rep"]) for c in by_query),
+                             [("orig:T00:k", 0), ("orig:T00:k", 1), ("orig:T01:k", 0), ("orig:T01:k", 1)])
+            self.assertEqual([c["ms"] for c in by_query], timings)
+            self.assertEqual(report["latency_ms"]["n"], 4)
+            self.assertEqual(len(report["latency_ms"]["p95_ci95"]), 2)
+            self.assertEqual(sorted(report["latency_median_ms_by_query"]), ["orig:T00:k", "orig:T01:k"])
+            self.assertEqual(report["status_default_budget"]["ok"], True)
+            self.assertEqual(report["max_heap_size_bytes"], 4294967296)
+            self.assertEqual([(p["pack_id"], p["build_id"]) for p in report["installed_packs"]], [("spring-boot-4.1.2", "b1")])
+            self.assertIsNone(report["gc"])
+            self.assertEqual(report["queries"][0]["metrics"]["ndcg@10"], 1.0)
+            self.assertTrue((run_dir / "summary.md").exists())
+
+    def test_gc_log_run_adds_the_file_target_and_counts_the_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir, report, seen = self.run_bench(Path(tmp), "--gc-log", "--jvm-arg=-XX:MaxRAM=8g")
+            self.assertEqual(seen["jvm_args"][0], "-XX:MaxRAM=8g")
+            self.assertEqual(seen["jvm_args"][1], f"-Xlog:gc*:file={run_dir.resolve()}/gc-%p.log")
+            self.assertEqual(report["jvm_args"], seen["jvm_args"])
+            self.assertEqual((report["gc"]["full"], report["gc"]["judged_full"]), (3, 1))
+
+    def test_stdout_xlog_is_refused_before_the_server_starts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SystemExit):
+                self.run_bench(Path(tmp), "--jvm-arg=-Xlog:gc*")
+            self.assertFalse((Path(tmp) / "out").exists())
 
 class EnglishRowsTests(unittest.TestCase):
     def test_english_rows_copy_the_orig_row_with_the_translation(self):
