@@ -6,7 +6,7 @@ Repeats the local pipeline Build against one fixed snapshot and records stage ti
 
 - `docker compose up -d --wait postgres s3mock` (the default `doclens` project), and no scheduler or collector container running.
 - `./gradlew :pipeline:bootJar`. The bench mounts `pipeline/build/libs` of this checkout, or the directory given with `--jar-dir` (it must hold a `pipeline.jar`).
-- The bench uses its own database `doclens_bench` and bucket `doclens-bench`, and never writes to the `doclens` database or bucket. It starts the pipeline with `compose.bench.yaml` (4 CPUs, 2 GB, `-Xms1g -Xmx1g`, G1, GC log) and a throwaway caller token; no `.env` is read.
+- The bench uses its own database `doclens_bench` and bucket `doclens-bench`, and never writes to the `doclens` database or bucket. It starts the pipeline with `compose.bench.yaml` (4 CPUs unless `--cpus`, 2 GB, `-Xms1g -Xmx1g`, G1, GC log) and a throwaway caller token; no `.env` is read.
 
 ## Commands
 
@@ -49,6 +49,9 @@ Options for comparing two jars on the same day:
 - `--warm-discard N`: discard N warm Builds after the priming cold Build (default 1).
 - `--reference FILE`: compare `same_pack` with this file instead of `<out>/reference.json`, so two output directories can share one reference.
 - `--model-dir DIR`: turn the EMBED stage on with the model folder `DIR` (`onnx/model.onnx`, `tokenizer.json`), mounted read-only through `compose.bench-embed.yaml` (memory limit 4 GB for ke and 3 GB otherwise, `--embed-mem`; ONNX Runtime threads `--threads`, default 4); works with every scenario. `EMBED_INIT`, like `ENGINE_INIT`, is left out of unstaged time and lost work, and `rows.chunk_vectors` is added when the table exists.
+- `--cpus N`: CPU limit of the pipeline container (`cpus` in `compose.bench.yaml` through `BENCH_CPUS`, default 4).
+- `--build-timeout S`: wait at most `S` seconds for the Build request (default 900).
+- With `--model-dir`, one `docker stats --no-stream` of every container is taken when half of the DONE documents have vectors (the EMBED midpoint by work, polled each second); `embed_stats` keeps the rows and `embed_mem` the pipeline memory in bytes (null when not sampled). Every result records `cpus`, `threads` and `timeout`.
 - A `batch` schema (Spring Batch JobRepository of an experiment jar) is dropped on cold starts and truncated on warm starts when it exists, and its six table row counts and `batch_bytes` are added to `rows`.
 
 ## Check

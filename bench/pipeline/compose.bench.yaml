@@ -3,7 +3,8 @@
 services:
   pipeline:
     env_file: !reset []
-    cpus: 4
+    # bench.py --cpus (default 4)
+    cpus: ${BENCH_CPUS:-4}
     mem_limit: 2g
     volumes:
       # Jar under test, set by bench.py --jar-dir (default pipeline/build/libs); same /app target as compose.yaml
