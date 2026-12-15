@@ -55,6 +55,8 @@ class PackRestorerTests {
         PackMeta meta = meta();
         List<PackDocument> documents = documents();
         PackWriteResult original = write(
+                directory
+                        .resolve("original.pack"),
                 meta,
                 documents
         );
@@ -199,15 +201,15 @@ class PackRestorerTests {
     }
 
     // 문서를 documentId 순으로 넣고 문서마다 가짜 embedder 벡터를 넣은 fixture Pack
-    private PackWriteResult write(
+    static PackWriteResult write(
+            Path target,
             PackMeta meta,
             List<PackDocument> documents
     ) {
 
         try (PackWriter writer = PackWriter
                 .create(
-                        directory
-                                .resolve("original.pack"),
+                        target,
                         meta,
                         EMBEDDER
                                 .contract()
@@ -244,7 +246,7 @@ class PackRestorerTests {
     }
 
     // 출처 기록이 있는 fixture 메타
-    private static PackMeta meta() {
+    static PackMeta meta() {
 
         PackMeta meta = TestPacks
                 .meta("22222222-2222-4222-8222-222222222222");
@@ -304,7 +306,7 @@ class PackRestorerTests {
     }
 
     // documentId 순 fixture 문서 둘, 첫 문서는 섹션 둘과 코드 변형, 식별자, 문서 링크, 잘린 청크 포함
-    private static List<PackDocument> documents() {
+    static List<PackDocument> documents() {
 
         String overview = TestPacks
                 .id("section:overview");
