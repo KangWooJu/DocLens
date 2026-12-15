@@ -1,9 +1,11 @@
 """Self-check for the bench helpers: stage log pairing, order-statistic CI, Spearman, project guard, hit rules."""
 import hashlib, io, tempfile, time, unittest
 from pathlib import Path
+from unittest import mock
 
-from bench import (Follow, check_project, describe, iso, judge, ms_between, order_ci, owned_volumes, parse_stages,
-                   read_sums, s3_counts, safe_key, spearman, stage_start, unstaged_ms, version_at_least)
+import bench
+from bench import (Bench, Follow, check_project, describe, iso, judge, mem_bytes, ms_between, order_ci, owned_volumes,
+                   parse_stages, read_sums, s3_counts, safe_key, spearman, stage_start, unstaged_ms, version_at_least)
 
 
 class AnalysisTest(unittest.TestCase):
@@ -129,6 +131,38 @@ class KillPointTest(unittest.TestCase):
         self.assertTrue(judge("k3", hit))
         self.assertTrue(judge("k3w", hit))
         self.assertFalse(judge("k3w", dict(hit, canceling_statement=1)))
+
+
+class ResourceTest(unittest.TestCase):
+
+    def bench(self, **kw):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(bench, "Psql"):
+            (Path(d) / "pipeline.jar").write_bytes(b"jar")
+            bench.use_project("doclens")
+            return Bench(Path(d), jar_dir=Path(d), **kw)
+
+    def test_defaults_keep_four_cpus_four_threads_and_the_900_s_wait(self):
+        b = self.bench()
+        self.assertEqual(b.env["BENCH_CPUS"], "4")
+        self.assertEqual(b.build_timeout, 900)
+        self.assertEqual(b.settings, {"cpus": 4, "threads": 4, "timeout": 900})
+        self.assertIn("cpus: ${BENCH_CPUS:-4}", (Path(bench.HERE) / "compose.bench.yaml").read_text())
+
+    def test_options_reach_the_compose_env_and_the_result_fields(self):
+        b = self.bench(threads=8, cpus=8, build_timeout=2400)
+        self.assertEqual(b.env["BENCH_CPUS"], "8")
+        self.assertEqual(b.build_timeout, 2400)
+        self.assertEqual(b.settings, {"cpus": 8, "threads": 8, "timeout": 2400})
+
+    def test_docker_stats_memory_usage_parses_to_bytes(self):
+        self.assertEqual(mem_bytes("1.5GiB / 4GiB"), 1610612736)
+        self.assertEqual(mem_bytes("512MiB / 3GiB"), 536870912)
+        self.assertEqual(mem_bytes("980KiB / 2GiB"), 1003520)
+        self.assertEqual(mem_bytes("12B / 2GiB"), 12)
+        self.assertEqual(mem_bytes("1.2GB / 4GB"), 1200000000)
+        self.assertEqual(mem_bytes("3.4kB / 1GB"), 3400)
+        self.assertIsNone(mem_bytes("--"))
+        self.assertIsNone(mem_bytes(None))
 
 
 if __name__ == "__main__":

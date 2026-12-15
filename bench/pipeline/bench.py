@@ -6,7 +6,8 @@ Commands:
   run cold|warm|k1|k2|k2b|k3|k3w|k4|ke [-n N | --hits H]
                                  run N attempts (or until H hits, at most --max-attempts) and write one result.json each
                                  --jar-dir picks the mounted pipeline.jar, --warm-discard the discarded warm Builds,
-                                 --reference the same_pack reference file, --model-dir turns the EMBED stage on
+                                 --reference the same_pack reference file, --model-dir turns the EMBED stage on,
+                                 --cpus the pipeline CPU limit, --build-timeout the Build request wait
   isolated up|down --project P   start or remove an isolated project P (doclens-p5det* only) on other host ports
   determinism --project P --dir D  fresh isolated project, import D, one cold Build, compare, remove the project
   summary                        median, IQR, CV and order-statistic CI per scenario from the result files
@@ -45,6 +46,9 @@ SIGNAL_TIMEOUT_S = 60
 KILL_AFTER_SIGNAL_S = 1.0
 KILL_WITHIN_MS = 5000
 LOCK_IDLE_S = 8
+# EMBED midpoint by work, used by ke and the docker stats sample: half of the DONE documents have vectors
+HALF_EMBEDDED = ("select count(distinct document_id) > 0 and count(distinct document_id) * 2 >= "
+                 "(select count(*) from pipeline.document_artifacts where outcome = 'DONE') from pipeline.chunk_vectors")
 S3_ERROR = re.compile(r"S3Exception|SdkClientException|Unable to execute HTTP request|SocketTimeoutException")
 
 
@@ -115,6 +119,14 @@ def describe(values):
     sd = math.sqrt(sum((x - mean) ** 2 for x in xs) / (n - 1)) if n > 1 else 0.0
     med = (xs[(n - 1) // 2] + xs[n // 2]) / 2
     return {"n": n, "median": med, "q1": q(0.25), "q3": q(0.75), "cv": sd / mean if mean else 0.0, "ci": order_ci(xs)}
+
+
+def mem_bytes(usage):
+    """Used bytes of a docker stats MemUsage cell such as '1.5GiB / 4GiB', or None."""
+    m = re.match(r"\s*([\d.]+)\s*([kKMGT]?)(i?)B\b", usage or "")
+    if not m:
+        return None
+    return round(float(m.group(1)) * (1024 if m.group(3) else 1000) ** "BKMGT".index(m.group(2).upper() or "B"))
 
 
 def check_project(name):
@@ -401,7 +413,7 @@ def wait_health(timeout=180):
 
 
 class Bench:
-    def __init__(self, out, jar_dir=None, model_dir=None, embed_mem="3g", threads=4):
+    def __init__(self, out, jar_dir=None, model_dir=None, embed_mem="3g", threads=4, cpus=4, build_timeout=900):
         self.out = out
         self.snap = out / "snapshot"
         self.jar_dir = (jar_dir or ROOT / "pipeline/build/libs").resolve()
@@ -409,7 +421,10 @@ class Bench:
             raise RuntimeError(f"no pipeline.jar in {self.jar_dir}")
         self.token = secrets.token_urlsafe(32)
         self.env = dict(os.environ, BENCH_CALLER_TOKENS="scheduler:" + hashlib.sha256(self.token.encode()).hexdigest(),
-                        BENCH_JAR_DIR=str(self.jar_dir))
+                        BENCH_JAR_DIR=str(self.jar_dir), BENCH_CPUS=str(cpus))
+        self.build_timeout = build_timeout
+        # Recorded in every result
+        self.settings = {"cpus": cpus, "threads": threads, "timeout": build_timeout}
         # EMBED on: the model folder is mounted read-only and a second override file adds the settings
         self.model_dir = model_dir.resolve() if model_dir else None
         if self.model_dir:
@@ -527,7 +542,7 @@ class Bench:
             "Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         started = time.perf_counter()
         try:
-            with urllib.request.urlopen(req, timeout=900) as r:
+            with urllib.request.urlopen(req, timeout=self.build_timeout) as r:
                 return (time.perf_counter() - started) * 1000, r.status, r.read().decode()
         except urllib.error.HTTPError as e:
             return (time.perf_counter() - started) * 1000, e.code, e.read().decode()
@@ -561,7 +576,15 @@ class Bench:
         lsn = self.admin.one("select pg_current_wal_lsn()")
         ckpt = self.admin.one("select num_timed + num_requested from pg_stat_checkpointer")
         cpu = cpu_usec()
+        done, sample = threading.Event(), {}
+        sampler = threading.Thread(target=self.embed_sample, args=(done, sample), daemon=True)
+        if self.model_dir:
+            sampler.start()
         ms, status, receipt = self.post(data)
+        done.set()
+        if self.model_dir:
+            sampler.join(timeout=30)
+        stats = [dict(zip(("name", "cpu", "mem"), row.split("\t"))) for row in sample.get("rows", [])]
         cpu_after = cpu_usec()
         wal = int(float(self.admin.one(f"select pg_wal_lsn_diff(pg_current_wal_lsn(), '{lsn}')")))
         ckpt_after = self.admin.one("select num_timed + num_requested from pg_stat_checkpointer")
@@ -572,7 +595,9 @@ class Bench:
              "unstaged_ms": unstaged_ms(ms, ends),
              "cpu_ms": (cpu_after - cpu) / 1000 if cpu is not None and cpu_after is not None else None,
              "wal_bytes": wal, "checkpoints_during": int(ckpt_after) - int(ckpt), "rows": rows, "builds": builds,
-             "nondeterminism": sum("StageNondeterminismException" in l for l in window)}
+             "nondeterminism": sum("StageNondeterminismException" in l for l in window), **self.settings,
+             "embed_mem": next((mem_bytes(s.get("mem")) for s in stats if s.get("name") == APP), None),
+             "embed_stats": stats or None}
         if status != 200:
             r["receipt"] = receipt[-2000:]
         if cold:
@@ -581,6 +606,20 @@ class Bench:
             after = [int(x) for x in re.findall(r"Pause.*?\d+M->(\d+)M\(", gc)]
             r["heap_after_gc_max_mb"] = max(after) if after else None
         return r
+
+    def embed_sample(self, done, sample):
+        """One docker stats --no-stream of every container at the EMBED midpoint by work (HALF_EMBEDDED, polled each second)."""
+        db = Psql(DB)
+        try:
+            while not done.wait(1):
+                if db.one("select to_regclass('pipeline.chunk_vectors') is not null") == "t" and db.one(HALF_EMBEDDED) == "t":
+                    sample["rows"] = sh("docker", "stats", "--no-stream", "--format",
+                                        "{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}", check=False).splitlines()
+                    return
+        except RuntimeError:
+            pass
+        finally:
+            db.close()
 
     # ----- scenarios
 
@@ -652,10 +691,7 @@ class Bench:
             elif point == "ke":
                 # Half of the DONE documents have vectors: EMBED is running and PARSE_CHUNK is over
                 while time.monotonic() < deadline:
-                    if self.schema_ready() and self.has_vectors() and self.db.one(
-                            "select count(distinct document_id) > 0 and count(distinct document_id) * 2 >= "
-                            "(select count(*) from pipeline.document_artifacts where outcome = 'DONE') "
-                            "from pipeline.chunk_vectors") == "t":
+                    if self.schema_ready() and self.has_vectors() and self.db.one(HALF_EMBEDDED) == "t":
                         break
                     time.sleep(0.05)
             elif point in ("k3", "k3w", "k4"):
@@ -742,7 +778,7 @@ class Bench:
         orphans = sh("docker", "exec", APP, "find", "/tmp/doclens", "-name", "*.pack.tmp", check=False).split()
         publication_tmp = sh("docker", "exec", APP, "find", "/tmp", "-maxdepth", "1", "-name", "publication-*.json",
                              check=False).split()
-        return {"startup_s": round(startup, 2), "meta": self.versions(h, data), "first": {k: v for k, v in first.items() if k != "receipt"},
+        return {**self.settings, "startup_s": round(startup, 2), "meta": self.versions(h, data), "first": {k: v for k, v in first.items() if k != "receipt"},
                 "kill_ts": kill_ts, "hit": hit, "before_stages": before_ends, "in_flight": in_flight,
                 "reprocess": again, "reprocess_build_ms_ex_engine": round(again["build_ms"] - engine, 1),
                 "restart_health_s": round(restart_health, 2), "recovery_s": round(recovery, 2),
@@ -835,6 +871,8 @@ def main():
     ap.add_argument("--model-dir", type=Path, help="embedding model folder (onnx/model.onnx, tokenizer.json): EMBED on")
     ap.add_argument("--embed-mem", help="EMBED memory limit (default 4g for ke, 3g otherwise)")
     ap.add_argument("--threads", type=int, default=4, help="EMBED ONNX Runtime intra-op threads (default 4)")
+    ap.add_argument("--cpus", type=int, default=4, help="pipeline container CPU limit (default 4)")
+    ap.add_argument("--build-timeout", type=int, default=900, help="Build request wait in seconds (default 900)")
     ap.add_argument("--keep", action="store_true", help="determinism: keep the isolated project afterwards")
     a = ap.parse_args()
     if a.command == "summary":
@@ -869,14 +907,14 @@ def main():
         isolated("up")
         try:
             snapshot_import(a.dir, a.out / "snapshot")
-            r = Bench(a.out, a.jar_dir, a.model_dir, embed_mem, a.threads).cold()
+            r = Bench(a.out, a.jar_dir, a.model_dir, embed_mem, a.threads, a.cpus, a.build_timeout).cold()
             same_pack(r, reference)
             save(a.out, "determinism", 1, r)
         finally:
             if not a.keep:
                 isolated("down")
         return
-    b = Bench(a.out, a.jar_dir, a.model_dir, embed_mem, a.threads)
+    b = Bench(a.out, a.jar_dir, a.model_dir, embed_mem, a.threads, a.cpus, a.build_timeout)
     if a.command == "snapshot":
         return b.snapshot()
     if a.arg == "warm":
