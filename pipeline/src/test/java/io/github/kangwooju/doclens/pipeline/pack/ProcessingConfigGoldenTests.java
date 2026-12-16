@@ -46,8 +46,11 @@ class ProcessingConfigGoldenTests {
 
     private static final String GOLDEN = "pipeline/src/test/resources/golden/processing-outputs.jsonl";
 
-    // 현재 정책 버전, 배포 임베딩 계약, 묶음 16의 처리 설정 hash
-    private static final String ENABLED_HASH = "sha256:572ff455a094cf346e51f9a7f1d0b0e31da262d39f22ccd2d3f0bdadbc89e4d1";
+    // 현재 정책 버전, 배포 임베딩 계약, 묶음 16의 처리 설정 hash, Phase 6에서는 PR1(3.5.16, 4.0.9 프로필과 고정본)과 3.x 프로필 ENABLED만 바꿈
+    private static final String ENABLED_HASH = "sha256:cdab601bddc69dc9e53b6aaf98f59af692ea869d774f0b5c3f3199fc4db0aa0f";
+
+    // 현재 정책 버전, 임베딩 꺼짐, 묶음 16의 처리 설정 hash, AWS scheduler.env 재승인 값
+    private static final String DISABLED_HASH = "sha256:c29cf9e7a193fb3c0a82d29459a58a7ecef2e4af25ed9de5829630840decbf02";
 
     private static final JsonMapper JSON = JsonMapper
             .builder()
@@ -83,7 +86,7 @@ class ProcessingConfigGoldenTests {
     }
 
     @Test
-    @DisplayName("임베딩 켜짐 처리 설정 hash는 배포 계약과 묶음 16으로 고정, 꺼짐 hash와 다르고 가짜 계약 modelKey는 실제와 다름")
+    @DisplayName("임베딩 켜짐과 꺼짐 처리 설정 hash는 기대 값으로 고정, 둘이 다르고 가짜 계약 modelKey는 실제와 다름")
     void pinsEmbeddingConfigHash() {
 
         EmbeddingContract contract = EmbeddingContracts
@@ -105,6 +108,11 @@ class ProcessingConfigGoldenTests {
                 ENABLED_HASH,
                 enabled
                         .hash()
+        );
+        assertEquals(
+                DISABLED_HASH,
+                BuildFixtures
+                        .currentHash()
         );
         assertNotEquals(
                 BuildFixtures

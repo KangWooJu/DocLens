@@ -47,7 +47,7 @@ def test_non_failure_resets_failures_and_closes_half_open(status: int) -> None:
     )
 
     assert update.state.consecutive_failures == 0
-    assert (update.state.circuit_level, update.state.half_open) == (2, False)
+    assert (update.state.circuit_level, update.state.half_open) == (0, False)
     assert update.state.throttle_level == (0 if status == 200 else 1)
     assert (update.interval_seconds, update.wait_seconds, update.open_seconds) == (2.0, 0.0, None)
 
@@ -74,6 +74,16 @@ def test_failures_count_until_threshold_then_open_circuit(outcome: SendOutcome) 
 
     assert update.state == HostState(consecutive_failures=0, circuit_level=1, half_open=True)
     assert update.open_seconds == 600.0
+
+
+def test_outage_after_recovery_opens_at_first_level() -> None:
+    state = HostState(circuit_level=2, half_open=True)
+
+    for outcome in [SendOutcome(status=200), *[SendOutcome(status=503)] * 5]:
+        update = next_host_state(state, outcome, POLICY)
+        state = update.state
+
+    assert (state.circuit_level, state.half_open, update.open_seconds) == (1, True, 600.0)
 
 
 def test_half_open_failure_reopens_at_next_level_up_to_three() -> None:

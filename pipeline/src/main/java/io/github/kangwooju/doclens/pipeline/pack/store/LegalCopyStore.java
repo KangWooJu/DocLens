@@ -86,13 +86,37 @@ public class LegalCopyStore {
         return copy;
     }
 
-    /** 모든 파일의 {path, sha256} 목록(path code point 순) canonical JSON의 sha256 */
+    /** 모든 파일의 {path, sha256} 목록(path code point 순) canonical JSON의 sha256, 처리 설정 preimage 값 */
     public String digest() {
+
+        return digest("");
+    }
+
+    /**
+     * project와 정확 버전 디렉터리 파일만의 요약값, 형식은 digest()와 같음
+     * Pack 메타 legalDigest 값, 다른 버전 고정본을 더해도 바뀌지 않음
+     */
+    public String digest(
+            String project,
+            String exactVersion
+    ) {
+
+        return digest(project + "-" + exactVersion + "/");
+    }
+
+    // 상대 경로가 접두어로 시작하는 파일의 {path, sha256} 목록 canonical JSON의 sha256
+    private String digest(String prefix) {
 
         List<Object> entries = new ArrayList<>();
 
         for (Map.Entry<String, byte[]> entry : files
                 .entrySet()) {
+            if (!entry
+                    .getKey()
+                    .startsWith(prefix)) {
+                continue;
+            }
+
             entries
                     .add(Map
                             .of(

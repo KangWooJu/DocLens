@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * Pack 하나의 청크 후보 검색 SQL
  * BM25 결과와 식별자 일치 결과를 합친 뒤 식별자 일치, bm25 점수, chunkId 순 정렬
+ * 본문, 문서, 섹션은 상한 안에 든 청크에만 붙임
  * 벡터로만 찾은 청크는 rowid로 같은 칸을 읽음
  */
 @Repository
@@ -175,28 +176,34 @@ public class ChunkSearchRepository {
 
         if (!documentTypes
                 .isEmpty()) {
-            typeFilter = " WHERE d.document_type IN (" + placeholders(documentTypes
-                    .size()) + ")";
+            typeFilter = " WHERE c.document_id IN (SELECT document_id FROM documents WHERE document_type IN ("
+                    + placeholders(documentTypes
+                            .size()) + "))";
             parameters
                     .addAll(documentTypes);
         }
 
         return "WITH lexical AS MATERIALIZED (" + lexical + "),"
                 + " exact AS MATERIALIZED (" + exact + "),"
-                + " hits AS (SELECT chunk_rowid FROM lexical UNION SELECT chunk_rowid FROM exact)"
-                + " SELECT c.chunk_id, c.document_id, c.section_id, c.content,"
-                + " s.parent_section_id, d.url, d.applicability, d.exact_version, s.anchor, s.heading_path,"
-                + " d.source_map_json AS document_source_map, c.source_map_json AS chunk_source_map,"
-                + " l.score, e.chunk_rowid IS NOT NULL AS exact_match"
+                + " hits AS (SELECT chunk_rowid FROM lexical UNION SELECT chunk_rowid FROM exact),"
+                + " top AS MATERIALIZED (SELECT c.rowid AS chunk_rowid, c.chunk_id, l.score,"
+                + " e.chunk_rowid IS NOT NULL AS exact_match"
                 + " FROM hits h"
                 + " JOIN chunks c ON c.rowid = h.chunk_rowid"
-                + " JOIN documents d ON d.document_id = c.document_id"
-                + " JOIN sections s ON s.section_id = c.section_id"
                 + " LEFT JOIN lexical l ON l.chunk_rowid = h.chunk_rowid"
                 + " LEFT JOIN exact e ON e.chunk_rowid = h.chunk_rowid"
                 + typeFilter
                 + " ORDER BY exact_match DESC, l.score IS NULL, l.score, c.chunk_id COLLATE BINARY"
-                + " LIMIT ?";
+                + " LIMIT ?)"
+                + " SELECT c.chunk_id, c.document_id, c.section_id, c.content,"
+                + " s.parent_section_id, d.url, d.applicability, d.exact_version, s.anchor, s.heading_path,"
+                + " d.source_map_json AS document_source_map, c.source_map_json AS chunk_source_map,"
+                + " t.score, t.exact_match"
+                + " FROM top t"
+                + " JOIN chunks c ON c.rowid = t.chunk_rowid"
+                + " JOIN documents d ON d.document_id = c.document_id"
+                + " JOIN sections s ON s.section_id = c.section_id"
+                + " ORDER BY t.exact_match DESC, t.score IS NULL, t.score, t.chunk_id COLLATE BINARY";
     }
 
     // 결과 행 하나의 ChunkHit 변환

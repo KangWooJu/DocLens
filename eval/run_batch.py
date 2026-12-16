@@ -71,6 +71,9 @@ def run_case_args(question, entry, runs_root, passthrough):
     ]
     for name in question.get("project_dependencies") or []:
         args += ["--dependency", name]
+    pair = question.get("version_pair")
+    if pair:
+        args += ["--version-pair", f"{pair['from']},{pair['to']}"]
     return args + passthrough
 
 
@@ -92,7 +95,7 @@ def environment(args, env):
         "claude": command_output([args.claude, "--version"], env),
         "model": args.model,
         "jar": args.jar,
-        "jar_sha256": sha256(args.jar) if args.jar and {"3", "4"} & set(args.cases) else None,
+        "jar_sha256": sha256(args.jar) if args.jar and {"3", "4", "B", "Bp"} & set(args.cases) else None,
     }
 
 
@@ -110,10 +113,10 @@ def parse_args(argv=None):
     args, passthrough = parser.parse_known_args(argv)
     args.ids = [part.strip() for part in args.ids.split(",")] if args.ids else []
     args.cases = [part.strip() for part in args.cases.split(",")]
-    if not set(args.cases) <= {"1", "2", "3", "4"}:
-        parser.error("--cases takes 1, 2, 3 and 4")
-    if {"3", "4"} & set(args.cases) and not args.jar:
-        parser.error("Cases 3 and 4 need --jar")
+    if not set(args.cases) <= {"1", "2", "3", "4", "B", "Bp"}:
+        parser.error("--cases takes 1, 2, 3, 4, B and Bp")
+    if {"3", "4", "B", "Bp"} & set(args.cases) and not args.jar:
+        parser.error("Cases 3, 4, B and Bp need --jar")
     if args.jar:
         args.jar = str(Path(args.jar).expanduser().resolve())
         passthrough += ["--jar", args.jar]

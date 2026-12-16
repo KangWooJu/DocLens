@@ -237,11 +237,23 @@ def probe(
     )
 
 
+@pytest.mark.parametrize(
+    ("version", "commit", "docs", "counts"),
+    [
+        ("4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", "documentation/spring-boot-docs/", [1 + 89, 862]),
+        ("4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", "documentation/spring-boot-docs/", [1 + 85, 810]),
+        ("3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", "spring-boot-project/spring-boot-docs/", [1 + 83, 783]),
+    ],
+)
 def test_committed_git_registry_file_imports_two_blocked_path_lists(
     app: App,
     capsys: pytest.CaptureFixture[str],
+    version: str,
+    commit: str,
+    docs: str,
+    counts: list[int],
 ) -> None:
-    path = ROOT / "registry" / "spring-boot-4.1.2.json"
+    path = ROOT / "registry" / f"spring-boot-{version}.json"
     code, out, _ = cli(
         app,
         capsys,
@@ -250,13 +262,19 @@ def test_committed_git_registry_file_imports_two_blocked_path_lists(
         path,
     )
     sources = json.loads(path.read_text(encoding="utf-8"))["sources"]
+    root = f"/spring-projects/spring-boot/{commit}/"
 
     assert code == 0
     assert [(row["sourceId"], row["approvalState"]) for row in out] == [
-        ("spring-boot-4.1.2-reference", "BLOCKED"),
-        ("spring-boot-4.1.2-reference-includes", "BLOCKED"),
+        (f"spring-boot-{version}-reference", "BLOCKED"),
+        (f"spring-boot-{version}-reference-includes", "BLOCKED"),
     ]
-    assert [len(source["allowedPathPrefixes"]) for source in sources] == [1 + 89, 862]
+    assert [len(source["allowedPathPrefixes"]) for source in sources] == counts
+    assert all(
+        prefix == root + "gradle.properties" or prefix.startswith(root + docs)
+        for source in sources
+        for prefix in source["allowedPathPrefixes"]
+    )
 
 
 def test_probe_passes_stores_entry_and_allows_approval(

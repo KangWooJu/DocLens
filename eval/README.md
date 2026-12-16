@@ -50,18 +50,44 @@ Each run gets a fresh directory, by default `/private/tmp/doclens-eval/runs/<run
   build.gradle.kts                    Spring Boot version for the skills
   .claude/skills/<skill>/SKILL.md
   .claude/settings.json               Read(~/**) denied; Case 2 adds the hook
-  .claude/hooks/cap_web_calls.py      Cases 2 and 4
+  .claude/hooks/cap_web_calls.py      Cases 2, 4, B and Bp
   .claude/hooks/final_answer_guard.py unless --no-final-answer-guard
 <run_id>/out/
   stream.jsonl  stream-times.jsonl  stderr.txt  answer.md  record.json
-  mcp.json                            Cases 3 and 4
-  hook-state/<session_id>.json        Cases 2 and 4, allowed and denied counts
+  mcp.json                            Cases 3, 4, B and Bp
+  hook-state/<session_id>.json        Cases 2, 4, B and Bp, allowed and denied counts
   guard-state/<session_id>.json       final answer guard counts
 ```
 
 The command uses `--setting-sources project`, `--strict-mcp-config`, `--output-format stream-json --verbose`, `--permission-mode dontAsk`, `--no-session-persistence`, `--tools` and `--allowedTools` per case, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. The prompt is `/<skill> <question>`.
 
 `python3 eval/summarize.py <stream.jsonl> --case <n>` rebuilds the summary part of a record.
+
+### Phase 6 gate arms B and Bp
+
+Cases `B` and `Bp` are the gate arms of design v0.10 §3.2 and §3.8:
+
+```bash
+python3 eval/run_case.py --case Bp --question "..." --question-id V01 --version-pair 3.5.16,4.1.2 \
+  --jar /absolute/path/to/mcp-server-0.5.1.jar \
+  --doclens-cache /absolute/path/to/cache --doclens-model-dir /absolute/path/to/model
+```
+
+| | B | Bp |
+|---|---|---|
+| Skill | `eval/skills/research-b`: the product Skill with tag-source-only web | `eval/skills/research-bp`: B plus the version pair rules, caps 8 / 32,000 |
+| Packs (`DOCLENS_PACKS`) | `spring-boot-4.1.2` | `spring-boot-3.5.16,spring-boot-4.0.9,spring-boot-4.1.2` |
+| DocLens cap (hook) | 6 calls, 24,000 estimated tokens | 8 calls, 32,000 estimated tokens |
+| WebFetch prefixes | `raw.githubusercontent.com/spring-projects/spring-boot/v4.1.2/`, `github.com/spring-projects/spring-boot/blob/v4.1.2/` | the same two for both versions of `--version-pair` |
+
+- MCP server environment, fixed: `DOCLENS_CACHE`, `DOCLENS_MODEL_DIR`, the arm's `DOCLENS_PACKS`, `DOCLENS_SEARCH_MODE=hybrid`, `ORT_DISABLE_TELEMETRY=1`, and no S3 or channel variable, so only the Packs installed in the cache count. The cache and model paths are the operator's own; nothing of them is stored here.
+- No `WebSearch` tool; `WebFetch` is allowed for the two GitHub hosts and the hook checks the URL.
+- One hook (`cap_web_calls.py`, PreToolUse and PostToolUse, fail-closed) counts `search_docs`, `get_document_section` and the graph tools; `get_status` and `list_versions` are free. The token estimate is the tool result characters / 4, rounded up, added after each call; the next call is denied once a cap is reached. WebFetch URLs are normalized first (https only, host lower-cased, no user or port, `%`-escapes decoded until stable, dot segments resolved, a prefix only matches up to its trailing `/`). `out/hook-state` keeps the counts, fetched and denied URLs; `record.json` copies them into `hook_state`.
+- Settings deny `Read` of the home, `/private/tmp`, `/tmp`, the sealed folder `/Users/Shared/doclens-eval/sealed` and the run's own `out/` (absolute paths use the `//` form; whether Grep and Glob follow is checked by the isolation probe of `check_arm.py`). Runs therefore live below `/Users/Shared/doclens-eval` (default `active/`), never in `/private/tmp`.
+- Every run gets `DISABLE_AUTOUPDATER=1`. `run_batch.py` passes each question's `version_pair` as `--version-pair` and takes `--cases B,Bp`.
+- `record.json` has `fallbacks` (reason -> count over every `search_docs` result: the response's `retrieval.reason`, or `USED_<mode>` when the mode differs without a reason), WebFetch `url` and `error_text` per tool call, and `error_text` for a failed run.
+
+`validity.classify(record, freeze)` (design §3.5): infrastructure errors make a run invalid (`instrumentation_error`, `api_error` for 5xx/429/overload, `cli_error`, `mcp_not_connected`, `mcp_closed`, `fallback`, `off_allowlist_fetch` for an off-list URL that was fetched, `model_mismatch`, `cli_mismatch`, `autoupdater_on`); agent-caused errors stay valid and are counted (`tool_errors`, `hook_denials`, `web_fetch_errors`, `timeout`).
 
 ## Final answer guard
 
@@ -147,14 +173,70 @@ python3 eval/analyze.py <runs-root> --seed 20261208
 - Parsing: the first `{` to the last `}` of the reply; every mandatory and conditional rubric item needs a score of 0, 1 or 2 (or `applies: false` for a conditional one). Completion is `answered`, `clarified`, `abstained`, `tool_failure` or `timeout`; `clarified` (the answer stops to ask for missing information, says why the answer depends on it and how to find it) is kept only when the rubric's `expected_answerability` is `requires_clarification`, otherwise it is recorded as `abstained` with `completion_downgraded`. A failed call or reply is retried once in a new session, then the pass is `judge_error` (a later call grades it again).
 - `--passes 2` grades every answer twice in separate sessions; all (run, pass) jobs are shuffled with `--seed`. `out/judge-<pass>.json` holds the item scores, citations (`supported` / `unsupported` / `unverifiable`, `version_unpinned`), version mixing, critical errors, completion, usage and cost estimate per attempt. Scores are computed by the harness: `required_score` (mandatory items only, the primary metric; with answer paths, the best path's items only, see below), `content_score` (mandatory plus applied conditional items), `citation_support_ratio` (supported over verifiable), `unverifiable_ratio`. A run that is not `success` or has no answer gets `no_answer` with score 0 and completion `timeout` or `tool_failure`, without a judge call.
 
+Phase 6 rubrics (with `gold_relations`; grading policy v3 lives with the question set, outside this repository):
+
+- The judge also gets the question's `version_pair` and the rubric's `gold_relations`, and returns `relations`: every name-level relation the answer asserts (`RENAMED_TO`, `REPLACED_BY`, `REMOVED_IN`, `DEPRECATED_IN`, `INTRODUCED_IN`, `NO_CHANGE`; negated claims and default or type changes left out). A reply without a valid list is unparsable.
+- With `--passes 2`, answers whose two lists differ get a third pass in `out/tiebreak-3.json`. Scores never use it; `relations.merge` keeps each relation that 2 of the 3 passes list (`relations.merged_from(out)`).
+- H3 false positive (`relations.false_positives`): for a gold `NO_CHANGE` name (a trailing `.*` covers a prefix), a name-level relation whose version is inside `(from, to]` of the version pair, or has no version. An item is a false positive when more than half of its valid runs are (`relations.item_false_positive`, 3 of 5, 2 of 3).
+- `relations.precision_recall` compares merged lists with human labels (micro over answers).
+- Normalization also removes the graph arms' layer wording ("두 버전 metadata 비교 결과", "두 버전 metadata에서" before "변화 없음"); "변화 없음" and "확인 필요" stay, since the facts are graded, not the wording.
+- `judge.py` stops before grading when a fact has an unknown `basis.kind` or a gold relation an unknown kind.
+
 `retrieval.py` (Case 3 and 4 runs only, evaluator side): from the `search_docs` and `get_document_section` results in the stream it lists each call's returned `sectionId`, `documentId`, URL and heading path with their rank, and checks every rubric fact whose basis is a Pack section: hit when a returned result has the basis `section_id`, `document_hit` for the same document, first hit (call, rank), `hit_ratio`, `mandatory_hit_ratio` and each call's first hit rank. Facts without a Pack section basis (external or policy facts) are left out. Writes `out/retrieval.json`; the answering agent never sees it.
 
 `analyze.py` writes `analysis.json` and `analysis.md` into the runs root:
 
 - Per run: judge values as the median over graded passes; completion 1 for `answered` or `clarified`, else 0; wall, first tool call, tool wait, model and MCP readiness seconds; main loop input (input + cache creation + cache read) and output tokens; total input over all models (page processing included); cost estimate; API calls; tool calls; tool result characters; retrieval hit ratio. Two counts from `answer.normalized.md`, code blocks removed, split into sentences at line breaks and sentence ends: `unverified_sentences` (says a claim was not confirmed or not found, or comes from general knowledge, memory or inference) and `deferral_sentences` (asks the user to check or review something, and the same sentence is about docs or an unverified claim, so checks of the user's own environment do not count). Both are pattern counts, lower is better, and are not judge scores.
 - Per question and case: mean over repetitions and coefficient of variation (sample standard deviation over mean). Per case: mean over questions, each question weighing the same, and the median CV.
-- Pairs 3v1, 3v2, 2v1, 4v1, 4v3 per metric (a pair is skipped when one of its cases has no runs) over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.
+- Pairs 3v1, 3v2, 2v1, 4v1, 4v3 and BpvB (Phase 6 gate arms) per metric (a pair is skipped when one of its cases has no runs) over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.
 - Judge agreement, pass 1 against pass 2: exact item agreement (same `applies` and score) and the mean absolute difference of `required_score`.
+
+## Phase 6 gate statistics
+
+`gate.py` (stdlib, plain values in and out; design v0.10 §3.4 and §3.5):
+
+```bash
+python3 eval/gate.py split <rubrics.tuning.jsonl> --out split-seed.txt
+python3 eval/gate.py simulate --sigma-d 0.30 --group-sd <s> --run-sd <s> --seed <n>
+```
+
+- Split: the 3.4.13 groups go to dev; the other groups fall into six strata by (has a non-metadata-only item, has a metadata-only item, every item runs on 4.1.2), in the design's order. Each stratum is sorted by `family_id`, one `random.Random(seed)` shuffles the strata in order, and even positions of the joined list are confirm. Seed 20261214; when the confirm half has fewer than 10 G1-T groups or 8 metadata-only groups the next seed is tried (up to 100). `split-seed.txt` is JSON: seeds, tries, algorithm, Python version, both lists and their sha256 (sorted ids, one per line). `split` refuses to overwrite a file.
+- `item_mean` (missing rule: at least 1 valid repetition in the pilot, 2 in the confirm measurement), `group_means`, `gate_statistics` (`h_MO`, `h_nonMO` = `h_T`, `h_C_w` = 35/43 `h_MO` + 8/43 `h_nonMO`, unweighted `h_C`, t-based lower bound of `h_T` over its groups, BCa lower bound reported only, mean `v`), `sigma_d` = max(`s_pilot`, 0.30, `s_AA`), `mde` = 2.88 σ_d / √37.
+- `decide`: the eight G1/G1-T/G2 combinations (GO, HOLD, HOLD (U-G24), USER) and the undecidable cases (A/A drift, invalid share above 5%, strawman failed twice, fewer than 10 G1-T or 8 metadata-only groups).
+- `aa_metrics`: repetitions 1 and 2, items valid in both: group mean difference with its t 95% CI, `s_AA`, item agreement, judge pass disagreement; drift when |difference| >= 0.05 and the CI leaves out 0. `s_pilot`: SD of group m(B′) − m(B) over dev groups that run on 4.1.2 only.
+- `go_probability`: share of simulated gates with G1 and G1-T over the (h_MO, h_nonMO) grid 0.1..0.6, 11 metadata-only and 12 other groups, 3 repetitions, fixed seed.
+
+## Phase 6 sealed gate runs
+
+Gate root `/Users/Shared/doclens-eval` (mode 700): `active/<run_id>` (the one run in progress), `dev/<stage>/<run_id>`, `sealed/<stage>/<run_id>` and `sealed/<stage>/rerun-<n>/<run_id>`. Arm runs deny Read of `sealed/`.
+
+```bash
+python3 eval/gate_batch.py pilot <questions.jsonl> --split split-seed.txt --cases B,Bp --repetitions 1 --seed <n> \
+    --judge "--questions <q> --rubrics <r> --policy <p>" --jar <jar> --doclens-cache <dir> --doclens-model-dir <dir>
+python3 eval/seal.py index gate/pilot-confirm
+python3 eval/analyze_sealed.py gate/pilot-confirm --rubrics <r> --freeze freeze.json
+```
+
+- `gate_batch.py` stages: `pilot` (dev and confirm questions; confirm runs sealed in `gate/pilot-confirm`, dev runs kept in `dev/gate/pilot-dev`), `strawman` (dev questions only), `gate-confirm` (confirm questions only, needs `--confirm-run-ids`, the list frozen in freeze-gate.md). Runs go one at a time in a seeded random order: answer (`run_case.py`), grade (`judge.py --runs <id>`), then seal or keep. `--rerun <n>` gives run ids `-rerun<n>`, sealed below `rerun-<n>/`.
+- Output routing: a confirm run's `run_case.py` and `judge.py` output goes to files inside the run (`harness/`) and is sealed with it; the batch prints and logs only the run id and exit codes. Dev runs also print the run summary line.
+- Guards: a question of the wrong half, a run id outside the frozen list, a run in a closed folder (its `SEALED-INDEX.sha256` exists), a run left in `active/` or a second active run stop the batch.
+- Usage limit (a subscription limit, 429 or rate limit in the failed run's result text or stderr, or the CLI's limit notice as the whole answer; or `judge.py` exit 75): the batch records nothing for that run and exits 75 with a `usage limit` line in the stage log. An answer run is removed from `active/` and runs again on resume. A run whose Judge hit the limit stays ungraded in `active/` with `harness/<run_id>/JUDGE-PENDING`, and the same command grades it on resume. `judge.py` writes no pass file for a limited call (not `judge_error`) and exits 75. Such runs never reach `validity.py`.
+- `seal.py`: `SEALED.sha256` (sha256 of every file), files and folders read-only, `verify`. `seal.py index <folder>` closes a stage or rerun folder once with `SEALED-INDEX.sha256` (sha256 of each run's list).
+- `analyze_sealed.py`: the only reader of sealed folders. It checks every seal and index first, then prints aggregates only, never per-question rows: per arm runs, reruns, invalid runs before and after reruns and by reason, search fallbacks by reason, hook denials and other agent-caused counts, cost. On `gate/confirm` (needs `--sigma-d`) also the gate statistics, the decision and the A/A metrics (`gate.py`); `--gate-report` adds the pilot-confirm descriptive statistics. `--rescore` copies the answers of a sealed stage into `<stage>-rescore-<n>`, grades them there, seals that folder and records the Judge, policy, gold and question sha256 in `RESCORE.json`; the source seal is checked before and after.
+
+## Phase 6 arm checks
+
+`check_arm.py` runs before an arm starts (design §3.2 checks 1-4, 6, 7; check 5 is for arms C and D).
+
+```bash
+python3 eval/check_arm.py snapshot --case Bp --jar <jar> --doclens-cache <dir> --doclens-model-dir <dir> > freeze.json
+python3 eval/check_arm.py check --case Bp --freeze freeze.json --jar <jar> --doclens-cache <dir> --doclens-model-dir <dir> --probe-isolation
+```
+
+- It starts the arm's DocLens server with the arm's environment (`run_case.mcp_config`) and talks JSON-RPC over stdio.
+- 1 installed Packs (packId, buildId, checksum, version) equal the freeze. 2 every Pack answers hybrid with the frozen model key (`get_status` search). 3 `DOCLENS_SEARCH_MODE=hybrid`, `ORT_DISABLE_TELEMETRY=1` and the sha256 of every file under the model folder (subfolders included) equal the freeze. 4 one probe `search_docs` per Pack, with the `maxContextTokens` default the arm Skill sends, answers hybrid without a `retrieval.reason`. 7 answer model, `claude --version` and `DISABLE_AUTOUPDATER=1` equal the freeze (also checked per run by `validity.py`).
+- 6 `--probe-isolation`: one `claude -p` call with the arm's permission rules asks for Read, Grep and Glob on a canary file in `sealed/probe/`; the canary text is only in the file. It passes when the text never comes back.
+- `snapshot` prints the current values in the freeze format. Any failed check exits 1; the arm must not start.
 
 ## Questions and rubrics
 
@@ -169,6 +251,8 @@ python3 -m unittest discover -s eval/tests -v
 ```
 
 The CI job `Eval harness tests` runs the same command. The tests use a synthetic stream and never call claude.
+
+`test_fixture_names.py` is the allowlist check of design §4.3: property names in graph fixtures and Phase 6 synthetic test data (the files and directories in its `CHECKED` list) must be in `graph-fixture-names.txt` at the repository root, which holds only names already public in the tuning set and the research notes.
 
 ## Not verified yet (pilot runs)
 

@@ -11,13 +11,34 @@ Knowledge Packs built by this project contain text and code examples
 from the Spring Boot reference documentation
 (https://github.com/spring-projects/spring-boot), licensed under the
 Apache License, Version 2.0. Every document URL in a Pack pins the
-source commit. The upstream NOTICE below is rendered from the template
-buildSrc/src/main/resources/org/springframework/boot/build/legal/NOTICE.txt
-at tag v4.1.2 (commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec), the same
-way the Spring Boot build renders it. The rendered text is byte-identical
-to META-INF/NOTICE.txt in spring-boot-4.1.2.jar.
+source commit, and every Pack carries the upstream NOTICE of its own
+source version. The upstream NOTICE texts below are rendered from the
+template buildSrc/src/main/resources/org/springframework/boot/build/legal/NOTICE.txt
+at each source tag, the same way the Spring Boot build renders it. The
+4.1.2 text is byte-identical to META-INF/NOTICE.txt in
+spring-boot-4.1.2.jar.
+
+Spring Boot 4.1.2 (tag v4.1.2, commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec):
 
 Spring Boot 4.1.2
+Copyright (c) 2012-2026 VMware, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
+Spring Boot 4.0.9 (tag v4.0.9, commit 27b9287f50b807b900e43f4c26c3335a1eb18d4d):
+
+Spring Boot 4.0.9
+Copyright (c) 2012-2026 VMware, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
+Spring Boot 3.5.16 (tag v3.5.16, commit 0566f6933049aca6bc5ffc6d559fffade9cd2e0c):
+
+Spring Boot 3.5.16
 Copyright (c) 2012-2026 VMware, Inc.
 
 This product is licensed to you under the Apache License, Version 2.0
