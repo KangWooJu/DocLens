@@ -6,6 +6,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -30,7 +31,7 @@ public class S3MockTestConfiguration {
 
     private static final int PORT = 9090;
 
-    /** 시험 bucket이 미리 있는 S3Mock 컨테이너, 시작 전 */
+    /** 시험 bucket이 미리 있는 S3Mock 컨테이너, 시작 전, HTTP 200 응답까지 대기 */
     public static GenericContainer<?> container() {
 
         return new GenericContainer<>(IMAGE)
@@ -38,7 +39,10 @@ public class S3MockTestConfiguration {
                 .withEnv(
                         "COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS",
                         BUCKET
-                );
+                )
+                .waitingFor(Wait
+                        .forHttp("/" + BUCKET)
+                        .forPort(PORT));
     }
 
     /** 시작한 컨테이너의 HTTP endpoint */
