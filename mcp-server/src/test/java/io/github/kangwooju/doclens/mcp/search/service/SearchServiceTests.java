@@ -245,6 +245,50 @@ class SearchServiceTests {
         }
     }
 
+    @Test
+    @DisplayName("상한을 채우는 다른 종류 청크가 앞서도 documentTypes 조건의 상한 전 적용")
+    void filtersBeforeCap() {
+
+        TestPacks.Builder builder = TestPacks
+                .builder()
+                .document(
+                        "reference-doc",
+                        DocumentType.REFERENCE
+                );
+
+        for (int index = 0; index < 51; index++) {
+            builder
+                    .chunk("spring spring short text " + index);
+        }
+
+        builder
+                .document(
+                        "guide-doc",
+                        DocumentType.GUIDE
+                )
+                .chunk("spring " + "filler "
+                        .repeat(60));
+
+        try (SearchFixtures search = install(builder)) {
+            List<ChunkHit> guideOnly = candidates(
+                    search,
+                    "spring",
+                    List
+                            .of("guide")
+            );
+
+            assertEquals(
+                    List
+                            .of(TestPacks
+                                    .id("chunk:guide-doc:0")),
+                    guideOnly
+                            .stream()
+                            .map(ChunkHit::chunkId)
+                            .toList()
+            );
+        }
+    }
+
     // builder Pack 설치와 검색 계층 조립
     private SearchFixtures install(TestPacks.Builder builder) {
 
