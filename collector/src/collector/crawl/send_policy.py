@@ -157,7 +157,7 @@ def next_host_state(
     return HostUpdate(
         HostState(
             consecutive_failures=0,
-            circuit_level=current.circuit_level,
+            circuit_level=0,
             half_open=False,
             throttle_level=0 if succeeded else current.throttle_level,
         ),

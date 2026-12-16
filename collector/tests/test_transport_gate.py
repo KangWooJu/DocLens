@@ -441,7 +441,7 @@ def test_circuit_opens_after_global_requests_41_to_45_fail(
     assert 1.5 < deferrals[0].delay_seconds <= 2.0
     assert server.total() == 51 == len(sends(pg))
     assert [row[2:] for row in sends(pg)].count((502, None)) == 5
-    assert host_state(pg) == (0, 1, False, 0)
+    assert host_state(pg) == (0, 0, False, 0)
 
 
 def test_revoked_source_and_lost_lease_stop_before_sending(
