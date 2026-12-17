@@ -27,7 +27,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 3.5.16, 4.0.9, 4.1.2 고정본 세 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 Spring Boot 3.5.16, 4.0.9, 4.0.10, 4.1.2, 4.1.3, 4.2.0 고정본 세 파일씩, source.json 값과 파일 sha256이 같음")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -43,12 +43,21 @@ class LegalCopyStoreTests {
                                 "spring-boot-3.5.16/LICENSE.txt",
                                 "spring-boot-3.5.16/NOTICE.txt",
                                 "spring-boot-3.5.16/source.json",
+                                "spring-boot-4.0.10/LICENSE.txt",
+                                "spring-boot-4.0.10/NOTICE.txt",
+                                "spring-boot-4.0.10/source.json",
                                 "spring-boot-4.0.9/LICENSE.txt",
                                 "spring-boot-4.0.9/NOTICE.txt",
                                 "spring-boot-4.0.9/source.json",
                                 "spring-boot-4.1.2/LICENSE.txt",
                                 "spring-boot-4.1.2/NOTICE.txt",
-                                "spring-boot-4.1.2/source.json"
+                                "spring-boot-4.1.2/source.json",
+                                "spring-boot-4.1.3/LICENSE.txt",
+                                "spring-boot-4.1.3/NOTICE.txt",
+                                "spring-boot-4.1.3/source.json",
+                                "spring-boot-4.2.0/LICENSE.txt",
+                                "spring-boot-4.2.0/NOTICE.txt",
+                                "spring-boot-4.2.0/source.json"
                         ),
                 List
                         .copyOf(store
@@ -64,6 +73,18 @@ class LegalCopyStoreTests {
         assertTrue(pinned(
                 "4.0.9",
                 "27b9287f50b807b900e43f4c26c3335a1eb18d4d"
+        ));
+        assertTrue(pinned(
+                "4.0.10",
+                "11f15d886f9c4547ad9771675532d66640328bce"
+        ));
+        assertTrue(pinned(
+                "4.1.3",
+                "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8"
+        ));
+        assertTrue(pinned(
+                "4.2.0",
+                "3a36e91f4d92d2e5986092baf8fa1e4848098f01"
         ));
         assertEquals(
                 "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec",
