@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -14,6 +15,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -27,6 +31,7 @@ import io.github.kangwooju.doclens.core.pack.exception.PackValidationException;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
 import io.github.kangwooju.doclens.core.pack.support.PackFiles;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
+import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
 import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +42,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 캐시에 설치된 Pack 탐색
  * packId마다 publication.json 발행 번호가 큰 Build부터 검증해 최대 두 Build만 열기
+ * packId끼리는 병렬로 열고 결과는 packId 이름 순으로 합치기
+ * 전체 검증을 통과한 파일은 Build 디렉터리에 sha256과 서버 버전 기록, 기록이 맞으면 다음 기동의 무거운 검사 생략
  */
 @Slf4j
 @Component
@@ -46,6 +53,14 @@ public class InstalledPackStore {
     private static final int BUILDS_PER_PACK = 2;
 
     private static final String PUBLICATION_FILE = "publication.json";
+
+    private static final String RECORD_FILE = "validated.json";
+
+    private static final int MAX_SCAN_THREADS = 8;
+
+    // 검증 기록을 믿는 정식 출시 버전, dev와 -SNAPSHOT 제외
+    private static final Pattern RELEASE_VERSION = Pattern
+            .compile("[0-9]+\\.[0-9]+\\.[0-9]+");
 
     private static final Pattern PACK_FILE_NAME = Pattern
             .compile("([0-9a-f]{64})\\.pack");
@@ -58,6 +73,8 @@ public class InstalledPackStore {
             .build();
 
     private final CacheDirectory cacheDirectory;
+
+    private final ServerIdentity serverIdentity;
 
     /** 캐시의 설치 Pack을 훑어 연 스냅숏, 공개 전까지 호출자가 닫기 책임 */
     public PackSnapshot scan() {
@@ -74,13 +91,43 @@ public class InstalledPackStore {
             return new PackSnapshot(found);
         }
 
+        List<Future<Map<InstalledPack, PackReader>>> scans = new ArrayList<>();
+
         try {
             Path realRoot = realPath(packsRoot);
+            List<Path> packDirectories = directories(packsRoot);
 
-            for (Path packDirectory : directories(packsRoot)) {
-                scanPack(
+            // close()가 모든 작업 종료까지 대기
+            try (ExecutorService executor = Executors
+                    .newFixedThreadPool(
+                            scanThreads(packDirectories
+                                    .size()),
+                            Thread
+                                    .ofPlatform()
+                                    .name(
+                                            "pack-scan-",
+                                            1
+                                    )
+                                    .factory()
+                    )) {
+                for (Path packDirectory : packDirectories) {
+                    scans
+                            .add(executor
+                                    .submit(() -> scanAlone(
+                                            realRoot,
+                                            packDirectory
+                                    )));
+                }
+            }
+
+            for (int index = 0; index < packDirectories
+                    .size(); index++) {
+                merge(
                         realRoot,
-                        packDirectory,
+                        packDirectories
+                                .get(index),
+                        result(scans
+                                .get(index)),
                         found
                 );
             }
@@ -88,6 +135,15 @@ public class InstalledPackStore {
             found
                     .values()
                     .forEach(PackReader::close);
+            // 합치지 못한 작업의 Reader, 이미 닫은 Reader의 재닫기는 무해
+            scans
+                    .stream()
+                    .filter(scan -> scan
+                            .state() == Future.State.SUCCESS)
+                    .forEach(scan -> scan
+                            .resultNow()
+                            .values()
+                            .forEach(PackReader::close));
 
             throw exception;
         }
@@ -188,8 +244,230 @@ public class InstalledPackStore {
     ) {
     }
 
+    /**
+     * 전체 검증을 통과한 Pack 파일의 기록을 Build 디렉터리에 원자 쓰기
+     * 정식 출시 버전이 아니면 쓰지 않음, 쓰기 실패는 기록만 남김
+     */
+    public void writeRecord(
+            Path packFile,
+            String checksum
+    ) {
+
+        String version = releaseVersion();
+
+        if (version == null) {
+            return;
+        }
+
+        Path buildDirectory = packFile
+                .getParent();
+        Path temp = null;
+
+        try {
+            temp = Files
+                    .createTempFile(
+                            buildDirectory,
+                            "validated-",
+                            ".tmp"
+                    );
+            Files
+                    .writeString(
+                            temp,
+                            JSON_MAPPER
+                                    .writeValueAsString(JSON_MAPPER
+                                            .createObjectNode()
+                                            .put(
+                                                    "checksum",
+                                                    checksum
+                                            )
+                                            .put(
+                                                    "validatorVersion",
+                                                    version
+                                            ))
+                    );
+            Files
+                    .move(
+                            temp,
+                            buildDirectory
+                                    .resolve(RECORD_FILE),
+                            StandardCopyOption.ATOMIC_MOVE
+                    );
+        } catch (IOException | JacksonException exception) {
+            log
+                    .warn(
+                            "cannot write validation record for {}: {}",
+                            packFile,
+                            exception
+                                    .getClass()
+                                    .getName()
+                    );
+            deleteQuietly(temp);
+        }
+    }
+
+    // 정식 출시 버전이면 그 값, 아니면 null
+    private String releaseVersion() {
+
+        String version = serverIdentity
+                .programVersion();
+
+        return version != null && RELEASE_VERSION
+                .matcher(version)
+                .matches()
+                        ? version
+                        : null;
+    }
+
+    // 기록의 sha256과 버전이 지금 파일과 서버 버전과 같은지, 없거나 읽지 못하면 false
+    private boolean recorded(
+            Path packFile,
+            String checksum
+    ) {
+
+        String version = releaseVersion();
+        Path record = packFile
+                .resolveSibling(RECORD_FILE);
+
+        if (version == null || !Files
+                .isRegularFile(
+                        record,
+                        LinkOption.NOFOLLOW_LINKS
+                )) {
+            return false;
+        }
+
+        try {
+            JsonNode json = JSON_MAPPER
+                    .readTree(Files
+                            .readString(record));
+
+            return json != null && checksum
+                    .equals(text(
+                            json,
+                            "checksum"
+                    ))
+                    && version
+                            .equals(text(
+                                    json,
+                                    "validatorVersion"
+                            ));
+        } catch (IOException | JacksonException exception) {
+            return false;
+        }
+    }
+
+    // 작업 스레드 수, CPU 수와 packId 수와 상한 중 작은 값
+    private static int scanThreads(int packCount) {
+
+        return Math
+                .max(
+                        1,
+                        Math
+                                .min(
+                                        MAX_SCAN_THREADS,
+                                        Math
+                                                .min(
+                                                        packCount,
+                                                        Runtime
+                                                                .getRuntime()
+                                                                .availableProcessors()
+                                                )
+                                )
+                );
+    }
+
+    // packId 하나만 따로 훑은 결과
+    private Map<InstalledPack, PackReader> scanAlone(
+            Path realRoot,
+            Path packDirectory
+    ) {
+
+        Map<InstalledPack, PackReader> scanned = new LinkedHashMap<>();
+
+        scanPack(
+                realRoot,
+                packDirectory,
+                scanned
+        );
+
+        return scanned;
+    }
+
+    // 따로 훑은 packId 결과를 found에 합치기, 앞 packId와 buildId가 겹치면 결과를 닫고 found 기준으로 다시 훑어 순차 결과 유지
+    private void merge(
+            Path realRoot,
+            Path packDirectory,
+            Map<InstalledPack, PackReader> scanned,
+            Map<InstalledPack, PackReader> found
+    ) {
+
+        boolean overlaps = scanned
+                .keySet()
+                .stream()
+                .anyMatch(pack -> found
+                        .keySet()
+                        .stream()
+                        .anyMatch(installed -> installed
+                                .buildId()
+                                .equals(pack
+                                        .buildId())));
+
+        if (!overlaps) {
+            found
+                    .putAll(scanned);
+            return;
+        }
+
+        scanned
+                .values()
+                .forEach(PackReader::close);
+        scanPack(
+                realRoot,
+                packDirectory,
+                found
+        );
+    }
+
+    // 끝난 작업의 결과, 실패면 원래 예외 다시 던지기
+    private static Map<InstalledPack, PackReader> result(Future<Map<InstalledPack, PackReader>> scan) {
+
+        if (scan
+                .state() == Future.State.SUCCESS) {
+            return scan
+                    .resultNow();
+        }
+
+        Throwable failure = scan
+                .exceptionNow();
+
+        if (failure instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+
+        if (failure instanceof Error error) {
+            throw error;
+        }
+
+        throw new IllegalStateException(failure);
+    }
+
+    // 예외 없는 파일 삭제
+    private static void deleteQuietly(Path file) {
+
+        if (file == null) {
+            return;
+        }
+
+        try {
+            Files
+                    .deleteIfExists(file);
+        } catch (IOException ignored) {
+            // 쓰기 실패 기록이 이미 있어 삭제 실패 무시
+        }
+    }
+
     // packId 하나에서 번호가 큰 Build 둘, 하나도 열리지 않으면 모름 Build 중 최근 둘 열기
-    private static void scanPack(
+    private void scanPack(
             Path realRoot,
             Path packDirectory,
             Map<InstalledPack, PackReader> found
@@ -254,7 +532,7 @@ public class InstalledPackStore {
     }
 
     // 후보를 순서대로 열어 최대 두 Build, 연 개수 반환
-    private static int openFirst(
+    private int openFirst(
             Path realRoot,
             List<Candidate> candidates,
             Map<InstalledPack, PackReader> found
@@ -376,7 +654,7 @@ public class InstalledPackStore {
     }
 
     // Pack 파일 하나 검사 후 found에 추가, 거절이나 읽기 실패 시 이유 기록과 false
-    private static boolean open(
+    private boolean open(
             Path realRoot,
             Candidate candidate,
             Map<InstalledPack, PackReader> found
@@ -438,11 +716,19 @@ public class InstalledPackStore {
             return false;
         }
 
+        // sha256이 이름과 같고 기록도 같은 sha256이면 무거운 검사 생략
+        boolean recorded = recorded(
+                file,
+                checksum
+        );
         PackReader reader;
 
         try {
-            reader = PackReader
-                    .open(file);
+            reader = recorded
+                    ? PackReader
+                            .openValidated(file)
+                    : PackReader
+                            .open(file);
         } catch (PackValidationException exception) {
             skip(
                     file,
@@ -451,6 +737,13 @@ public class InstalledPackStore {
                             .name()
             );
             return false;
+        }
+
+        if (!recorded) {
+            writeRecord(
+                    file,
+                    checksum
+            );
         }
 
         PackInfo info = reader

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
+import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.policy.VersionOrderPolicy;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore;
@@ -101,11 +102,16 @@ public final class UpdateRig implements AutoCloseable {
         PackInstallStore store = packInstallStore != null
                 ? packInstallStore
                 : new PackInstallStore(cacheDirectory);
+        // 설치 경로의 검증 기록까지 실제로 쓰는 출시 버전
+        InstalledPackStore installedPackStore = new InstalledPackStore(
+                cacheDirectory,
+                PackInstalls.RELEASE
+        );
 
         this.installedPackService = installedPackService != null
                 ? installedPackService
                 : new InstalledPackService(
-                        new InstalledPackStore(cacheDirectory),
+                        installedPackStore,
                         new VersionOrderPolicy()
                 );
         this.packSourceHandler = packSourceHandler;
@@ -122,7 +128,8 @@ public final class UpdateRig implements AutoCloseable {
                         new UpdateStateStore(
                                 cacheDirectory,
                                 store
-                        )
+                        ),
+                        installedPackStore
                 ),
                 properties,
                 queryEmbeddingService

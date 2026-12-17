@@ -50,8 +50,11 @@ final class PackValidator {
     private PackValidator() {
     }
 
-    // 전체 검증 순서 실행과 PackInfo 생성
-    static PackInfo validate(Connection connection) throws SQLException {
+    // 검증 순서 실행과 PackInfo 생성, full이 false면 무결성부터 논리 hash까지의 무거운 검사 생략
+    static PackInfo validate(
+            Connection connection,
+            boolean full
+    ) throws SQLException {
 
         try (Statement statement = connection
                 .createStatement()) {
@@ -60,28 +63,31 @@ final class PackValidator {
             Map<String, JsonNode> meta = readMeta(statement);
             requireVersions(meta);
             PackEmbedding embedding = requireMetaFields(meta);
-            requireIntegrity(statement);
-            requireConsistentContent(
-                    connection,
-                    statement,
-                    text(
-                            meta,
-                            PackMetaKey.DOC_VERSION
-                    )
-            );
-            requireVectors(
-                    connection,
-                    statement,
-                    embedding
-            );
-            requireSearchIndex(connection);
-            requireLogicalHash(
-                    connection,
-                    text(
-                            meta,
-                            PackMetaKey.LOGICAL_CONTENT_SHA256
-                    )
-            );
+
+            if (full) {
+                requireIntegrity(statement);
+                requireConsistentContent(
+                        connection,
+                        statement,
+                        text(
+                                meta,
+                                PackMetaKey.DOC_VERSION
+                        )
+                );
+                requireVectors(
+                        connection,
+                        statement,
+                        embedding
+                );
+                requireSearchIndex(connection);
+                requireLogicalHash(
+                        connection,
+                        text(
+                                meta,
+                                PackMetaKey.LOGICAL_CONTENT_SHA256
+                        )
+                );
+            }
 
             return new PackInfo(
                     text(

@@ -58,6 +58,7 @@ import io.github.kangwooju.doclens.mcp.update.Publications.Published;
 import io.github.kangwooju.doclens.mcp.update.UpdateRig;
 import io.github.kangwooju.doclens.mcp.update.dto.UpdateProperties;
 import io.github.kangwooju.doclens.mcp.update.store.PackInstallStore;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 가짜 S3를 상대로 한 시작 시 Pack 갱신 시험 */
@@ -155,7 +156,10 @@ class PackUpdateFacadeTests {
     @DisplayName("훑기 실패 시 빈 스냅숏 공개와 NOT_READY")
     void publishesEmptySnapshotWhenScanFails() {
 
-        InstalledPackStore failing = new InstalledPackStore(new CacheDirectory(cacheRoot)) {
+        InstalledPackStore failing = new InstalledPackStore(
+                new CacheDirectory(cacheRoot),
+                PackInstalls.DEV
+        ) {
 
             /** 늘 실패하는 훑기 대역 */
             @Override
@@ -303,6 +307,69 @@ class PackUpdateFacadeTests {
                         .resolve(second
                                 .objectKey())
                         .resolveSibling("publication.json"))
+        );
+        assertNoTemporaryFiles();
+    }
+
+    @Test
+    @DisplayName("2 새 Build 설치 경로: 받은 파일의 sha256과 서버 버전 검증 기록 쓰기")
+    void writesValidationRecordOnInstall() {
+
+        Published first = Publications
+                .build(1);
+        Publications
+                .serve(
+                        s3,
+                        first
+                );
+
+        // 훑기는 개발 빌드라 기록을 쓰지 않음, 기록이 있으면 설치 경로가 쓴 것
+        try (UpdateRig rig = new UpdateRig(
+                cacheRoot,
+                UpdateRig
+                        .properties(
+                                s3,
+                                TIMEOUT,
+                                PACK_ID
+                        ),
+                null,
+                new InstalledPackService(
+                        new InstalledPackStore(
+                                new CacheDirectory(cacheRoot),
+                                PackInstalls.DEV
+                        ),
+                        new VersionOrderPolicy()
+                )
+        )) {
+            rig
+                    .update();
+
+            assertState(
+                    rig,
+                    Readiness.READY,
+                    UpdateStatus.CURRENT
+            );
+        }
+
+        JsonNode record = JSON
+                .readTree(read(cacheRoot
+                        .resolve(first
+                                .objectKey())
+                        .resolveSibling("validated.json")));
+
+        assertEquals(
+                first
+                        .checksum(),
+                record
+                        .path("checksum")
+                        .asString()
+        );
+        assertEquals(
+                PackInstalls.RELEASE
+                        .programVersion(),
+                record
+                        .path("validatorVersion")
+                        .asString()
         );
         assertNoTemporaryFiles();
     }
