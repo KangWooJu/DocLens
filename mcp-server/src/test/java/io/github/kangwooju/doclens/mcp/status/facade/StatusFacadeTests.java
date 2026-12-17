@@ -45,7 +45,10 @@ class StatusFacadeTests {
                 );
 
         try (InstalledPackService service = new InstalledPackService(
-                new InstalledPackStore(new CacheDirectory(cacheRoot)),
+                new InstalledPackStore(
+                        new CacheDirectory(cacheRoot),
+                        PackInstalls.DEV
+                ),
                 new VersionOrderPolicy()
         )) {
             StatusFacade facade = new StatusFacade(

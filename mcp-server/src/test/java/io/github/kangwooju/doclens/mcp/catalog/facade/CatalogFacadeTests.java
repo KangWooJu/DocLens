@@ -258,7 +258,10 @@ class CatalogFacadeTests {
     private InstalledPackService service() {
 
         return new InstalledPackService(
-                new InstalledPackStore(new CacheDirectory(cacheRoot)),
+                new InstalledPackStore(
+                        new CacheDirectory(cacheRoot),
+                        PackInstalls.DEV
+                ),
                 new VersionOrderPolicy()
         );
     }

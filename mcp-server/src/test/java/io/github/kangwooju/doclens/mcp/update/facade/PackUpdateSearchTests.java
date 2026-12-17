@@ -90,7 +90,10 @@ class PackUpdateSearchTests {
         );
         AtomicReference<SearchStatus> atPublish = new AtomicReference<>();
         InstalledPackService service = new InstalledPackService(
-                new InstalledPackStore(new CacheDirectory(cacheRoot)),
+                new InstalledPackStore(
+                        new CacheDirectory(cacheRoot),
+                        PackInstalls.DEV
+                ),
                 new VersionOrderPolicy()
         ) {
 

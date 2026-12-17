@@ -18,9 +18,36 @@ at each source tag, the same way the Spring Boot build renders it. The
 4.1.2 text is byte-identical to META-INF/NOTICE.txt in
 spring-boot-4.1.2.jar.
 
+Spring Boot 4.2.0 (tag v4.2.0, commit 3a36e91f4d92d2e5986092baf8fa1e4848098f01):
+
+Spring Boot 4.2.0
+Copyright (c) 2012-2026 VMware, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
+Spring Boot 4.1.3 (tag v4.1.3, commit fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8):
+
+Spring Boot 4.1.3
+Copyright (c) 2012-2026 VMware, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
 Spring Boot 4.1.2 (tag v4.1.2, commit 634e6fd6bc2e475d745c0bdceb8e775864f7f2ec):
 
 Spring Boot 4.1.2
+Copyright (c) 2012-2026 VMware, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
+Spring Boot 4.0.10 (tag v4.0.10, commit 11f15d886f9c4547ad9771675532d66640328bce):
+
+Spring Boot 4.0.10
 Copyright (c) 2012-2026 VMware, Inc.
 
 This product is licensed to you under the Apache License, Version 2.0
