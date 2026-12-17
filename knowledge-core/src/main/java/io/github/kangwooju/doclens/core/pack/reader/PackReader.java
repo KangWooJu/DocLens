@@ -51,6 +51,30 @@ public final class PackReader implements AutoCloseable {
     /** Pack 파일 읽기 전용 열기와 전체 검증, 실패 시 이유와 함께 거절 */
     public static PackReader open(Path packFile) {
 
+        return open(
+                packFile,
+                true
+        );
+    }
+
+    /**
+     * 같은 파일이 이미 전체 검증을 통과한 기록이 있을 때의 열기
+     * 무결성, 내용 일치, 벡터, 검색 색인, 논리 hash 재검사 생략, 헤더와 메타 검사는 유지
+     */
+    public static PackReader openValidated(Path packFile) {
+
+        return open(
+                packFile,
+                false
+        );
+    }
+
+    // 읽기 전용 열기와 검증, full이 false면 무거운 검사 생략
+    private static PackReader open(
+            Path packFile,
+            boolean full
+    ) {
+
         if (!Files
                 .isRegularFile(
                         packFile,
@@ -67,7 +91,10 @@ public final class PackReader implements AutoCloseable {
         try {
             connection = readOnlyConnection(packFile);
             PackInfo info = PackValidator
-                    .validate(connection);
+                    .validate(
+                            connection,
+                            full
+                    );
 
             return new PackReader(
                     connection,
