@@ -243,6 +243,9 @@ def probe(
         ("4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", "documentation/spring-boot-docs/", [1 + 89, 862]),
         ("4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", "documentation/spring-boot-docs/", [1 + 85, 810]),
         ("3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", "spring-boot-project/spring-boot-docs/", [1 + 83, 783]),
+        ("4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", "documentation/spring-boot-docs/", [1 + 85, 811]),
+        ("4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", "documentation/spring-boot-docs/", [1 + 89, 863]),
+        ("4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", "documentation/spring-boot-docs/", [1 + 89, 867]),
     ],
 )
 def test_committed_git_registry_file_imports_two_blocked_path_lists(
