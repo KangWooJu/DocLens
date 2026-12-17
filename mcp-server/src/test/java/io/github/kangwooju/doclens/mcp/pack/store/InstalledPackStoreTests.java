@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.mcp.pack.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -9,15 +10,25 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 
 import ch.qos.logback.classic.Logger;
@@ -26,9 +37,12 @@ import ch.qos.logback.core.read.ListAppender;
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.core.pack.support.PackFiles;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
+import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("설치 Pack 탐색")
 class InstalledPackStoreTests {
@@ -42,6 +56,14 @@ class InstalledPackStoreTests {
     private static final String BUILD_4 = "44444444-4444-4444-8444-444444444444";
 
     private static final String BUILD_5 = "55555555-5555-4555-8555-555555555555";
+
+    private static final String RECORD_FILE = "validated.json";
+
+    private static final String CHECKSUM_PLACEHOLDER = "<checksum>";
+
+    private static final JsonMapper JSON = JsonMapper
+            .builder()
+            .build();
 
     @TempDir
     Path cacheRoot;
@@ -578,6 +600,380 @@ class InstalledPackStoreTests {
         }
     }
 
+    @Test
+    @DisplayName("sha256과 버전이 맞는 검증 기록이 있으면 무거운 검사 생략")
+    void skipsHeavyChecksWithMatchingRecord() throws IOException, SQLException {
+
+        Path file = tampered();
+
+        try (PackSnapshot snapshot = scan(PackInstalls.RELEASE)) {
+            assertTrue(snapshot
+                    .installed()
+                    .isEmpty());
+        }
+
+        assertFalse(Files
+                .exists(file
+                        .resolveSibling(RECORD_FILE)));
+
+        writeRecord(
+                file,
+                "{\"checksum\":\"" + PackFiles
+                        .sha256(file) + "\",\"validatorVersion\":\"1.0.0\"}"
+        );
+
+        // 논리 hash를 바꾼 파일이 열리면 논리 hash 재계산을 건너뛴 것
+        try (PackSnapshot snapshot = scan(PackInstalls.RELEASE)) {
+            assertEquals(
+                    1,
+                    snapshot
+                            .installed()
+                            .size()
+            );
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("fullValidationRecords")
+    @DisplayName("검증 기록이 없거나 깨졌거나 sha256, 버전이 다르거나 개발 빌드면 전체 검증")
+    void validatesFullyWithoutMatchingRecord(
+            String label,
+            String record,
+            ServerIdentity identity
+    ) throws IOException, SQLException {
+
+        Path file = tampered();
+
+        if (record != null) {
+            writeRecord(
+                    file,
+                    record
+                            .replace(
+                                    CHECKSUM_PLACEHOLDER,
+                                    PackFiles
+                                            .sha256(file)
+                            )
+            );
+        }
+
+        // 논리 hash를 바꾼 파일이 거절되면 전체 검증을 한 것
+        try (PackSnapshot snapshot = scan(identity)) {
+            assertTrue(snapshot
+                    .installed()
+                    .isEmpty());
+        }
+    }
+
+    @Test
+    @DisplayName("전체 검증 통과 시 출시 버전은 sha256과 버전 기록 원자 쓰기, 개발 빌드는 쓰지 않음")
+    void writesRecordAfterFullValidation() {
+
+        Path file = build(BUILD_1);
+        Path record = file
+                .resolveSibling(RECORD_FILE);
+
+        try (PackSnapshot snapshot = scan(PackInstalls.DEV)) {
+            assertEquals(
+                    1,
+                    snapshot
+                            .installed()
+                            .size()
+            );
+        }
+
+        assertFalse(Files
+                .exists(record));
+
+        try (PackSnapshot snapshot = scan(PackInstalls.RELEASE)) {
+            assertEquals(
+                    1,
+                    snapshot
+                            .installed()
+                            .size()
+            );
+        }
+
+        JsonNode json = JSON
+                .readTree(record
+                        .toFile());
+
+        assertEquals(
+                PackFiles
+                        .sha256(file),
+                json
+                        .path("checksum")
+                        .asString()
+        );
+        assertEquals(
+                "1.0.0",
+                json
+                        .path("validatorVersion")
+                        .asString()
+        );
+        assertEquals(
+                Set
+                        .of(
+                                file
+                                        .getFileName()
+                                        .toString(),
+                                RECORD_FILE
+                        ),
+                fileNames(file
+                        .getParent())
+        );
+    }
+
+    @Test
+    @DisplayName("기록 뒤 내용이 바뀐 파일은 남은 기록과 무관하게 이름과 다른 sha256으로 거절")
+    void rejectsChangedFileWithStaleRecord() throws IOException {
+
+        Path file = build(BUILD_1);
+
+        try (PackSnapshot snapshot = scan(PackInstalls.RELEASE)) {
+            assertEquals(
+                    1,
+                    snapshot
+                            .installed()
+                            .size()
+            );
+        }
+
+        assertTrue(Files
+                .isRegularFile(file
+                        .resolveSibling(RECORD_FILE)));
+
+        Files
+                .write(
+                        file,
+                        new byte[] {0},
+                        StandardOpenOption.APPEND
+                );
+
+        try (PackSnapshot snapshot = scan(PackInstalls.RELEASE)) {
+            assertTrue(snapshot
+                    .installed()
+                    .isEmpty());
+        }
+    }
+
+    @Test
+    @DisplayName("여러 packId 병렬 훑기 결과가 순차 훑기와 같은 packId 이름 순서, Build 선택, 겹친 buildId 처리")
+    void parallelScanKeepsSequentialResult() {
+
+        List<String> expected = new ArrayList<>();
+
+        for (int pack = 1; pack <= 5; pack++) {
+            String version = pack + ".0.0";
+
+            publishBuild(
+                    version,
+                    buildId(
+                            pack,
+                            1
+                    ),
+                    1
+            );
+            publishBuild(
+                    version,
+                    buildId(
+                            pack,
+                            2
+                    ),
+                    3
+            );
+            publishBuild(
+                    version,
+                    buildId(
+                            pack,
+                            3
+                    ),
+                    2
+            );
+            expected
+                    .add("spring-boot-" + version + "-test/" + buildId(
+                            pack,
+                            2
+                    ));
+            expected
+                    .add("spring-boot-" + version + "-test/" + buildId(
+                            pack,
+                            3
+                    ));
+        }
+
+        // 앞 packId에서 이미 연 buildId라 번호가 가장 커도 거절되고 다음 번호 Build 선택
+        publishBuild(
+                "2.0.0",
+                buildId(
+                        1,
+                        2
+                ),
+                4
+        );
+
+        try (PackSnapshot snapshot = scan(PackInstalls.RELEASE)) {
+            assertEquals(
+                    expected,
+                    snapshot
+                            .installed()
+                            .stream()
+                            .map(pack -> pack
+                                    .packId() + "/" + pack
+                                            .buildId())
+                            .toList()
+            );
+        }
+    }
+
+    // 전체 검증을 하게 되는 기록과 서버 정보
+    private static Stream<Arguments> fullValidationRecords() {
+
+        String matching = "{\"checksum\":\"" + CHECKSUM_PLACEHOLDER + "\",\"validatorVersion\":\"%s\"}";
+
+        return Stream
+                .of(
+                        Arguments
+                                .of(
+                                        "기록 없음",
+                                        null,
+                                        PackInstalls.RELEASE
+                                ),
+                        Arguments
+                                .of(
+                                        "깨진 JSON",
+                                        "{not json",
+                                        PackInstalls.RELEASE
+                                ),
+                        Arguments
+                                .of(
+                                        "빈 파일",
+                                        "",
+                                        PackInstalls.RELEASE
+                                ),
+                        Arguments
+                                .of(
+                                        "다른 sha256",
+                                        "{\"checksum\":\"sha256:" + "0"
+                                                .repeat(64) + "\",\"validatorVersion\":\"1.0.0\"}",
+                                        PackInstalls.RELEASE
+                                ),
+                        Arguments
+                                .of(
+                                        "다른 버전",
+                                        matching
+                                                .formatted("0.9.0"),
+                                        PackInstalls.RELEASE
+                                ),
+                        Arguments
+                                .of(
+                                        "SNAPSHOT 버전",
+                                        matching
+                                                .formatted("1.1.0-SNAPSHOT"),
+                                        new ServerIdentity(
+                                                "doclens",
+                                                "1.1.0-SNAPSHOT",
+                                                "2025-06-18"
+                                        )
+                                ),
+                        Arguments
+                                .of(
+                                        "개발 빌드",
+                                        matching
+                                                .formatted("dev"),
+                                        PackInstalls.DEV
+                                )
+                );
+    }
+
+    // 논리 hash 기록만 바꾸고 새 sha256 이름으로 옮긴 파일, 전체 검증만 거절
+    private Path tampered() throws IOException, SQLException {
+
+        Path file = build(BUILD_1);
+
+        try (Connection connection = DriverManager
+                .getConnection("jdbc:sqlite:" + file);
+             Statement statement = connection
+                     .createStatement()) {
+            statement
+                    .executeUpdate("UPDATE pack_meta SET value = '\"sha256:" + "0"
+                            .repeat(64) + "\"' WHERE key = 'logicalContentSha256'");
+        }
+
+        return Files
+                .move(
+                        file,
+                        file
+                                .resolveSibling(PackFiles
+                                        .sha256(file)
+                                        .substring("sha256:"
+                                                .length()) + ".pack")
+                );
+    }
+
+    // Pack 파일 옆에 검증 기록 쓰기
+    private static void writeRecord(
+            Path packFile,
+            String json
+    ) throws IOException {
+
+        Files
+                .writeString(
+                        packFile
+                                .resolveSibling(RECORD_FILE),
+                        json,
+                        StandardCharsets.UTF_8
+                );
+    }
+
+    // 버전별 packId 아래 buildId 하나 설치와 발행 번호
+    private void publishBuild(
+            String version,
+            String buildId,
+            long publicationSequence
+    ) {
+
+        PackInstalls
+                .publish(
+                        PackInstalls
+                                .install(
+                                        cacheRoot,
+                                        pack()
+                                                .version(version)
+                                                .buildId(buildId)
+                                ),
+                        publicationSequence
+                );
+    }
+
+    // packId 번호와 Build 번호로 만든 UUID 모양 buildId
+    private static String buildId(
+            int pack,
+            int build
+    ) {
+
+        return "%08d-0000-4000-8000-%012d"
+                .formatted(
+                        pack,
+                        build
+                );
+    }
+
+    // 디렉터리 항목 이름 집합
+    private static Set<String> fileNames(Path directory) {
+
+        try (Stream<Path> entries = Files
+                .list(directory)) {
+            return entries
+                    .map(entry -> entry
+                            .getFileName()
+                            .toString())
+                    .collect(Collectors
+                            .toSet());
+        } catch (IOException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
     // 문서 하나, 청크 하나인 기본 Pack builder
     private static TestPacks.Builder pack() {
 
@@ -598,10 +994,19 @@ class InstalledPackStoreTests {
                 );
     }
 
-    // 시험 캐시 루트 기준 Store 훑기
+    // 시험 캐시 루트 기준 개발 빌드 Store 훑기
     private PackSnapshot scan() {
 
-        return new InstalledPackStore(new CacheDirectory(cacheRoot))
+        return scan(PackInstalls.DEV);
+    }
+
+    // 시험 캐시 루트와 서버 정보 기준 Store 훑기
+    private PackSnapshot scan(ServerIdentity identity) {
+
+        return new InstalledPackStore(
+                new CacheDirectory(cacheRoot),
+                identity
+        )
                 .scan();
     }
 

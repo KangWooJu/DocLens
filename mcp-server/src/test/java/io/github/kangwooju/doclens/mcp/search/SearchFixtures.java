@@ -4,6 +4,7 @@ import java.nio.file.Path;
 
 import io.github.kangwooju.doclens.embedding.onnx.fixture.TinyE5Fixture;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
+import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.policy.VersionOrderPolicy;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore;
@@ -106,7 +107,10 @@ public record SearchFixtures(
     ) {
 
         InstalledPackService installedPackService = new InstalledPackService(
-                new InstalledPackStore(new CacheDirectory(cacheRoot)),
+                new InstalledPackStore(
+                        new CacheDirectory(cacheRoot),
+                        PackInstalls.DEV
+                ),
                 new VersionOrderPolicy()
         );
         PackVectorStore packVectorStore = new PackVectorStore(properties);

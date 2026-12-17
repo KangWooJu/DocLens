@@ -8,11 +8,26 @@ import java.nio.file.Path;
 import io.github.kangwooju.doclens.core.pack.dto.PackMeta;
 import io.github.kangwooju.doclens.core.pack.dto.PackWriteResult;
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
+import io.github.kangwooju.doclens.mcp.global.mcp.dto.ServerIdentity;
 
 /**
  * 시험용 Pack을 캐시 설치 경로 `packs/<packId>/<buildId>/<sha256>.pack`에 놓는 도우미
  */
 public final class PackInstalls {
+
+    /** 검증 기록을 쓰지도 믿지도 않는 개발 빌드 서버 정보 */
+    public static final ServerIdentity DEV = new ServerIdentity(
+            "doclens",
+            "dev",
+            "2025-06-18"
+    );
+
+    /** 검증 기록을 쓰고 믿는 출시 서버 정보 */
+    public static final ServerIdentity RELEASE = new ServerIdentity(
+            "doclens",
+            "1.0.0",
+            "2025-06-18"
+    );
 
     // 정적 도우미 전용
     private PackInstalls() {

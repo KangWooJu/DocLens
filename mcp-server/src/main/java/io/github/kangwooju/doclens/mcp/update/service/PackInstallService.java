@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import io.github.kangwooju.doclens.core.pack.dto.PackInfo;
 import io.github.kangwooju.doclens.core.pack.exception.PackValidationException;
 import io.github.kangwooju.doclens.core.pack.reader.PackReader;
+import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore;
 import io.github.kangwooju.doclens.mcp.update.dto.ProbeResult;
 import io.github.kangwooju.doclens.mcp.update.dto.PublicationManifest;
 import io.github.kangwooju.doclens.mcp.update.dto.S3Reply;
@@ -29,7 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Pack 설치, 잠금, 임시 파일 정리, update-state.json
- * 임시 파일로 받아 크기, sha256, PackReader 검증 뒤 원자 이동, 마지막에 publication.json
+ * 임시 파일로 받아 크기, sha256, PackReader 검증 뒤 원자 이동과 검증 기록, 마지막에 publication.json
  */
 @Slf4j
 @Service
@@ -43,6 +44,8 @@ public class PackInstallService {
     private final PackInstallStore packInstallStore;
 
     private final UpdateStateStore updateStateStore;
+
+    private final InstalledPackStore installedPackStore;
 
     /** 상한 안에서 install.lock 잡기, 못 잡으면 null */
     public FileChannel lock(long deadlineNanos) throws IOException, InterruptedException {
@@ -199,7 +202,7 @@ public class PackInstallService {
         }
     }
 
-    /** 임시 파일을 PackReader로 검증하고 Reader를 닫은 뒤 설치 위치로 원자 이동, 실패 시 임시 파일 삭제 */
+    /** 임시 파일을 PackReader로 검증하고 Reader를 닫은 뒤 설치 위치로 원자 이동과 검증 기록, 실패 시 임시 파일 삭제 */
     public void verifyAndMove(
             PublicationManifest manifest,
             Path temp
@@ -247,6 +250,13 @@ public class PackInstallService {
                     .move(
                             temp,
                             packFile(manifest)
+                    );
+            // download()에서 manifest checksum과 대조한 파일
+            installedPackStore
+                    .writeRecord(
+                            packFile(manifest),
+                            manifest
+                                    .checksum()
                     );
         } catch (IOException exception) {
             throw new PackUpdateException(

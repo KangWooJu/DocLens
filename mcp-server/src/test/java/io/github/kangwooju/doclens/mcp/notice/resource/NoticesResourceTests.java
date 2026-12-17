@@ -22,6 +22,7 @@ import io.github.kangwooju.doclens.mcp.notice.NoticePacks;
 import io.github.kangwooju.doclens.mcp.notice.facade.NoticeFacade;
 import io.github.kangwooju.doclens.mcp.notice.helper.NoticeMarkdownHelper;
 import io.github.kangwooju.doclens.mcp.notice.repository.NoticeRepository;
+import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
 import io.github.kangwooju.doclens.mcp.pack.policy.VersionOrderPolicy;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
@@ -54,7 +55,10 @@ class NoticesResourceTests {
         NoticePacks
                 .install(cacheRoot);
         service = new InstalledPackService(
-                new InstalledPackStore(new CacheDirectory(cacheRoot)),
+                new InstalledPackStore(
+                        new CacheDirectory(cacheRoot),
+                        PackInstalls.DEV
+                ),
                 new VersionOrderPolicy()
         );
         resource = new NoticesResource(new NoticeFacade(
