@@ -35,7 +35,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 기술 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, 프로젝트의 공식 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> 지금 지원하는 문서는 **Spring Boot 4.1.2 Reference**입니다. 다른 프로젝트와 버전은 이후 릴리스에서 추가합니다.
+> 지금 지원하는 문서는 **Spring Boot Reference** 3.5.16, 4.0.10, 4.1.2, 4.1.3, 4.2.0입니다. 다른 프로젝트와 버전은 이후 릴리스에서 추가합니다.
 
 ## Quick Start
 
@@ -270,7 +270,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
 
-   공개 채널. 공개 Pack Release [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2)에 벡터가 든 발행 1이 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
+   공개 채널. 공개 Pack Release [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0)에 각각 벡터가 든 발행 1이 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
 
    프록시와 사내 CA. [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)의 Java 속성을 서버 등록에 넣습니다. 예: `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. JVM은 `Picked up JAVA_TOOL_OPTIONS`를 stderr에 쓰고 프로토콜 stdout에는 쓰지 않습니다.
 
