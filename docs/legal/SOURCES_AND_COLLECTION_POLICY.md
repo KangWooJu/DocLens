@@ -69,7 +69,9 @@ recorded, and its Pack is not uploaded and gets no publication number and no pub
   `COPY-TERMS.txt` next to the pinned copies, records it in every Pack
   (`sources[].documentCopyTerms`) and in the release NOTICE. Whenever the pinned copy changes,
   CI checks that the upstream file at the pinned commit has the recorded SHA-256 and contains
-  the paragraph unchanged.
+  the paragraph unchanged. In the searchable text the paragraph is one line, because the
+  AsciiDoc conversion joins its lines. The per-Build check accepts that line only when it
+  equals the pinned paragraph with each line break read as one space.
   DocLens Packs are free of charge.
 
 ## Adding another documentation source
