@@ -35,7 +35,7 @@
 DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 기술 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, 프로젝트의 공식 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
 
 > [!NOTE]
-> 지금 지원하는 문서는 **Spring Boot Reference** 3.5.16, 4.0.10, 4.1.2, 4.1.3, 4.2.0입니다. 다른 프로젝트와 버전은 이후 릴리스에서 추가합니다.
+> 지금 지원하는 문서는 **Spring Boot Reference** 3.5.16, 4.0.10, 4.1.2, 4.1.3, 4.2.0과 **Spring Framework Reference** 7.0.11, 7.1.0입니다. 다른 프로젝트와 버전은 이후 릴리스에서 추가합니다.
 
 ## Quick Start
 
@@ -56,14 +56,14 @@ DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 기술 문서를, 
 /doclens:research HTTP로 health 엔드포인트만 노출하려면 어떻게 하나요?
 ```
 
-Skill이 프로젝트의 Spring Boot 버전을 빌드 파일에서 읽고, 그 버전의 공식 문서에서 찾아 출처와 함께 답합니다. 연결되지 않으면 [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)를 봅니다.
+Skill이 프로젝트의 Spring Boot나 Spring Framework 버전을 읽고, 그 버전의 공식 문서에서 찾아 출처와 함께 답합니다. 연결되지 않으면 [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)를 봅니다.
 
 <details>
 <summary><b>설치 자세히 보기 (터미널 설치, 받는 파일, 업데이트)</b></summary>
 
 - 터미널에서 설치: `claude plugin marketplace add KangWooJu/DocLens`, `claude plugin install doclens@doclens`
 - 받는 위치: `~/.claude/plugins/data/doclens-doclens/`. 파일마다 [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock)에 고정한 바이트 크기와 SHA-256으로 확인합니다.
-- Pack: 서버가 이 저장소의 공개 GitHub Release에서 설치합니다.
+- Pack: 서버가 이 저장소의 공개 GitHub Release에서 설치합니다. 플러그인은 Spring Boot 4.1.2 Pack을 설치합니다. 다른 Pack을 쓰려면 [서버를 직접 등록](#mcp-서버-사용)하고 `DOCLENS_PACKS`에 적습니다.
 - 검색 모델(`intfloat/multilingual-e5-small`, 487,351,240 바이트)을 받지 않으려면 셸이나 Claude Code 설정의 `env`에 `DOCLENS_SKIP_MODEL=1`을 넣습니다. 그러면 검색은 BM25를 씁니다.
 - 업데이트: `/plugin marketplace update doclens`. 실행 중인 세션은 시작할 때의 버전을 그대로 씁니다.
 
@@ -164,7 +164,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 
 `/doclens:research <질문>`으로 실행합니다. Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md)이며, 에이전트에게 다음을 지시합니다.
 
-- **버전 확인.** Gradle이나 Maven 빌드 파일에서 Spring Boot 버전을 읽고, 그 정확한 버전이 설치됐는지 확인합니다. 다른 버전으로 바꾸지 않습니다.
+- **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전이 설치됐는지 확인합니다. 다른 버전으로 바꾸지 않습니다.
 - **검색.** `search_docs`로 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
 - **인용.** 주장마다 URL, 제목 경로, 버전을 적습니다.
 - **확인되지 않은 내용.** 답에 필요 없으면 빼고, 결론이 기대면 공식 출처에서만 웹으로 확인합니다(질문당 `WebSearch` 1회, `WebFetch` 2회). 그래도 남으면 답 끝의 "Further lookups" 목록에 적습니다.
@@ -270,7 +270,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
 
-   공개 채널. 공개 Pack Release [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0)에 각각 벡터가 든 발행 1이 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
+   공개 채널. 공개 Pack Release [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0), [`pack-spring-framework-7.0.11`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.0.11), [`pack-spring-framework-7.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.1.0)에 각각 벡터가 든 발행 1이 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
 
    프록시와 사내 CA. [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)의 Java 속성을 서버 등록에 넣습니다. 예: `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. JVM은 `Picked up JAVA_TOOL_OPTIONS`를 stderr에 쓰고 프로토콜 stdout에는 쓰지 않습니다.
 
@@ -376,7 +376,7 @@ DocLens 코드는 [Apache License 2.0](LICENSE)을 따릅니다. `v0.4.0`까지�
 배포했으며, 그 릴리스에 준 권리는 그대로 유지됩니다.
 
 - [LICENSE](LICENSE): DocLens 코드의 Apache License 2.0 전문.
-- [NOTICE](NOTICE): 필수 고지. Pack에 담긴 문서의 Spring Boot NOTICE를 포함합니다.
+- [NOTICE](NOTICE): 필수 고지. Pack에 담긴 문서의 Spring Boot와 Spring Framework NOTICE를 포함합니다.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): `mcp-server` jar에 묶인 라이브러리와 Java 런타임 압축 파일의 라이선스와 고지.
 - [Disclaimer](docs/legal/DISCLAIMER.md): 목적, 비제휴, 상표 귀속.
 - [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): Pack 내용의 출처와 수집 방식.
@@ -386,7 +386,8 @@ DocLens 코드는 [Apache License 2.0](LICENSE)을 따릅니다. `v0.4.0`까지�
 <summary>Pack 안의 문서</summary>
 
 Pack에는 [spring-projects/spring-boot](https://github.com/spring-projects/spring-boot)의 Spring Boot
-Reference 문서 본문과 예제 코드가 들어 있으며, Apache License 2.0을 따릅니다. DocLens는 AsciiDoc
+Reference와 [spring-projects/spring-framework](https://github.com/spring-projects/spring-framework)의
+Spring Framework Reference 문서 본문과 예제 코드가 들어 있으며, Apache License 2.0을 따릅니다. DocLens는 AsciiDoc
 원본을 변환해 섹션과 청크로 나눕니다. 모든 Pack에 이 출처 표기가 들어가고, 문서 URL마다 원본 커밋이
 고정됩니다.
 

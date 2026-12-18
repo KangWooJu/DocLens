@@ -35,7 +35,7 @@ Your agent asks the web about Spring Security 7. The web answers with a 2019 blo
 DocLens hands your agent the official technical docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
 
 > [!NOTE]
-> Covered today: the **Spring Boot reference documentation** for 3.5.16, 4.0.10, 4.1.2, 4.1.3 and 4.2.0. Later releases add other projects and versions.
+> Covered today: the **Spring Boot reference documentation** for 3.5.16, 4.0.10, 4.1.2, 4.1.3 and 4.2.0, and the **Spring Framework reference documentation** for 7.0.11 and 7.1.0. Later releases add other projects and versions.
 
 ## Quick Start
 
@@ -56,14 +56,14 @@ DocLens hands your agent the official technical docs for the exact version your 
 /doclens:research How do I expose only the health endpoint over HTTP?
 ```
 
-The skill reads the Spring Boot version from your build file, searches the official docs of that version and answers with sources. If it does not connect, see [If DocLens tools are missing](#if-doclens-tools-are-missing).
+The skill reads the Spring Boot or Spring Framework version from your project, searches the official docs of that version and answers with sources. If it does not connect, see [If DocLens tools are missing](#if-doclens-tools-are-missing).
 
 <details>
 <summary><b>Installation details (terminal install, downloaded files, updates)</b></summary>
 
 - Install from a terminal: `claude plugin marketplace add KangWooJu/DocLens`, then `claude plugin install doclens@doclens`.
 - Download location: `~/.claude/plugins/data/doclens-doclens/`. Each file is checked against the byte size and SHA-256 pinned in [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock).
-- Packs: the server installs them from this repository's public GitHub Releases.
+- Packs: the server installs them from this repository's public GitHub Releases. The plugin installs the Spring Boot 4.1.2 Pack. To use other Packs, register the server by hand and list them in `DOCLENS_PACKS` (see [Use the MCP server](#use-the-mcp-server)).
 - To skip the search model (`intfloat/multilingual-e5-small`, 487,351,240 bytes), set `DOCLENS_SKIP_MODEL=1` in your shell or in the `env` of your Claude Code settings. Searches then use BM25.
 - Update: `/plugin marketplace update doclens`. A running session keeps the version it started with.
 
@@ -166,7 +166,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 
 Run `/doclens:research <question>`. The skill text is [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md). It tells the agent to:
 
-- **Check the version.** Read the Spring Boot version from your Gradle or Maven build and confirm that exact version is installed. It never switches to another version.
+- **Check the version.** Pick Spring Boot or Spring Framework by what you ask, read that project's version from your Gradle or Maven build, and confirm that exact version is installed. It never switches to another version.
 - **Search.** Find hits with `search_docs` and widen them with `get_document_section`. Per question it stops at 6 calls of the two tools combined or 24,000 estimated tokens in total.
 - **Cite.** Give the URL, heading path and version for each claim.
 - **Handle what the docs do not confirm.** Drop it if the answer does not need it. If the conclusion depends on it, check official sources on the web (at most 1 `WebSearch` and 2 `WebFetch` per question). List whatever is still open under "Further lookups" at the end of the answer.
@@ -272,7 +272,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
 
-   Public channel. The public Pack Releases [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0) each hold publication 1 with vectors (`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). With `DOCLENS_CHANNEL_URL` the server reads the same manifests and Packs from Release `pack-<packId>` of that repository: `packs/<packId>/publications/<n>.json` becomes asset `publication-<n>.json` and `packs/<packId>/<buildId>/<sha256>.pack` becomes `<buildId>.<sha256>.pack`. It uses the JDK's `HttpURLConnection`, https only, and follows exactly one redirect, to `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; any other redirect fails with `REDIRECT_REFUSED`. The size, sha256 and content checks are the same as for S3. `packs/`, `tmp/`, `install.lock` and `update-state.json` then live under `<cache>/channels/<first 12 hex digits of the URL's SHA-256>/`, so switching between the channel and S3 keeps each one's installed Packs and never gives `MANIFEST_CHANGED`. Models and logs stay under `<cache>`. Switching from one S3 bucket to another still needs a different `DOCLENS_CACHE`.
+   Public channel. The public Pack Releases [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0), [`pack-spring-framework-7.0.11`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.0.11), [`pack-spring-framework-7.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.1.0) each hold publication 1 with vectors (`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). With `DOCLENS_CHANNEL_URL` the server reads the same manifests and Packs from Release `pack-<packId>` of that repository: `packs/<packId>/publications/<n>.json` becomes asset `publication-<n>.json` and `packs/<packId>/<buildId>/<sha256>.pack` becomes `<buildId>.<sha256>.pack`. It uses the JDK's `HttpURLConnection`, https only, and follows exactly one redirect, to `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; any other redirect fails with `REDIRECT_REFUSED`. The size, sha256 and content checks are the same as for S3. `packs/`, `tmp/`, `install.lock` and `update-state.json` then live under `<cache>/channels/<first 12 hex digits of the URL's SHA-256>/`, so switching between the channel and S3 keeps each one's installed Packs and never gives `MANIFEST_CHANGED`. Models and logs stay under `<cache>`. Switching from one S3 bucket to another still needs a different `DOCLENS_CACHE`.
 
    Proxy and corporate CA. Add the Java properties from [If DocLens tools are missing](#if-doclens-tools-are-missing) to the server registration, for example `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. The JVM prints `Picked up JAVA_TOOL_OPTIONS` on stderr, never on the protocol stdout.
 
@@ -378,7 +378,7 @@ DocLens code is licensed under the [Apache License 2.0](LICENSE). Releases up to
 `v0.4.0` were published under the MIT License, and those grants stay as they were.
 
 - [LICENSE](LICENSE): Apache License 2.0 for DocLens code.
-- [NOTICE](NOTICE): required notices, including the Spring Boot NOTICE for the documentation in Packs.
+- [NOTICE](NOTICE): required notices, including the Spring Boot and Spring Framework NOTICE texts for the documentation in Packs.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): licenses and notices of the libraries bundled in the `mcp-server` jar and of the Java runtime archives.
 - [Disclaimer](docs/legal/DISCLAIMER.md): purpose, non-affiliation and trademark attribution.
 - [Sources and collection policy](docs/legal/SOURCES_AND_COLLECTION_POLICY.md): where Pack content comes from and how it is collected.
@@ -388,7 +388,9 @@ DocLens code is licensed under the [Apache License 2.0](LICENSE). Releases up to
 <summary>Documentation inside Packs</summary>
 
 Packs contain text and code examples from the Spring Boot reference documentation in
-[spring-projects/spring-boot](https://github.com/spring-projects/spring-boot), licensed under the
+[spring-projects/spring-boot](https://github.com/spring-projects/spring-boot) and the Spring Framework
+reference documentation in
+[spring-projects/spring-framework](https://github.com/spring-projects/spring-framework), licensed under the
 Apache License 2.0. DocLens converts the AsciiDoc sources and splits them into sections and chunks.
 Every Pack carries this attribution, and every document URL pins the source commit.
 
