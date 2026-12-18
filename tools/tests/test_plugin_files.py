@@ -20,6 +20,7 @@ class PluginFilesTests(unittest.TestCase):
 
     def test_notice_carries_the_rendered_notice_of_every_pinned_source_version(self):
         notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+        headers = []
 
         for source in sorted((ROOT / "pipeline/src/main/resources/legal").glob("*/source.json")):
             pinned = json.loads(source.read_text(encoding="utf-8"))
@@ -31,10 +32,21 @@ class PluginFilesTests(unittest.TestCase):
 
             with self.subTest(project=pinned["project"], version=version):
                 # Versions with the same NOTICE text share one copy below their header lines
-                header = re.escape(f"(tag {pinned['tag']}, commit {pinned['commit']}):\n")
-                self.assertRegex(notice, header + r"(?:Spring \w+ \S+ \(tag \S+, commit \w{40}\):\n)*\n" + re.escape(rendered) + "\n")
+                name = {"spring-boot": "Spring Boot", "spring-framework": "Spring Framework"}[pinned["project"]]
+                header = f"{name} {version} (tag {pinned['tag']}, commit {pinned['commit']}):"
+                headers.append(header)
+                self.assertRegex(
+                    notice,
+                    r"(?m)^"
+                    + re.escape(header)
+                    + r"\n(?:Spring \w+ \S+ \(tag \S+, commit \w{40}\):\n)*\n"
+                    + re.escape(rendered.rstrip("\n"))
+                    + r"\n(?:\n|\Z)",
+                )
                 if "documentCopyTerms" in pinned:
                     self.assertIn((source.parent / "COPY-TERMS.txt").read_text(encoding="utf-8"), notice)
+
+        self.assertEqual(sorted(headers), sorted(re.findall(r"^Spring .+ \(tag .+\):$", notice, re.M)))
 
 
 if __name__ == "__main__":
