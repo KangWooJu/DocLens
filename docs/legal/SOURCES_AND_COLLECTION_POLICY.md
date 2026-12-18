@@ -20,8 +20,9 @@
   collection for this project, so citation links may point there only for people to read
   the rendered page.
 - When a Pack cannot confirm an answer, the Agent Skill lets the user's own agent read the
-  Spring Boot source on GitHub at the same version and then the docs.spring.io page of that
-  version (at most two fetches per question). That is a read for one user question, made by the
+  Spring Boot or Spring Framework source on GitHub at the same version and then the
+  docs.spring.io page of that version, or of its version line for Spring Framework (at most two
+  fetches per question). That is a read for one user question, made by the
   user's agent; it is not collection by DocLens and nothing from it goes into a Pack.
 
 ## Automated access
