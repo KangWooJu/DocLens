@@ -231,7 +231,9 @@ public class LegalGateService {
                                                     .documentId(),
                                             List
                                                     .of()),
-                            files
+                            files,
+                            copy == null ? "" : copy
+                                    .copyTermsText()
                     )) {
                 unpreserved
                         .add(source
