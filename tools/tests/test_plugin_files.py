@@ -1,6 +1,7 @@
 """The plugin directory is copied alone into the Claude Code plugin cache, so it carries byte-equal LICENSE and NOTICE."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -29,7 +30,9 @@ class PluginFilesTests(unittest.TestCase):
                 rendered = rendered.replace("${copyright}", pinned["copyrightYear"])
 
             with self.subTest(project=pinned["project"], version=version):
-                self.assertIn(f"(tag {pinned['tag']}, commit {pinned['commit']}):\n\n{rendered}\n", notice)
+                # Versions with the same NOTICE text share one copy below their header lines
+                header = re.escape(f"(tag {pinned['tag']}, commit {pinned['commit']}):\n")
+                self.assertRegex(notice, header + r"(?:Spring \w+ \S+ \(tag \S+, commit \w{40}\):\n)*\n" + re.escape(rendered) + "\n")
                 if "documentCopyTerms" in pinned:
                     self.assertIn((source.parent / "COPY-TERMS.txt").read_text(encoding="utf-8"), notice)
 
