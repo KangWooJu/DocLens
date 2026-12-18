@@ -67,8 +67,9 @@ recorded, and its Pack is not uploaded and gets no publication number and no pub
 - The Spring Framework reference documentation ends with terms for copies of the document
   ("Copies of this document may be made ..."). DocLens keeps that paragraph byte for byte as
   `COPY-TERMS.txt` next to the pinned copies, records it in every Pack
-  (`sources[].documentCopyTerms`) and in the release NOTICE, and CI checks that the upstream
-  file at the pinned commit still has the same SHA-256 and contains the paragraph unchanged.
+  (`sources[].documentCopyTerms`) and in the release NOTICE. Whenever the pinned copy changes,
+  CI checks that the upstream file at the pinned commit has the recorded SHA-256 and contains
+  the paragraph unchanged.
   DocLens Packs are free of charge.
 
 ## Adding another documentation source
