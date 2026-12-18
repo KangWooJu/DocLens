@@ -243,6 +243,7 @@ public class LegalNoticeHelper {
     /**
      * 출처 버전 하나의 sources 항목
      * 고정본이 없으면 project, exactVersion, retainedNotices, sourceSnapshotIds만
+     * 복제 조건 문단이 고정된 출처는 documentCopyTerms(path, sha256, text)도 둠
      * noticesByUrl은 원본 URL별 알림 줄, 경로는 고정 커밋 뒤 부분
      */
     public Map<String, Object> source(
@@ -360,10 +361,34 @@ public class LegalNoticeHelper {
                                                         .noticeText(),
                                                 exactVersion,
                                                 licenseName == null ? copy
-                                                        .license() : licenseName
+                                                        .license() : licenseName,
+                                                copy
+                                                        .copyrightYear()
                                         )
                                 )
                 );
+
+        if (!copy
+                .copyTermsText()
+                .isEmpty()) {
+            source
+                    .put(
+                            "documentCopyTerms",
+                            Map
+                                    .of(
+                                            "path",
+                                            copy
+                                                    .copyTermsPath(),
+                                            "sha256",
+                                            copy
+                                                    .copyTermsSha256(),
+                                            "text",
+                                            copy
+                                                    .copyTermsText()
+                                    )
+                    );
+        }
+
         source
                 .put(
                         "collectedFrom",
@@ -397,14 +422,18 @@ public class LegalNoticeHelper {
                 );
     }
 
-    /** 상류 빌드와 같이 NOTICE 틀의 version, license 자리 채우기 */
+    /**
+     * 상류 빌드와 같이 NOTICE 틀의 version, license 자리 채우기
+     * copyright 자리는 고정본 연도가 있을 때만 채움, 상류는 빌드 시각 연도라 태그 GitHub 릴리스 연도로 고정
+     */
     public String render(
             String template,
             String version,
-            String licenseName
+            String licenseName,
+            String copyrightYear
     ) {
 
-        return template
+        String rendered = template
                 .replace(
                         "${version}",
                         version
@@ -413,6 +442,13 @@ public class LegalNoticeHelper {
                         "${license}",
                         licenseName
                 );
+
+        return copyrightYear
+                .isEmpty() ? rendered : rendered
+                        .replace(
+                                "${copyright}",
+                                copyrightYear
+                        );
     }
 
     // retainedNotices 항목의 첫 경로

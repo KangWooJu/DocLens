@@ -25,9 +25,13 @@ class PluginFilesTests(unittest.TestCase):
             version = pinned["exactVersion"]
             template = (source.parent / "NOTICE.txt").read_text(encoding="utf-8")
             rendered = template.replace("${version}", version).replace("${license}", "Apache License, Version 2.0")
+            if "copyrightYear" in pinned:
+                rendered = rendered.replace("${copyright}", pinned["copyrightYear"])
 
-            with self.subTest(version=version):
+            with self.subTest(project=pinned["project"], version=version):
                 self.assertIn(f"(tag {pinned['tag']}, commit {pinned['commit']}):\n\n{rendered}\n", notice)
+                if "documentCopyTerms" in pinned:
+                    self.assertIn((source.parent / "COPY-TERMS.txt").read_text(encoding="utf-8"), notice)
 
 
 if __name__ == "__main__":

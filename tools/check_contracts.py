@@ -223,6 +223,9 @@ LEGAL_SPDX = {"Apache-2.0"}
 # source.json key of each pinned file and its local name
 LEGAL_FILES = {"licenseFile": "LICENSE.txt", "noticeTemplate": "NOTICE.txt"}
 SOURCE_KEYS = {"project", "exactVersion", "repository", "tag", "commit", "license", *LEGAL_FILES}
+# Optional pinned excerpt: the documentation's "Copies of this document ..." paragraph (project plan 43.208 U-1)
+COPY_TERMS = "COPY-TERMS.txt"
+YEAR = re.compile(r"[0-9]{4}")
 GITHUB = "https://github.com/"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -271,6 +274,24 @@ def load_pinned(problems: list[str]) -> dict[str, dict]:
                 problems.append(f"{name}/{file_name}: missing")
             elif sha256_hex(local.read_bytes()) != entry["sha256"]:
                 problems.append(f"{name}/{file_name}: sha256 differs from source.json")
+
+        # ${copyright} is the upstream build year; DocLens pins the tag's GitHub release year (43.208 U-2)
+        notice = path.parent / "NOTICE.txt"
+        year = source.get("copyrightYear")
+        if year is not None and YEAR.fullmatch(str(year)) is None:
+            problems.append(f"{name}/source.json: copyrightYear must be 4 digits")
+        elif year is None and notice.is_file() and b"${copyright}" in notice.read_bytes():
+            problems.append(f"{name}/source.json: NOTICE.txt has ${{copyright}} but copyrightYear is missing")
+
+        terms = source.get("documentCopyTerms")
+        local_terms = path.parent / COPY_TERMS
+        if terms is not None:
+            if not isinstance(terms, dict) or not terms.get("path") or SHA256.fullmatch(str(terms.get("sha256"))) is None:
+                problems.append(f"{name}/source.json: documentCopyTerms needs path and a 64 hex sha256")
+            elif not local_terms.is_file() or not local_terms.read_bytes().strip():
+                problems.append(f"{name}/{COPY_TERMS}: missing or empty")
+        elif local_terms.is_file():
+            problems.append(f"{name}/{COPY_TERMS}: present but source.json has no documentCopyTerms")
 
         pinned[name] = source
 
@@ -344,6 +365,33 @@ def check_upstream(
 
             if upstream != local:
                 problems.append(f"{name}/{file_name}: local {local} differs from upstream {upstream} at {url}")
+
+        terms = source.get("documentCopyTerms")
+        local_terms = LEGAL / name / COPY_TERMS
+        if not isinstance(terms, dict) or not terms.get("path") or not local_terms.is_file():
+            continue
+
+        url = (
+            "https://raw.githubusercontent.com/"
+            f"{source['repository'].removeprefix(GITHUB)}/{source['commit']}/{terms['path']}"
+        )
+        time.sleep(UPSTREAM_INTERVAL_SECONDS)
+        requests += 1
+
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                body = response.read()
+        except OSError as error:
+            problems.append(f"{name}/{COPY_TERMS}: upstream fetch failed: {url} ({error})")
+            continue
+
+        compared.append(f"{name}/{COPY_TERMS} {url} sha256 {sha256_hex(body)}")
+
+        # The pinned text is an excerpt, so the upstream file pins the sha256 and must contain the text unchanged
+        if sha256_hex(body) != terms["sha256"]:
+            problems.append(f"{name}/{COPY_TERMS}: upstream {terms['path']} sha256 differs from source.json")
+        if local_terms.read_bytes() not in body:
+            problems.append(f"{name}/{COPY_TERMS}: text is not in upstream {terms['path']}")
 
     return compared
 

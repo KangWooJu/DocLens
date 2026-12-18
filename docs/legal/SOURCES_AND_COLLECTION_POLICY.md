@@ -7,8 +7,15 @@
   634e6fd6bc2e475d745c0bdceb8e775864f7f2ec, for 4.0.9: 27b9287f50b807b900e43f4c26c3335a1eb18d4d,
   for 3.5.16: 0566f6933049aca6bc5ffc6d559fffade9cd2e0c, for 4.0.10:
   11f15d886f9c4547ad9771675532d66640328bce, for 4.1.3: fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8,
-  for 4.2.0: 3a36e91f4d92d2e5986092baf8fa1e4848098f01, through raw.githubusercontent.com).
-  Every document URL in a Pack pins that commit.
+  for 4.2.0: 3a36e91f4d92d2e5986092baf8fa1e4848098f01; for Spring Framework 7.1.0:
+  spring-projects/spring-framework at f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4, for 7.0.11:
+  2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522;
+  through raw.githubusercontent.com). Every document URL in a Pack pins that commit.
+- Spring Framework Packs leave out seven pages that the parser cannot convert yet. Four have no
+  content of their own (`core/appendix.adoc`, `languages.adoc`, `testing/appendix.adoc` and the
+  `page-layout.adoc` docinfo file). Three have content that is therefore not in the Pack:
+  `core/aop/ataspectj/pointcuts.adoc`, `core/validation/beanvalidation.adoc` and
+  `testing/annotations/integration-spring/annotation-dirtiescontext.adoc`.
 - DocLens does not collect from docs.spring.io. Its terms of use do not fit automated
   collection for this project, so citation links may point there only for people to read
   the rendered page.
@@ -35,7 +42,8 @@ and against the source files it collected before a Pack can be published.
 Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison with upstream,
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
 `disclaimer` in `pack_meta`) and the per-Build check are in place. Pinned copies exist for
-Spring Boot 4.2.0, 4.1.3, 4.1.2, 4.0.10, 4.0.9 and 3.5.16. A Pack's `legalDigest` covers the
+Spring Boot 4.2.0, 4.1.3, 4.1.2, 4.0.10, 4.0.9 and 3.5.16 and for Spring Framework 7.1.0,
+7.0.11 and 6.2.19. A Pack's `legalDigest` covers the
 pinned copies of its own source version only, so adding another version's copies does not
 change the check of Packs
 built for other versions; a Pack built before this rule stored the digest of all pinned copies
@@ -53,6 +61,16 @@ recorded, and its Pack is not uploaded and gets no publication number and no pub
   source files.
 - Every Pack records every source version it contains: project, version, repository, tag,
   commit, license, license file hash, upstream NOTICE, retained notices and snapshot ids.
+- The Spring Framework NOTICE template has a `${copyright}` year that the Spring Framework build
+  fills with the year of the build. DocLens fills it with the year of the tag's GitHub release
+  (`copyrightYear` in `source.json`), so the same version always gives the same text.
+- The Spring Framework reference documentation ends with terms for copies of the document
+  ("Copies of this document may be made ..."). DocLens keeps that paragraph byte for byte as
+  `COPY-TERMS.txt` next to the pinned copies, records it in every Pack
+  (`sources[].documentCopyTerms`) and in the release NOTICE. Whenever the pinned copy changes,
+  CI checks that the upstream file at the pinned commit has the recorded SHA-256 and contains
+  the paragraph unchanged.
+  DocLens Packs are free of charge.
 
 ## Adding another documentation source
 

@@ -26,12 +26,16 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * classpath legal/ 아래 상류 LICENSE와 NOTICE 틀 고정본
  * 출처 버전마다 <project>-<exactVersion>/ 디렉터리에 LICENSE.txt, NOTICE.txt, source.json
+ * 문서 끝에 복제 조건 문단이 있는 출처는 그 문단 글 COPY-TERMS.txt도 둠
  */
 @Component
 public class LegalCopyStore {
 
     /** 고정본 classpath 디렉터리 */
     public static final String ROOT = "legal/";
+
+    /** 문서 복제 조건 문단 고정본 파일 이름, source.json documentCopyTerms가 있을 때만 */
+    public static final String COPY_TERMS = "COPY-TERMS.txt";
 
     private static final JsonMapper JSON = JsonMapper
             .builder()
@@ -176,6 +180,18 @@ public class LegalCopyStore {
                     .empty();
         }
 
+        // 복제 조건 문단 파일, source.json이 선언할 때만 읽음
+        byte[] terms = json
+                .has("documentCopyTerms") ? files
+                        .get(directory + COPY_TERMS) : null;
+
+        // source.json이 복제 조건 문단을 선언했는데 그 파일이 없는 경우
+        if (json
+                .has("documentCopyTerms") && terms == null) {
+            return Optional
+                    .empty();
+        }
+
         return Optional
                 .of(new LegalCopy(
                         project,
@@ -224,6 +240,24 @@ public class LegalCopyStore {
                         sha256(notice),
                         new String(
                                 notice,
+                                StandardCharsets.UTF_8
+                        ),
+                        text(
+                                json,
+                                "copyrightYear"
+                        ),
+                        text(
+                                json
+                                        .path("documentCopyTerms"),
+                                "path"
+                        ),
+                        text(
+                                json
+                                        .path("documentCopyTerms"),
+                                "sha256"
+                        ),
+                        terms == null ? "" : new String(
+                                terms,
                                 StandardCharsets.UTF_8
                         )
                 ));
