@@ -58,9 +58,10 @@ include of the Build, and writes a `.legal-report.json` next to the Pack. It blo
 if it finds a violation, or cannot complete the check, the Build ends as failed with the reason
 recorded, and its Pack is not uploaded and gets no publication number and no publication manifest.
 
-- The upstream LICENSE and NOTICE template of every source version are kept byte for byte in
-  this repository (pipeline/src/main/resources/legal/), pinned by commit and SHA-256. CI
-  compares each copy with the upstream file at the pinned commit whenever the copy changes.
+- The upstream LICENSE and NOTICE (a template or a fixed file) of every source version are kept
+  byte for byte in this repository (pipeline/src/main/resources/legal/), pinned by commit and
+  SHA-256. CI compares each copy with the upstream file at the pinned commit whenever the copy
+  changes.
 - Copyright, license, patent, trademark and attribution text from a source is never altered.
   Every Build checks the Pack's notices against the pinned copies and against the collected
   source files.
