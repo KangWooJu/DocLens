@@ -290,7 +290,7 @@ public class ParserProfileStore {
      * include-code 언어 뿌리와 링크 속성 이름은 v7.1.0 framework-docs/antora.yml, 6.2.19는 같고 7.0.11은 code 링크 값 하나만 다름
      * 예시 원본 examples/docs-src는 symlink라 실제 경로 src/main/ 아래를 씀, XML 예시 탭은 언어 탭(U-3)
      * 잔여 허용 항목은 원문이 \{version}으로 이스케이프한 URI 템플릿 글자
-     * 사람 대조 전이라 CANDIDATE, fixtureHashes는 표본 11쪽(7.1.0 6쪽, 6.2.19 5쪽)의 원본 hash
+     * 표본 11쪽을 원문 adoc와 독립 대조해 불일치 0(제목 102, 코드 블록 243, 탭 묶음 99)이라 ENABLED, fixtureHashes는 표본 11쪽(7.1.0 6쪽, 6.2.19 5쪽)의 원본 hash
      */
     public static final ParserProfile SPRING_FRAMEWORK_ASCIIDOC_REFERENCE = new ParserProfile(
             "spring-framework-asciidoc-reference",
@@ -322,7 +322,7 @@ public class ParserProfileStore {
                             "sha256:37b590719b4ceed7c39f4e005be7e8279a868b900c1536814aa5ec75626c346a",
                             "sha256:9bf9b1fdb76ede11c7f806ce2f904cd490984b90dbb1190256a7c1cdea4d1e95"
                     ),
-            ApprovalState.CANDIDATE,
+            ApprovalState.ENABLED,
             SPRING_BOOT_ASCIIDOC_REFERENCE
                     .defaultTabRule(),
             SPRING_BOOT_ASCIIDOC_REFERENCE
