@@ -237,19 +237,26 @@ def probe(
     )
 
 
+BOOT = "spring-boot"
+BOOT_DOCS = "documentation/spring-boot-docs/"
+BOOT3_DOCS = "spring-boot-project/spring-boot-docs/"
+FRAMEWORK = "spring-framework"
+FRAMEWORK_DOCS = "framework-docs/"
+
+
 @pytest.mark.parametrize(
     ("project", "version", "commit", "docs", "counts"),
     [
-        ("spring-boot", "4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", "documentation/spring-boot-docs/", [1 + 89, 862]),
-        ("spring-boot", "4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", "documentation/spring-boot-docs/", [1 + 85, 810]),
-        ("spring-boot", "3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", "spring-boot-project/spring-boot-docs/", [1 + 83, 783]),
-        ("spring-boot", "4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", "documentation/spring-boot-docs/", [1 + 85, 811]),
-        ("spring-boot", "4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", "documentation/spring-boot-docs/", [1 + 89, 863]),
-        ("spring-boot", "4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", "documentation/spring-boot-docs/", [1 + 89, 867]),
+        (BOOT, "4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", BOOT_DOCS, [1 + 89, 862]),
+        (BOOT, "4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", BOOT_DOCS, [1 + 85, 810]),
+        (BOOT, "3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", BOOT3_DOCS, [1 + 83, 783]),
+        (BOOT, "4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", BOOT_DOCS, [1 + 85, 811]),
+        (BOOT, "4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", BOOT_DOCS, [1 + 89, 863]),
+        (BOOT, "4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", BOOT_DOCS, [1 + 89, 867]),
         # Framework: pages without the 7 pages the parser holds, includes are partials and framework-docs/src/main
-        ("spring-framework", "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", "framework-docs/", [1 + 464 - 7, 1 + 5 + 499]),
-        ("spring-framework", "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", "framework-docs/", [1 + 464 - 7, 1 + 5 + 490]),
-        ("spring-framework", "6.2.19", "6214eae8bd02c2ed7ab382bb8d16a9cc6de49522", "framework-docs/", [1 + 456 - 7, 1 + 5 + 360]),
+        (FRAMEWORK, "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
+        (FRAMEWORK, "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
+        (FRAMEWORK, "6.2.19", "6214eae8bd02c2ed7ab382bb8d16a9cc6de49522", FRAMEWORK_DOCS, [1 + 456 - 7, 1 + 5 + 360]),
     ],
 )
 def test_committed_git_registry_file_imports_two_blocked_path_lists(
@@ -300,7 +307,8 @@ FRAMEWORK_HELD_PAGES = (
 
 @pytest.mark.parametrize("version", ["7.1.0", "7.0.11", "6.2.19"])
 def test_framework_registry_leaves_out_held_pages(version: str) -> None:
-    sources = json.loads((ROOT / "registry" / f"spring-framework-{version}.json").read_text(encoding="utf-8"))["sources"]
+    path = ROOT / "registry" / f"spring-framework-{version}.json"
+    sources = json.loads(path.read_text(encoding="utf-8"))["sources"]
     pages = {
         prefix.split("/framework-docs/modules/ROOT/pages/", 1)[1]
         for prefix in sources[0]["allowedPathPrefixes"]
