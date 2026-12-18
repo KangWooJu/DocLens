@@ -720,7 +720,7 @@ class AsciidocParseServiceTests {
                 rules
                         .rootExamplesPath(),
                 rules
-                        .includeCodePath(),
+                        .includeCodePaths(),
                 rules
                         .generatedIncludes(),
                 rules

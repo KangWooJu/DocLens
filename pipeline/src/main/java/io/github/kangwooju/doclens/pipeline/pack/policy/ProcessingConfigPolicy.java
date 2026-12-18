@@ -550,9 +550,9 @@ public class ProcessingConfigPolicy {
                 );
         map
                 .put(
-                        "includeCodePath",
-                        rules
-                                .includeCodePath()
+                        "includeCodePaths",
+                        new HashMap<String, Object>(rules
+                                .includeCodePaths())
                 );
         map
                 .put(

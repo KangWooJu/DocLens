@@ -115,6 +115,32 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                     "xrefTitles"
             );
 
+    private static final Pattern INCLUDE_LINE = Pattern
+            .compile("(?m)^include::([^\\[\\s]+)\\[");
+
+    private static final int MAX_INCLUDE_DEPTH = 8;
+
+    private static final Pattern INDENT = Pattern
+            .compile("-?\\d+");
+
+    private static final String RELATIVE_TARGET = "./";
+
+    private static final Set<String> INCLUDE_ATTRIBUTES = Set
+            .of(
+                    "tag",
+                    "tags",
+                    "indent",
+                    "leveloffset"
+            );
+
+    private static final Set<String> INCLUDE_CODE_ATTRIBUTES = Set
+            .of(
+                    "tag",
+                    "tags",
+                    "indent",
+                    "chomp"
+            );
+
     private static final List<List<String>> CODE_LANGUAGES = List
             .of(
                     List
@@ -128,6 +154,18 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                                     "kotlin",
                                     "kt",
                                     "Kotlin"
+                            ),
+                    List
+                            .of(
+                                    "groovy",
+                                    "groovy",
+                                    "Groovy"
+                            ),
+                    List
+                            .of(
+                                    "xml",
+                                    "xml",
+                                    "Xml"
                             )
             );
 
@@ -750,7 +788,11 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 );
 
         for (String name : linkAttributes(
-                text,
+                withIncludes(
+                        text,
+                        call,
+                        0
+                ),
                 call.rules
         )) {
             values
@@ -776,6 +818,47 @@ public class AsciidocHtmlHelper implements AutoCloseable {
 
         return builder
                 .build();
+    }
+
+    // 쪽 글과 쪽이 Antora resource id로 include하는 글, 본문 뒤 속성 세팅은 변환 때 머리말 값으로 되돌아가 include 안 링크 속성은 미리 세팅
+    private static String withIncludes(
+            String text,
+            Call call,
+            int depth
+    ) {
+
+        StringBuilder all = new StringBuilder(text);
+        Matcher matcher = INCLUDE_LINE
+                .matcher(text);
+
+        while (depth < MAX_INCLUDE_DEPTH && matcher
+                .find()) {
+            String path = resourcePath(
+                    call.rules,
+                    matcher
+                            .group(1),
+                    call.module
+            );
+            SourceDocument include = path == null ? null : call.includes
+                    .get(call.commitRoot + path);
+
+            if (include != null) {
+                all
+                        .append('\n')
+                        .append(withIncludes(
+                                new String(
+                                        include
+                                                .rawBytes(),
+                                        StandardCharsets.UTF_8
+                                ),
+                                call,
+                                depth + 1
+                        ));
+            }
+        }
+
+        return all
+                .toString();
     }
 
     // 원문에서 링크 속성 접두로 시작하는 속성 참조 이름, 이름 순
@@ -1052,20 +1135,80 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 .toString();
     }
 
-    // 확장 속성 중 tag, tags 밖 이름, 없으면 null
-    private static String unknownAttribute(Map<String, Object> attributes) {
+    // 확장 속성 중 허용 목록 밖 이름, 없으면 null
+    private static String unknownAttribute(
+            Map<String, Object> attributes,
+            Set<String> allowed
+    ) {
 
         for (Object key : attributes
                 .keySet()) {
-            if (!"tag"
-                    .equals(key) && !"tags"
-                            .equals(key)) {
+            if (!allowed
+                    .contains(String
+                            .valueOf(key))) {
                 return String
                         .valueOf(key);
             }
         }
 
         return null;
+    }
+
+    // Asciidoctor adjust_indentation과 같은 들여쓰기, 빈 줄 밖 줄의 공통 앞 공백을 지우고 size만큼 공백을 붙임, 음수면 원문
+    static String reindent(
+            String code,
+            int size
+    ) {
+
+        if (size < 0) {
+            return code;
+        }
+
+        String[] lines = code
+                .split(
+                        "\n",
+                        -1
+                );
+        Integer blockIndent = null;
+
+        for (String line : lines) {
+            if (line
+                    .isEmpty()) {
+                continue;
+            }
+
+            int lineIndent = line
+                    .length() - line
+                            .stripLeading()
+                            .length();
+
+            if (lineIndent == 0) {
+                blockIndent = null;
+
+                break;
+            }
+
+            if (blockIndent == null || lineIndent < blockIndent) {
+                blockIndent = lineIndent;
+            }
+        }
+
+        int removed = blockIndent == null ? 0 : blockIndent;
+        String added = " "
+                .repeat(size);
+
+        return Arrays
+                .stream(lines)
+                .map(line -> line
+                        .isEmpty() ? line : added + line
+                                .substring(Math
+                                        .min(
+                                                removed,
+                                                line
+                                                        .length()
+                                        )))
+                .collect(Collectors
+                        .joining("\n"));
     }
 
     // 매크로보다 먼저 돈 치환의 문자 참조를 글자로 되돌린 글, 말줄임표 치환은 원래 점 셋으로
@@ -1358,7 +1501,8 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         }
     }
 
-    // include-code 블록 매크로, 섹션 id와 언어별 예시 경로로 봉인된 include를 찾아 코드 블록이나 언어 탭
+    // include-code 블록 매크로, 섹션 id와 언어별 예시 뿌리로 봉인된 include를 찾아 코드 블록이나 언어 탭
+    // ./ 대상은 쪽 디렉터리(하이픈 제거)를 앞에 붙임, 규칙은 spring-io/asciidoctor-extensions include-code-extension
     @Name("include-code")
     private static final class IncludeCodeMacro extends BlockMacroProcessor {
 
@@ -1378,12 +1522,21 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                             1
                     );
 
-            String unknown = unknownAttribute(attributes);
+            String unknown = unknownAttribute(
+                    attributes,
+                    INCLUDE_CODE_ATTRIBUTES
+            );
             String sectionId = sectionId(parent);
+            Object indent = attributes
+                    .get("indent");
 
-            if (unknown != null || sectionId == null) {
+            if (unknown != null || sectionId == null || indent != null && !INDENT
+                    .matcher(String
+                            .valueOf(indent))
+                    .matches()) {
                 call.unresolved
-                        .add("include-code " + target + (unknown != null ? " has unknown attribute " + unknown : " has no section id"));
+                        .add("include-code " + target + (unknown != null ? " has unknown attribute " + unknown
+                                : sectionId == null ? " has no section id" : " has invalid indent " + indent));
 
                 return empty(parent);
             }
@@ -1398,17 +1551,39 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                             '.',
                             '/'
                     );
+            String name = target;
+
+            if (target
+                    .startsWith(RELATIVE_TARGET)) {
+                int slash = call.pagePath
+                        .lastIndexOf('/');
+                name = target
+                        .substring(RELATIVE_TARGET
+                                .length());
+                directory = slash < 0 ? directory : call.pagePath
+                        .substring(
+                                0,
+                                slash
+                        )
+                        .replace(
+                                "-",
+                                ""
+                        ) + "/" + directory;
+            }
+
             List<List<String>> panels = new ArrayList<>();
 
             for (List<String> language : CODE_LANGUAGES) {
                 String languageRoot = call.rules
-                        .includeCodePath()
-                        .replace(
-                                "{lang}",
-                                language
-                                        .get(0)
-                        );
-                String path = normalize(languageRoot + directory + "/" + target + "." + language
+                        .includeCodePaths()
+                        .get(language
+                                .get(0));
+
+                if (languageRoot == null) {
+                    continue;
+                }
+
+                String path = normalize(languageRoot + directory + "/" + name + "." + language
                         .get(1));
                 String code = path == null || !path
                         .startsWith(languageRoot) ? null : call
@@ -1416,6 +1591,15 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                                         path,
                                         tags
                                 );
+
+                if (code != null && indent != null) {
+                    code = reindent(
+                            code,
+                            Integer
+                                    .parseInt(String
+                                            .valueOf(indent))
+                    );
+                }
 
                 if (code != null) {
                     panels
@@ -1539,7 +1723,10 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 Map<String, Object> attributes
         ) {
 
-            String unknown = unknownAttribute(attributes);
+            String unknown = unknownAttribute(
+                    attributes,
+                    INCLUDE_ATTRIBUTES
+            );
 
             if (unknown != null) {
                 call.unresolved
