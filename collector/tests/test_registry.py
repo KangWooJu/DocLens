@@ -253,6 +253,11 @@ FRAMEWORK_DOCS = "framework-docs/"
         (BOOT, "4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", BOOT_DOCS, [1 + 85, 811]),
         (BOOT, "4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", BOOT_DOCS, [1 + 89, 863]),
         (BOOT, "4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", BOOT_DOCS, [1 + 89, 867]),
+        (BOOT, "4.0.11", "f82d519597fecc5fe1338865a5c0643061fdfcca", BOOT_DOCS, [1 + 85, 811]),
+        (BOOT, "4.1.4", "bbb0892ca8fe15747afd57ed9f2d7355fb475f55", BOOT_DOCS, [1 + 89, 863]),
+        (BOOT, "4.2.1", "7d86639408f0a37eeb3fddb484b2dc393626a5c9", BOOT_DOCS, [1 + 89, 867]),
+        (BOOT, "3.5.15", "c069bce9fb096f7e146695459d69bf653dece1e6", BOOT3_DOCS, [1 + 83, 783]),
+        (BOOT, "3.5.14", "7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4", BOOT3_DOCS, [1 + 83, 781]),
         # Framework: pages without the 7 pages the parser holds, includes are partials and framework-docs/src/main
         (FRAMEWORK, "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
         (FRAMEWORK, "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
