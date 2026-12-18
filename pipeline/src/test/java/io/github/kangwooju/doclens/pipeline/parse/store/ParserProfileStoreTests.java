@@ -197,13 +197,13 @@ class ParserProfileStoreTests {
     }
 
     @Test
-    @DisplayName("Framework 프로필은 사람 대조 전이라 CANDIDATE, 표본 11쪽 hash, XML 예시 뿌리와 Xml 탭을 언어 탭으로 둠")
+    @DisplayName("Framework 프로필은 표본 대조 뒤 ENABLED, 표본 11쪽 hash, XML 예시 뿌리와 Xml 탭을 언어 탭으로 둠")
     void frameworkProfileAddsXmlLanguage() {
 
         ParserProfile framework = ParserProfileStore.SPRING_FRAMEWORK_ASCIIDOC_REFERENCE;
 
         assertEquals(
-                ApprovalState.CANDIDATE,
+                ApprovalState.ENABLED,
                 framework
                         .approvalState()
         );
