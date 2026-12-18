@@ -273,7 +273,8 @@ class LegalNoticeHelperTests {
                                                 page
                                                         .rawBytes(),
                                                 withHeader
-                                        )
+                                        ),
+                                ""
                         )
         );
         assertEquals(
@@ -287,7 +288,50 @@ class LegalNoticeHelperTests {
                                 texts,
                                 List
                                         .of(page
-                                                .rawBytes())
+                                                .rawBytes()),
+                                ""
+                        )
+        );
+    }
+
+    @Test
+    @DisplayName("복제 조건 문단은 고정본과 줄바꿈만 다른 한 줄이면 보존으로 보고, 다른 글자나 다른 알림 줄은 그대로 위반")
+    void acceptsCopyTermsJoinedIntoOneLine() {
+
+        String terms = "Copies of this document may be made,\nprovided that each\ncopy contains the Copyright Notice.\n";
+        String joined = "Copies of this document may be made, provided that each copy contains the Copyright Notice.";
+        String changed = "Copies of this document may be made, provided that a copy contains the Copyright Notice.";
+        String other = "Copyright 2002-2026 someone else.";
+        List<byte[]> sources = List
+                .of(terms
+                        .getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(
+                List
+                        .of(
+                                changed,
+                                other
+                        ),
+                helper
+                        .unpreserved(
+                                List
+                                        .of(
+                                                "Intro\n\n" + joined,
+                                                changed + "\n" + other
+                                        ),
+                                sources,
+                                terms
+                        )
+        );
+        assertEquals(
+                List
+                        .of(joined),
+                helper
+                        .unpreserved(
+                                List
+                                        .of(joined),
+                                sources,
+                                ""
                         )
         );
     }

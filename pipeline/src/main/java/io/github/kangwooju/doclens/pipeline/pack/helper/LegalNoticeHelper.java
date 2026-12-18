@@ -133,10 +133,15 @@ public class LegalNoticeHelper {
         return notices;
     }
 
-    /** 청크 글의 알림 줄 중 원본 파일 어느 줄과도 같지 않은 줄, 처음 나온 순서, 중복 없음 */
+    /**
+     * 청크 글의 알림 줄 중 원본 파일 어느 줄과도 같지 않은 줄, 처음 나온 순서, 중복 없음
+     * AsciiDoc 변환이 문단을 한 줄로 합치므로 고정한 복제 조건 문단은 줄바꿈을 공백 하나로 바꾼 한 줄도 같은 줄로 봄
+     * copyTerms가 빈 글이면 원본 줄만 비교
+     */
     public List<String> unpreserved(
             List<String> chunkTexts,
-            List<byte[]> sources
+            List<byte[]> sources,
+            String copyTerms
     ) {
 
         Set<String> available = new HashSet<>();
@@ -144,6 +149,17 @@ public class LegalNoticeHelper {
         for (byte[] source : sources) {
             available
                     .addAll(lines(source));
+        }
+
+        if (!copyTerms
+                .isEmpty()) {
+            available
+                    .add(String
+                            .join(
+                                    " ",
+                                    lines(copyTerms
+                                            .getBytes(StandardCharsets.UTF_8))
+                            ));
         }
 
         Set<String> missing = new LinkedHashSet<>();
