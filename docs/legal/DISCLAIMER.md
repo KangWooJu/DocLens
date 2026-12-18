@@ -31,7 +31,7 @@ documentation inside Packs stays under the Apache License 2.0 of its original au
 
 Spring is a trademark of Broadcom Inc. and/or its subsidiaries.
 
-DocLens names Spring Boot only to describe the source of its content, for example
+DocLens names Spring Boot and Spring Framework only to describe the source of its content, for example
 "a tool that searches the Spring Boot documentation". Pack and project identifiers such as
 `spring-boot-4.1.2` name the upstream project and version a Pack was built from.
 
