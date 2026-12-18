@@ -173,7 +173,13 @@ public class ParserProfileStore {
                     "https://github.com/spring-projects/spring-boot/blob/",
                     "documentation/spring-boot-docs/src/docs/antora/modules/",
                     "documentation/spring-boot-docs/src/main/",
-                    "documentation/spring-boot-docs/src/main/{lang}/org/springframework/boot/docs/",
+                    Map
+                            .of(
+                                    "java",
+                                    "documentation/spring-boot-docs/src/main/java/org/springframework/boot/docs/",
+                                    "kotlin",
+                                    "documentation/spring-boot-docs/src/main/kotlin/org/springframework/boot/docs/"
+                            ),
                     List
                             .of(
                                     "ROOT:partial$starters/",
@@ -254,7 +260,13 @@ public class ParserProfileStore {
                             .sourceViewRoot(),
                     "spring-boot-project/spring-boot-docs/src/docs/antora/modules/",
                     "spring-boot-project/spring-boot-docs/src/main/",
-                    "spring-boot-project/spring-boot-docs/src/main/{lang}/org/springframework/boot/docs/",
+                    Map
+                            .of(
+                                    "java",
+                                    "spring-boot-project/spring-boot-docs/src/main/java/org/springframework/boot/docs/",
+                                    "kotlin",
+                                    "spring-boot-project/spring-boot-docs/src/main/kotlin/org/springframework/boot/docs/"
+                            ),
                     SPRING_BOOT_ASCIIDOC_REFERENCE
                             .asciidoc()
                             .generatedIncludes(),
@@ -273,6 +285,190 @@ public class ParserProfileStore {
             )
     );
 
+    /**
+     * Spring Framework 6.2, 7.x GitHub AsciiDoc Reference 프로필, framework-docs/ 아래 Antora ROOT 모듈 하나
+     * include-code 언어 뿌리와 링크 속성 이름은 v7.1.0 framework-docs/antora.yml, 6.2.19는 같고 7.0.11은 code 링크 값 하나만 다름
+     * 예시 원본 examples/docs-src는 symlink라 실제 경로 src/main/ 아래를 씀, XML 예시 탭은 언어 탭(U-3)
+     * 잔여 허용 항목은 원문이 \{version}으로 이스케이프한 URI 템플릿 글자
+     * 사람 대조 전이라 CANDIDATE, fixtureHashes는 표본 11쪽(7.1.0 6쪽, 6.2.19 5쪽)의 원본 hash
+     */
+    public static final ParserProfile SPRING_FRAMEWORK_ASCIIDOC_REFERENCE = new ParserProfile(
+            "spring-framework-asciidoc-reference",
+            "1",
+            "spring-framework",
+            DocumentType.REFERENCE,
+            "https://raw\\.githubusercontent\\.com/spring-projects/spring-framework/[0-9a-f]{40}/framework-docs/modules/ROOT/pages/.+\\.adoc",
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .rootSelector(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .excludedSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .headingSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .tabSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .versionMarkerRule(),
+            List
+                    .of(
+                            "sha256:c1bbaf6954b1168aeb234b3e9e03e356a3fec7bea027c77c3c7c792baf5a6b1f",
+                            "sha256:cca7025e7a67fee5c229f70241a02eef0a96dba8fcdcbc1d5853b405e31ef11b",
+                            "sha256:12c365e6bdad92f04ca5310a8e11cd3a447e779ed8331be6762712fcf7ec4a0e",
+                            "sha256:6fc95dc3252bfdb92a7f1249500d5975c51db9154814a6d9b566d9b4fa4035e2",
+                            "sha256:dc0631dadf9b6dcfe9da218eee70739a92576204a06fe3e4c644c3b29f363bf2",
+                            "sha256:9e0eae93d274372392f0056b426a59570317210d3eb38c398517a8c93fed27df",
+                            "sha256:262538475c5be9ebd24da8a7eb0b19f12c5ea2ee1f7f1b05acae56225402a67d",
+                            "sha256:ce76c5f680265c6d1034fd033d289920edd636dcd52631f331a6220176d90212",
+                            "sha256:9c24092382ebb58b3b0ff495d442f5a2a1d8cd08cc80ae045225384c112482eb",
+                            "sha256:37b590719b4ceed7c39f4e005be7e8279a868b900c1536814aa5ec75626c346a",
+                            "sha256:9bf9b1fdb76ede11c7f806ce2f904cd490984b90dbb1190256a7c1cdea4d1e95"
+                    ),
+            ApprovalState.CANDIDATE,
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .defaultTabRule(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .preferredDefaultLabels(),
+            Map
+                    .of(
+                            "Java",
+                            "java",
+                            "Kotlin",
+                            "kotlin",
+                            "Groovy",
+                            "groovy",
+                            "Xml",
+                            "xml",
+                            "XML",
+                            "xml",
+                            "Maven",
+                            "maven",
+                            "Gradle",
+                            "gradle",
+                            "Properties",
+                            "properties",
+                            "YAML",
+                            "yaml"
+                    ),
+            Map
+                    .of(
+                            VariantGroupType.LANGUAGE,
+                            Set
+                                    .of(
+                                            "java",
+                                            "kotlin",
+                                            "groovy",
+                                            "xml"
+                                    ),
+                            VariantGroupType.BUILD_TOOL,
+                            Set
+                                    .of(
+                                            "maven",
+                                            "gradle"
+                                    ),
+                            VariantGroupType.CONFIG_STYLE,
+                            Set
+                                    .of(
+                                            "properties",
+                                            "yaml"
+                                    )
+                    ),
+            new AsciidocRules(
+                    "https://docs.spring.io/spring-framework/reference/",
+                    "https://github.com/spring-projects/spring-framework/blob/",
+                    "framework-docs/modules/",
+                    "framework-docs/modules/ROOT/examples/",
+                    Map
+                            .of(
+                                    "java",
+                                    "framework-docs/src/main/java/org/springframework/docs/",
+                                    "kotlin",
+                                    "framework-docs/src/main/kotlin/org/springframework/docs/",
+                                    "xml",
+                                    "framework-docs/src/main/resources/org/springframework/docs/"
+                            ),
+                    List
+                            .of(),
+                    List
+                            .of(
+                                    "spring-site",
+                                    "spring-site-blog",
+                                    "spring-site-cve",
+                                    "spring-site-guides",
+                                    "spring-site-projects",
+                                    "spring-site-tools",
+                                    "spring-github-org",
+                                    "spring-framework-github",
+                                    "spring-framework-code",
+                                    "spring-framework-issues",
+                                    "spring-framework-wiki",
+                                    "docs-site",
+                                    "spring-framework-docs-root",
+                                    "spring-framework-api",
+                                    "spring-framework-api-kdoc",
+                                    "spring-framework-reference",
+                                    "spring-boot-docs",
+                                    "spring-boot-docs-ref",
+                                    "spring-boot-issues",
+                                    "docs-spring-gemfire",
+                                    "docs-spring-security",
+                                    "docs-spring-session",
+                                    "aspectj-site",
+                                    "aspectj-docs",
+                                    "aspectj-api",
+                                    "aspectj-docs-devguide",
+                                    "aspectj-docs-progguide",
+                                    "assertj-docs",
+                                    "baeldung-blog",
+                                    "bean-validation-site",
+                                    "graalvm-docs",
+                                    "hibernate-validator-site",
+                                    "jackson-docs",
+                                    "jackson-github-org",
+                                    "java-api",
+                                    "java-tutorial",
+                                    "JSR",
+                                    "kotlin-site",
+                                    "kotlin-docs",
+                                    "kotlin-api",
+                                    "kotlin-coroutines-api",
+                                    "kotlin-github-org",
+                                    "kotlin-issues",
+                                    "micrometer-docs",
+                                    "micrometer-context-propagation-docs",
+                                    "petclinic-github-org",
+                                    "reactive-streams-site",
+                                    "reactive-streams-spec",
+                                    "reactor-github-org",
+                                    "reactor-site",
+                                    "rsocket-github-org",
+                                    "rsocket-java",
+                                    "rsocket-java-code",
+                                    "rsocket-protocol-extensions",
+                                    "rsocket-site",
+                                    "rfc-site",
+                                    "sockjs-client",
+                                    "sockjs-protocol",
+                                    "sockjs-protocol-site",
+                                    "stackoverflow-site",
+                                    "stackoverflow-questions",
+                                    "stackoverflow-spring-tag",
+                                    "stackoverflow-spring-kotlin-tags",
+                                    "testcontainers-site",
+                                    "vavr-docs"
+                            ),
+                    List
+                            .of(
+                                    "web/webflux/config.adoc|{version}",
+                                    "web/webmvc/mvc-config/api-version.adoc|{version}"
+                            ),
+                    Map
+                            .of(
+                                    "hide-uri-scheme",
+                                    ""
+                            ),
+                    "spring-version"
+            )
+    );
+
     private final List<ParserProfile> profiles;
 
     /** 기본 등록 프로필 */
@@ -282,7 +478,8 @@ public class ParserProfileStore {
                 .of(
                         SPRING_BOOT_REFERENCE,
                         SPRING_BOOT_ASCIIDOC_REFERENCE,
-                        SPRING_BOOT_ASCIIDOC_REFERENCE_3X
+                        SPRING_BOOT_ASCIIDOC_REFERENCE_3X,
+                        SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
                 ));
     }
 

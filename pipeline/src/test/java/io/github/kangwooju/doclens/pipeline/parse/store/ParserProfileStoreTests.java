@@ -1,13 +1,18 @@
 package io.github.kangwooju.doclens.pipeline.parse.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.kangwooju.doclens.core.pack.type.DocumentType;
+import io.github.kangwooju.doclens.core.pack.type.VariantGroupType;
 import io.github.kangwooju.doclens.pipeline.parse.dto.AsciidocRules;
 import io.github.kangwooju.doclens.pipeline.parse.dto.ParserProfile;
 import io.github.kangwooju.doclens.pipeline.parse.type.ApprovalState;
@@ -68,9 +73,17 @@ class ParserProfileStoreTests {
                 swap(fourX
                         .asciidoc()
                         .rootExamplesPath()),
-                swap(fourX
+                fourX
                         .asciidoc()
-                        .includeCodePath()),
+                        .includeCodePaths()
+                        .entrySet()
+                        .stream()
+                        .collect(Collectors
+                                .toMap(
+                                        Map.Entry::getKey,
+                                        entry -> swap(entry
+                                                .getValue())
+                                )),
                 fourX
                         .asciidoc()
                         .generatedIncludes(),
@@ -149,6 +162,87 @@ class ParserProfileStoreTests {
                                         .groupTypes()
                         )
         );
+    }
+
+    @Test
+    @DisplayName("Framework 쪽은 project spring-framework와 framework-docs ROOT 경로로만 Framework 프로필을 찾음")
+    void findsFrameworkProfileByProjectAndPath() {
+
+        String page = "https://raw.githubusercontent.com/spring-projects/spring-framework/0123456789abcdef0123456789abcdef01234567/framework-docs/modules/ROOT/pages/core/aop-api/pointcuts.adoc";
+
+        assertEquals(
+                ParserProfileStore.SPRING_FRAMEWORK_ASCIIDOC_REFERENCE,
+                store
+                        .find(
+                                "spring-framework",
+                                DocumentType.REFERENCE,
+                                page
+                        )
+                        .orElseThrow()
+        );
+        assertTrue(store
+                .find(
+                        "spring-boot",
+                        DocumentType.REFERENCE,
+                        page
+                )
+                .isEmpty());
+        assertTrue(store
+                .find(
+                        "spring-framework",
+                        DocumentType.REFERENCE,
+                        RAW + "documentation/spring-boot-docs/" + PAGE
+                )
+                .isEmpty());
+    }
+
+    @Test
+    @DisplayName("Framework 프로필은 사람 대조 전이라 CANDIDATE, 표본 11쪽 hash, XML 예시 뿌리와 Xml 탭을 언어 탭으로 둠")
+    void frameworkProfileAddsXmlLanguage() {
+
+        ParserProfile framework = ParserProfileStore.SPRING_FRAMEWORK_ASCIIDOC_REFERENCE;
+
+        assertEquals(
+                ApprovalState.CANDIDATE,
+                framework
+                        .approvalState()
+        );
+        assertEquals(
+                11,
+                Set
+                        .copyOf(framework
+                                .fixtureHashes())
+                        .size()
+        );
+        assertEquals(
+                Set
+                        .of(
+                                "java",
+                                "kotlin",
+                                "xml"
+                        ),
+                framework
+                        .asciidoc()
+                        .includeCodePaths()
+                        .keySet()
+        );
+        assertEquals(
+                "framework-docs/src/main/resources/org/springframework/docs/",
+                framework
+                        .asciidoc()
+                        .includeCodePaths()
+                        .get("xml")
+        );
+        assertEquals(
+                "xml",
+                framework
+                        .canonicalLabels()
+                        .get("Xml")
+        );
+        assertTrue(framework
+                .groupTypes()
+                .get(VariantGroupType.LANGUAGE)
+                .contains("xml"));
     }
 
     // 4.x 문서 경로 접두를 3.x 접두로 바꾼 값

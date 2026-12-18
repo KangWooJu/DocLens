@@ -272,7 +272,7 @@ class ProcessingConfigPolicyTests {
                 rules
                         .rootExamplesPath(),
                 rules
-                        .includeCodePath(),
+                        .includeCodePaths(),
                 rules
                         .generatedIncludes(),
                 rules
