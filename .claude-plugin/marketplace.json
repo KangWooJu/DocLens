@@ -7,7 +7,7 @@
     {
       "name": "doclens",
       "source": "./plugin",
-      "description": "Version-exact search over official technical documentation (Spring Boot first) through a local MCP server, with citations"
+      "description": "Version-exact search over official technical documentation (Spring Boot and Spring Framework) through a local MCP server, with citations"
     }
   ]
 }
