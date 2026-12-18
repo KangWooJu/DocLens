@@ -135,7 +135,7 @@ class NoticesResourceTests {
     }
 
     @Test
-    @DisplayName("새 Pack의 NOTICE, 변경 문구, 고지 문구, 원본 알림 개수와 경로, 라이선스 원문")
+    @DisplayName("새 Pack의 NOTICE와 문서 복제 조건 문단, 변경 문구, 고지 문구, 원본 알림 개수와 경로, 라이선스 원문")
     void readsNewPackRecords() {
 
         service
@@ -146,6 +146,8 @@ class NoticesResourceTests {
 
         assertTrue(markdown
                 .contains("```text\n" + NoticePacks.RENDERED_NOTICE + "```\n"));
+        assertTrue(markdown
+                .contains(NoticePacks.RENDERED_NOTICE + "```\n\nDocumentation copy terms (`docs/index.adoc`):\n\n```text\n" + NoticePacks.COPY_TERMS + "```\n"));
         assertTrue(markdown
                 .contains("## Modifications\n\n" + NoticePacks.MODIFICATIONS));
         assertTrue(markdown

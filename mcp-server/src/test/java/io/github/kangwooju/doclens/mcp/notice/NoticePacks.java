@@ -30,6 +30,9 @@ public final class NoticePacks {
     public static final String RENDERED_NOTICE = "Spring Boot 4.1.2\nCopyright (c) 2012-2026 Broadcom, Inc. or its affiliates.\n\n"
             + "This product is licensed to you under the Apache License, Version 2.0.\n";
 
+    /** 새 Pack에 넣는 문서 복제 조건 문단 */
+    public static final String COPY_TERMS = "Copies of this document may be made for your own use.\n";
+
     /** 새 Pack에 넣는 라이선스 전문, 코드 울타리 시험용 backtick 연속 포함 */
     public static final String LICENSE_TEXT = "Apache License\nVersion 2.0, January 2004\n```quoted```\n";
 
@@ -129,6 +132,19 @@ public final class NoticePacks {
                                                                         "Spring Boot ${version}\n",
                                                                         "rendered",
                                                                         RENDERED_NOTICE
+                                                                )
+                                        ),
+                                        Map
+                                                .entry(
+                                                        "documentCopyTerms",
+                                                        Map
+                                                                .of(
+                                                                        "path",
+                                                                        "docs/index.adoc",
+                                                                        "sha256",
+                                                                        "terms",
+                                                                        "text",
+                                                                        COPY_TERMS
                                                                 )
                                         ),
                                         Map
