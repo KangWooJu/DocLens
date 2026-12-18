@@ -16,7 +16,11 @@ from summarize import summarize  # noqa: E402
 
 RUN_DIR = Path("/Users/Shared/doclens-eval/active/V01-cBp-r1")
 ARM_OPTIONS = ["--jar", "/x/mcp.jar", "--doclens-cache", "/c", "--doclens-model-dir", "/m", "--dry-run"]
-PRODUCT_SKILL = run_case.REPO / "plugin" / "skills" / "research" / "SKILL.md"
+# The gate ran with these copies of the product Skill as of 2026-12-13. They stay as measured while the product Skill moves on.
+FROZEN_SKILLS = {
+    "B": "ac740b64dddfd960dece961d9081f6c360a0fba8179978620cd9f405081e1022",
+    "Bp": "bc2654f4772d6fd28f24b0aa84cafb4e19d3850784a76b1703a4bba17e79a0c7",
+}
 
 
 def arm_args(case, *extra):
@@ -94,13 +98,13 @@ class ArmCaseTests(unittest.TestCase):
             with self.subTest(argv=argv), self.assertRaises(SystemExit):
                 run_case.parse_args(argv)
 
-    def test_skills_change_only_the_web_and_version_lines(self):
-        product = PRODUCT_SKILL.read_text().splitlines()
+    def test_gate_skills_stay_as_measured(self):
+        for case, expected in FROZEN_SKILLS.items():
+            with self.subTest(case=case):
+                self.assertEqual(run_case.sha256(run_case.ARMS[case]["skill_dir"] / "SKILL.md"), expected)
         b = (run_case.ARMS["B"]["skill_dir"] / "SKILL.md").read_text()
         b_prime = (run_case.ARMS["Bp"]["skill_dir"] / "SKILL.md").read_text()
-        changed = [line for line in b.splitlines() if line not in product]
-        self.assertEqual(len(changed), 2)
-        self.assertTrue(changed[0].startswith("- Web caps per question: no `WebSearch`"))
+        self.assertIn("- Web caps per question: no `WebSearch`", b)
         self.assertNotIn("docs.spring.io/spring-boot/<version>", b)
         self.assertIn("## Version pairs", b_prime)
         self.assertIn("at most 8 calls", b_prime)
