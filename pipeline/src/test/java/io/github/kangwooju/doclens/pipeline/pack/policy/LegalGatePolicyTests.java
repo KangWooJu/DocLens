@@ -138,7 +138,11 @@ class LegalGatePolicyTests {
                 "NOTICE.txt",
                 "n",
                 "n",
-                "notice text"
+                "notice text",
+                "",
+                "",
+                "",
+                ""
         );
     }
 }
