@@ -16,7 +16,8 @@ from summarize import summarize  # noqa: E402
 
 RUN_DIR = Path("/Users/Shared/doclens-eval/active/V01-cBp-r1")
 ARM_OPTIONS = ["--jar", "/x/mcp.jar", "--doclens-cache", "/c", "--doclens-model-dir", "/m", "--dry-run"]
-# The gate ran with these copies of the product Skill as of 2026-12-13. They stay as measured while the product Skill moves on.
+# The gate arm Skills, derived from the product Skill at ac439be (B differs in two lines).
+# They stay as measured while the product Skill moves on.
 FROZEN_SKILLS = {
     "B": "ac740b64dddfd960dece961d9081f6c360a0fba8179978620cd9f405081e1022",
     "Bp": "bc2654f4772d6fd28f24b0aa84cafb4e19d3850784a76b1703a4bba17e79a0c7",
