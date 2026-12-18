@@ -123,7 +123,7 @@ class LegalCopyStoreTests {
     }
 
     @Test
-    @DisplayName("Framework 고정본은 copyright 연도 2026과 index.adoc 복제 조건 문단을 갖고, 문단 파일이 없으면 고정본 없음, Boot는 둘 다 빈 값")
+    @DisplayName("Framework 고정본은 copyright 연도 2026과 index.adoc 복제 조건 문단을 갖고, 문단 파일이 없으면 고정본 없음, Boot는 선언 없는 문단 파일이 있어도 둘 다 빈 값")
     void loadsFrameworkCopyrightYearAndCopyTerms() {
 
         LegalCopy framework = store
@@ -136,7 +136,15 @@ class LegalCopyStoreTests {
                 .files();
         withoutTerms
                 .remove("spring-framework-7.1.0/COPY-TERMS.txt");
-        LegalCopy boot = store
+        Map<String, byte[]> strayTerms = store
+                .files();
+        strayTerms
+                .put(
+                        "spring-boot-4.2.0/COPY-TERMS.txt",
+                        "stray\n"
+                                .getBytes(StandardCharsets.UTF_8)
+                );
+        LegalCopy boot = new LegalCopyStore(strayTerms)
                 .copy(
                         "spring-boot",
                         "4.2.0"

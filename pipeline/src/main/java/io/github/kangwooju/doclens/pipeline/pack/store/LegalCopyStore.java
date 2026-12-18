@@ -180,8 +180,10 @@ public class LegalCopyStore {
                     .empty();
         }
 
-        byte[] terms = files
-                .get(directory + COPY_TERMS);
+        // 복제 조건 문단 파일, source.json이 선언할 때만 읽음
+        byte[] terms = json
+                .has("documentCopyTerms") ? files
+                        .get(directory + COPY_TERMS) : null;
 
         // source.json이 복제 조건 문단을 선언했는데 그 파일이 없는 경우
         if (json
