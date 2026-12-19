@@ -477,7 +477,8 @@ public class ParserProfileStore {
      * 버전 속성과 링크 속성은 gradle/docs.gradle의 값, 링크 속성은 글만 남김
      * 제목 선택자에 7단계 제목, 제외 선택자에 자동 목차 추가
      * 경고 허용 두 줄은 testing.adoc의 DirtiesContext 예제 6개에서 나는 callout 번호 경고, 건수가 다르면 보류
-     * 전체 쪽 대조와 사용자 승인 전이라 CANDIDATE, 다른 5.3.x를 등록할 때마다 전체 쪽 대조
+     * 5.3.39 전체 10쪽(절 1,422, 코드 블록 2,717, 탭 묶음 957)을 원문 adoc와 대조하고 승인받아 ENABLED, 다른 5.3.x를 등록할 때마다 전체 쪽 대조
+     * 알려진 차이는 빠진 예제 제목 6개와 Asciidoctor가 코드 안 기호를 서식으로 읽은 코드 블록 5개
      */
     public static final ParserProfile SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X = new ParserProfile(
             "spring-framework-asciidoc-reference-5x",
@@ -505,7 +506,7 @@ public class ParserProfileStore {
                     .versionMarkerRule(),
             List
                     .of(),
-            ApprovalState.CANDIDATE,
+            ApprovalState.ENABLED,
             SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
                     .defaultTabRule(),
             SPRING_FRAMEWORK_ASCIIDOC_REFERENCE

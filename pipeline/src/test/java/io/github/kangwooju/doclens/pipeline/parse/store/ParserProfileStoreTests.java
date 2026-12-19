@@ -247,7 +247,7 @@ class ParserProfileStoreTests {
     }
 
     @Test
-    @DisplayName("5.3 장 파일은 5.x 프로필, 하위 폴더 파일은 프로필 없음, 5.x 프로필은 대조 전이라 CANDIDATE")
+    @DisplayName("5.3 장 파일은 5.x 프로필, 하위 폴더 파일은 프로필 없음, 5.x 프로필은 전체 쪽 대조 뒤 ENABLED")
     void findsFrameworkChapterProfile() {
 
         String docs = "https://raw.githubusercontent.com/spring-projects/spring-framework/0123456789abcdef0123456789abcdef01234567/src/docs/asciidoc/";
@@ -264,7 +264,7 @@ class ParserProfileStoreTests {
                 chapter
         );
         assertEquals(
-                ApprovalState.CANDIDATE,
+                ApprovalState.ENABLED,
                 chapter
                         .approvalState()
         );
