@@ -58,6 +58,8 @@ class PluginFilesTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": "/data", "CLAUDE_PLUGIN_ROOT": "/root"}):
             command, env = mcp_smoke.from_mcp_json(ROOT / "plugin/.mcp.json")
 
+        raw = json.loads((ROOT / "plugin/.mcp.json").read_text(encoding="utf-8"))
+        self.assertEqual("${user_config.packs}", raw["mcpServers"]["doclens"]["env"]["DOCLENS_PACKS"])
         self.assertEqual("spring-boot-4.1.2", env["DOCLENS_PACKS"])
         self.assertNotIn("${", " ".join([*command, *env.values()]))
 

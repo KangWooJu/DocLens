@@ -35,7 +35,8 @@ MCP = """{
         "${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/app/mcp-server.jar"
       ],
       "env": {
-        "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache"
+        "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache",
+        "DOCLENS_CHANNEL_URL": "https://github.com/KangWooJu/DocLens/releases/download"
       }
     }
   }
@@ -137,6 +138,13 @@ class ReleasePinsTest(unittest.TestCase):
         lock.write_text(LOCK.replace("local  -          -        -", "local  1 - -").replace(TOKENIZER_SHA, "0" * 64))
         _, _, problems = pins.check_files(self.root)
         self.assertEqual([pins.MCP_JSON, pins.ASSETS_LOCK, pins.ASSETS_LOCK], [item for item, _ in problems])
+
+    def test_static_checks_catch_a_wrong_start_command_and_channel(self):
+        for old, new in (("app/mcp-server.jar", "lib/other.jar"), ("${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/runtime/bin/java", "java"), ("KangWooJu/DocLens/releases", "other/DocLens/releases")):
+            with self.subTest(new=new):
+                (self.root / pins.MCP_JSON).write_text(MCP.replace(old, new))
+                _, _, problems = pins.check_files(self.root)
+                self.assertEqual([pins.MCP_JSON], [item for item, _ in problems])
 
     def test_report_warns_on_pinned_changes_into_dev_only(self):
         _, problems = pins.report(self.root, [pins.ASSETS_LOCK], "dev", "216-chore-x")

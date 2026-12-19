@@ -9,7 +9,7 @@ C4 report, PR CI (report only):
 pin-check, release workflow on pull requests into main (blocking):
     python3 tools/release_pins.py pin-check [--added <pinned file>]... <changed file>...
     Passes at once when no pinned file changed, and when the PR adds all three with placeholders (the first sync into main).
-    When assets.lock did not change, the PR is not a pin PR: the version and paths must still equal those in assets.lock.
+    When assets.lock did not change, the PR is not a pin PR: the version, start paths and channel URL must still fit assets.lock.
     Otherwise only the pinned files may change, and every asset must match
     the published Release of that version (size, digest) and answer 200 without a token.
 pin, release workflow after the Release is published:
@@ -31,6 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "KangWooJu/DocLens"
+CHANNEL_URL = f"https://github.com/{REPO}/releases/download"
 PLUGIN_JSON = "plugin/.claude-plugin/plugin.json"
 MCP_JSON = "plugin/.mcp.json"
 ASSETS_LOCK = "plugin/scripts/assets.lock"
@@ -50,7 +51,7 @@ def lock_rows(text):
 
 
 def release_url(version, name):
-    return f"https://github.com/{REPO}/releases/download/v{version}/{name}"
+    return f"{CHANNEL_URL}/v{version}/{name}"
 
 
 def expected_assets(version):
@@ -67,9 +68,19 @@ def check_files(root):
     """Version, lock rows and problems of the three pinned files; placeholders are allowed only with the placeholder version."""
     problems = []
     version = json.loads((root / PLUGIN_JSON).read_text(encoding="utf-8")).get("version", "")
-    mcp_versions = set(DATA_VERSION.findall((root / MCP_JSON).read_text(encoding="utf-8")))
+    mcp_text = (root / MCP_JSON).read_text(encoding="utf-8")
+    mcp_versions = set(DATA_VERSION.findall(mcp_text))
     if mcp_versions != {version}:
         problems.append((MCP_JSON, f"version paths {sorted(mcp_versions)} differ from plugin.json {version!r}"))
+    else:
+        # the same data paths as in the lock rows, whose paths are checked below
+        server = json.loads(mcp_text)["mcpServers"]["doclens"]
+        data = f"${{CLAUDE_PLUGIN_DATA}}/{version}"
+        start = [f"{data}/runtime/bin/java", "-jar", f"{data}/app/mcp-server.jar"]
+        if [server["command"], *server["args"]] != start:
+            problems.append((MCP_JSON, f"expected to start {' '.join(start)}"))
+        if server["env"].get("DOCLENS_CHANNEL_URL") != CHANNEL_URL:
+            problems.append((MCP_JSON, f"expected DOCLENS_CHANNEL_URL {CHANNEL_URL}"))
     rows = lock_rows((root / ASSETS_LOCK).read_text(encoding="utf-8"))
     unpinned = version == PLACEHOLDER
     assets = expected_assets(version)
