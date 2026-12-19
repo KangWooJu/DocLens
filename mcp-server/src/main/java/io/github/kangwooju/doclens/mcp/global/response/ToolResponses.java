@@ -178,7 +178,8 @@ public class ToolResponses {
         }
     }
 
-    // 뒤에서 하나씩 빼며 확인, 검색 결과 최대 50개와 실제 Pack 절 트리 최대 58개라 선형 탐색으로 충분
+    // 예산에 드는 가장 많은 앞쪽 결과를 이분 탐색
+    // 전체를 먼저 확인, 전체가 들면 nextFromOrdinal이 빠져 줄어드는 유일한 지점이 이분 탐색 밖에 남음
     private CallToolResult success(
             Readiness readiness,
             Object resolved,
@@ -207,7 +208,12 @@ public class ToolResponses {
                         retrieval
                 );
 
-        for (int count = total; count > 0; count--) {
+        ToolSuccess largest = null;
+        int low = 1;
+        int high = total;
+        int count = total;
+
+        while (low <= high) {
             ToolSuccess settled = settle(
                     draft
                             .apply(count),
@@ -217,11 +223,20 @@ public class ToolResponses {
             if (settled
                     .budget()
                     .fitsRequested()) {
-                return toolResult(
-                        settled,
-                        false
-                );
+                largest = settled;
+                low = count + 1;
+            } else {
+                high = count - 1;
             }
+
+            count = (low + high) / 2;
+        }
+
+        if (largest != null) {
+            return toolResult(
+                    largest,
+                    false
+            );
         }
 
         return fitOrReject(
