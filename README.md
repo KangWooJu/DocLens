@@ -74,13 +74,19 @@ The skill reads the Spring Boot or Spring Framework version from your project, s
 A Pack holds the docs of one project version. List the packIds you want, separated by commas, in the plugin setting **Knowledge Packs**:
 
 - In Claude Code: run `/plugin configure doclens@doclens`.
-- In a terminal:
+- In a terminal (Claude Code 2.1.285 or later):
 
   ```bash
   echo '{"packs":"spring-boot-4.2.0,spring-framework-7.1.0"}' | claude plugin configure doclens@doclens --values-stdin
   ```
 
-Then start a new session. The server downloads the missing Packs (10 to 25 MB each) at startup.
+Then start a new session. The server downloads the missing Packs (9 to 25 MB each) at startup.
+
+- The setting needs a plugin version after 1.1.0 and Claude Code 2.1.119 or later.
+- The list replaces the default, so add `spring-boot-4.1.2` if you still want it. Packs you take off the list stay installed and searchable, but are no longer updated.
+- Copy the packIds exactly. With an unknown packId, DocLens reports `UPDATE_FAILED` and says in every answer that it could not confirm freshness. The reason is in `~/.claude/plugins/data/doclens-doclens/cache/logs/server.log`.
+- One start downloads for 60 seconds at most. If some Packs are still missing, start another session, or set `DOCLENS_UPDATE_TIMEOUT=5m` in the `env` of your Claude Code settings.
+- Without the plugin, list the packIds in `DOCLENS_PACKS` of the [server you register by hand](#use-the-mcp-server).
 
 | Project | Public packIds |
 |---|---|
