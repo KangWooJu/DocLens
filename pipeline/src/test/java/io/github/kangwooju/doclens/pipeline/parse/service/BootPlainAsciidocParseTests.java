@@ -24,7 +24,6 @@ import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredDocument;
 import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredSection;
 import io.github.kangwooju.doclens.pipeline.parse.exception.DocumentHoldException;
 import io.github.kangwooju.doclens.pipeline.parse.store.ParserProfileStore;
-import io.github.kangwooju.doclens.pipeline.parse.type.ApprovalState;
 import io.github.kangwooju.doclens.pipeline.parse.type.BlockKind;
 import io.github.kangwooju.doclens.pipeline.parse.type.HoldReason;
 
@@ -46,11 +45,7 @@ class BootPlainAsciidocParseTests {
     private static final String KOTLIN = MODULE + "main/kotlin/org/springframework/boot/docs/";
 
     private static final DocumentParseService SERVICE = ParseFixtures
-            .service(ParseFixtures
-                    .withApproval(
-                            ParserProfileStore.SPRING_BOOT_ASCIIDOC_REFERENCE_2X,
-                            ApprovalState.ENABLED
-                    ));
+            .service(ParserProfileStore.SPRING_BOOT_ASCIIDOC_REFERENCE_2X);
 
     // 2.7 attributes.adoc에서 결과를 바꿀 수 있는 줄
     private static final String ATTRIBUTES = """
