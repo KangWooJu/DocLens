@@ -272,11 +272,12 @@ or email ask@spring.io. All such requests should clearly specify:
     Attention General Counsel
 
 The Spring Framework NOTICE texts below are rendered from the template
-framework-docs/src/docs/dist/notice.txt at each source tag. The Spring
-Framework build fills ${copyright} with the year of the build; DocLens fills
-it with the year of the tag's GitHub release, so that the same version always
-gives the same text. The Spring Framework reference documentation
-(framework-docs/modules/ROOT/pages/index.adoc) also states:
+framework-docs/src/docs/dist/notice.txt (for 5.3.39: src/docs/dist/notice.txt)
+at each source tag. The Spring Framework build fills ${copyright} with the
+year of the build; DocLens fills it with the year of the tag's GitHub release,
+so that the same version always gives the same text. The Spring Framework
+reference documentation (framework-docs/modules/ROOT/pages/index.adoc, from
+6.2.19 on) also states:
 
 Copies of this document may be made for your own use and for distribution to others,
 provided that you do not charge any fee for such copies and further provided that each
@@ -323,6 +324,27 @@ This product may include a number of subcomponents with separate
 copyright notices and license terms. Your use of the source code for
 these subcomponents is subject to the terms and conditions of the
 subcomponent's license, as noted in the license.txt file.
+
+Spring Framework 5.3.39 (tag v5.3.39, commit f1b128b88d734670b4e1842e9ecf41f5252c778d):
+
+Spring Framework 5.3.39
+Copyright (c) 2002-2024 Pivotal, Inc.
+
+This product is licensed to you under the Apache License, Version 2.0
+(the "License"). You may not use this product except in compliance with
+the License.
+
+This product may include a number of subcomponents with separate
+copyright notices and license terms. Your use of the source code for
+these subcomponents is subject to the terms and conditions of the
+subcomponent's license, as noted in the license.txt file.
+
+The Spring Framework 5.3.39 reference documentation (src/docs/asciidoc/index.adoc)
+states these terms in its own words:
+
+Copies of this document may be made for your own use and for distribution to others,
+provided that you do not charge any fee for such copies and further provided that each
+copy contains this Copyright Notice, whether distributed in print or electronically.
 
 DocLens converted these files from AsciiDoc, split them into sections and
 chunks, and, for Packs with vectors, computed search vectors for them.

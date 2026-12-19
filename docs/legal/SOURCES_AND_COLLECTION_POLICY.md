@@ -13,19 +13,22 @@
   c069bce9fb096f7e146695459d69bf653dece1e6, for 3.5.14: 7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4;
   for Spring Framework 7.1.0:
   spring-projects/spring-framework at f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4, for 7.0.11:
-  2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522;
+  2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522,
+  for 5.3.39: f1b128b88d734670b4e1842e9ecf41f5252c778d;
   through raw.githubusercontent.com). Every document URL in a Pack pins that commit.
-- Spring Framework Packs leave out seven pages that the parser cannot convert yet. Four have no
+- Spring Framework Packs from 6.2.19 on leave out seven pages that the parser cannot convert yet. Four have no
   content of their own (`core/appendix.adoc`, `languages.adoc`, `testing/appendix.adoc` and the
   `page-layout.adoc` docinfo file). Three have content that is therefore not in the Pack:
   `core/aop/ataspectj/pointcuts.adoc`, `core/validation/beanvalidation.adoc` and
   `testing/annotations/integration-spring/annotation-dirtiescontext.adoc`.
+- For Spring Framework 5.3.39 DocLens collects all ten chapters. `rsocket.adoc` is read as a part of
+  the chapter that includes it, not as a page of its own.
 - DocLens does not collect from docs.spring.io. Its terms of use do not fit automated
   collection for this project, so citation links may point there only for people to read
   the rendered page.
 - When a Pack cannot confirm an answer, the Agent Skill lets the user's own agent read the
   Spring Boot or Spring Framework source on GitHub at the same version and then the
-  docs.spring.io page of that version, or of its version line for Spring Framework (at most two
+  docs.spring.io page of that version, or of its version line for Spring Framework 6 and later (at most two
   fetches per question). That is a read for one user question, made by the
   user's agent; it is not collection by DocLens and nothing from it goes into a Pack.
 
@@ -48,7 +51,7 @@ Status: the pinned copies (pipeline/src/main/resources/legal/), the CI compariso
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
 `disclaimer` in `pack_meta`) and the per-Build check are in place. Pinned copies exist for
 Spring Boot 4.2.1, 4.2.0, 4.1.4, 4.1.3, 4.1.2, 4.0.11, 4.0.10, 4.0.9, 3.5.16, 3.5.15 and 3.5.14
-and for Spring Framework 7.1.0, 7.0.11 and 6.2.19. A Pack's `legalDigest` covers the
+and for Spring Framework 7.1.0, 7.0.11, 6.2.19 and 5.3.39. A Pack's `legalDigest` covers the
 pinned copies of its own source version only, so adding another version's copies does not
 change the check of Packs
 built for other versions; a Pack built before this rule stored the digest of all pinned copies
