@@ -10,7 +10,8 @@
   for 4.2.0: 3a36e91f4d92d2e5986092baf8fa1e4848098f01, for 4.2.1:
   7d86639408f0a37eeb3fddb484b2dc393626a5c9, for 4.1.4: bbb0892ca8fe15747afd57ed9f2d7355fb475f55,
   for 4.0.11: f82d519597fecc5fe1338865a5c0643061fdfcca, for 3.5.15:
-  c069bce9fb096f7e146695459d69bf653dece1e6, for 3.5.14: 7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4;
+  c069bce9fb096f7e146695459d69bf653dece1e6, for 3.5.14: 7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4,
+  for 2.7.18: 0c8b382d42db22b92efcf47000d0ff9ef4971629;
   for Spring Framework 7.1.0:
   spring-projects/spring-framework at f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4, for 7.0.11:
   2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522,
@@ -23,6 +24,10 @@
   `testing/annotations/integration-spring/annotation-dirtiescontext.adoc`.
 - For Spring Framework 5.3.39 DocLens collects all ten chapters. `rsocket.adoc` is read as a part of
   the chapter that includes it, not as a page of its own.
+- For Spring Boot 2.7.18 DocLens collects nine pages: the chapters using, features, web, data, io,
+  messaging, container-images and actuator, and the legal page with the copyright notice. Other chapters
+  (for example howto, deployment and the appendices) are not in the Pack. Of the example code, only the
+  files these pages include are collected.
 - DocLens does not collect from docs.spring.io. Its terms of use do not fit automated
   collection for this project, so citation links may point there only for people to read
   the rendered page.
@@ -50,7 +55,7 @@ and against the source files it collected before a Pack can be published.
 Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison with upstream,
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
 `disclaimer` in `pack_meta`) and the per-Build check are in place. Pinned copies exist for
-Spring Boot 4.2.1, 4.2.0, 4.1.4, 4.1.3, 4.1.2, 4.0.11, 4.0.10, 4.0.9, 3.5.16, 3.5.15 and 3.5.14
+Spring Boot 4.2.1, 4.2.0, 4.1.4, 4.1.3, 4.1.2, 4.0.11, 4.0.10, 4.0.9, 3.5.16, 3.5.15, 3.5.14 and 2.7.18
 and for Spring Framework 7.1.0, 7.0.11, 6.2.19 and 5.3.39. A Pack's `legalDigest` covers the
 pinned copies of its own source version only, so adding another version's copies does not
 change the check of Packs

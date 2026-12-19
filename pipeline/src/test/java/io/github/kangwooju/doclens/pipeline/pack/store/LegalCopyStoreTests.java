@@ -27,7 +27,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.1.0 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 Spring Boot 2.7.18 고정본 네 파일, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.1.0 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -40,6 +40,10 @@ class LegalCopyStoreTests {
         assertEquals(
                 List
                         .of(
+                                "spring-boot-2.7.18/COPY-TERMS.txt",
+                                "spring-boot-2.7.18/LICENSE.txt",
+                                "spring-boot-2.7.18/NOTICE.txt",
+                                "spring-boot-2.7.18/source.json",
                                 "spring-boot-3.5.14/LICENSE.txt",
                                 "spring-boot-3.5.14/NOTICE.txt",
                                 "spring-boot-3.5.14/source.json",
@@ -237,6 +241,44 @@ class LegalCopyStoreTests {
                 boot
                         .copyTermsText()
         );
+    }
+
+    @Test
+    @DisplayName("Boot 2.7.18 고정본은 commit, buildSrc 바로 아래 NOTICE 틀, legal.adoc의 복제 조건 문단, 따로 채울 연도는 없음")
+    void loadsBoot2Copy() {
+
+        LegalCopy boot = store
+                .copy(
+                        "spring-boot",
+                        "2.7.18"
+                )
+                .orElseThrow();
+
+        assertTrue(boot
+                .filesMatch());
+        assertEquals(
+                "0c8b382d42db22b92efcf47000d0ff9ef4971629",
+                boot
+                        .commit()
+        );
+        assertEquals(
+                "",
+                boot
+                        .copyrightYear()
+        );
+        assertEquals(
+                "buildSrc/src/main/resources/NOTICE.txt",
+                boot
+                        .noticePath()
+        );
+        assertEquals(
+                "spring-boot-project/spring-boot-docs/src/docs/asciidoc/legal.adoc",
+                boot
+                        .copyTermsPath()
+        );
+        assertTrue(boot
+                .copyTermsText()
+                .startsWith("Copies of this document may be made"));
     }
 
     @Test
