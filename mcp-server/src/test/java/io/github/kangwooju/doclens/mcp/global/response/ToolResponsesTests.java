@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -327,6 +328,72 @@ class ToolResponsesTests {
     }
 
     @Test
+    @DisplayName("첫 절이 가장 크거나 마지막 절이 아주 작을 때도 선형 탐색과 같은 응답, 첫 절이 안 들어가면 같은 최소 예산")
+    void matchesLinearScanOnUnevenSections() {
+
+        Map<String, Object> large = Map
+                .of(
+                        "text",
+                        "x"
+                                .repeat(1200)
+                );
+        Map<String, Object> tiny = Map
+                .of();
+
+        for (List<Map<String, Object>> results : List
+                .of(
+                        List
+                                .of(
+                                        large,
+                                        tiny
+                                ),
+                        Stream
+                                .concat(
+                                        Stream
+                                                .of(large),
+                                        Collections
+                                                .nCopies(
+                                                        19,
+                                                        tiny
+                                                )
+                                                .stream()
+                                )
+                                .toList()
+                )) {
+            int rejected = 0;
+
+            for (int budget = Budget.MIN; budget <= 800; budget++) {
+                CallToolResult expected = linearScan(
+                        results,
+                        budget
+                );
+
+                if (expected
+                        .isError()) {
+                    rejected++;
+                }
+
+                assertEquals(
+                        expected,
+                        continuable(
+                                results,
+                                budget
+                        ),
+                        results
+                                .size() + " sections, budget " + budget
+                );
+            }
+
+            assertTrue(rejected > 0);
+            assertFalse(continuable(
+                    results,
+                    800
+            )
+                    .isError());
+        }
+    }
+
+    @Test
     @DisplayName("전체가 딱 들어가는 예산의 완전한 응답, 1토큰 모자란 예산의 잘림 표시와 이어 읽을 위치")
     void cutsOnlyBelowWholeBudget() {
 
@@ -461,19 +528,25 @@ class ToolResponsesTests {
     // 전체 결과가 들어가는 가장 작은 예산, 최대 예산보다 크면 최대 예산 + 1
     private int wholeBudget(List<Map<String, Object>> results) {
 
-        int budget = Budget.MIN;
-
-        while (budget <= Budget.MAX && kept(
+        CallToolResult whole = kept(
                 results,
                 results
                         .size(),
-                budget
-        )
+                Budget.MIN
+        );
+
+        if (!whole
                 .isError()) {
-            budget++;
+            return Budget.MIN;
         }
 
-        return budget;
+        return (int) Math
+                .min(
+                        ((ToolError) whole
+                                .structuredContent())
+                                .minBudget(),
+                        Budget.MAX + 1
+                );
     }
 
     // 비교 기준: 뒤에서 하나씩 빼며 처음 들어가는 응답
