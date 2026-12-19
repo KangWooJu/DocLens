@@ -242,6 +242,7 @@ BOOT_DOCS = "documentation/spring-boot-docs/"
 BOOT3_DOCS = "spring-boot-project/spring-boot-docs/"
 FRAMEWORK = "spring-framework"
 FRAMEWORK_DOCS = "framework-docs/"
+FRAMEWORK5_DOCS = "src/docs/asciidoc/"
 
 
 @pytest.mark.parametrize(
@@ -262,6 +263,8 @@ FRAMEWORK_DOCS = "framework-docs/"
         (FRAMEWORK, "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
         (FRAMEWORK, "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
         (FRAMEWORK, "6.2.19", "6214eae8bd02c2ed7ab382bb8d16a9cc6de49522", FRAMEWORK_DOCS, [1 + 456 - 7, 1 + 5 + 360]),
+        # Framework 5.3: the ten chapters, includes are their parts and rsocket.adoc
+        (FRAMEWORK, "5.3.39", "f1b128b88d734670b4e1842e9ecf41f5252c778d", FRAMEWORK5_DOCS, [1 + 10, 1 + 33 + 1]),
     ],
 )
 def test_committed_git_registry_file_imports_two_blocked_path_lists(
@@ -297,7 +300,7 @@ def test_committed_git_registry_file_imports_two_blocked_path_lists(
     )
 
 
-# Pages the Framework profile holds in all three versions (project plan 43.211). The last three have content,
+# Pages the Antora Framework profile holds in all three versions (project plan 43.211). The last three have content,
 # so it is not searchable until the parser supports blocks inside list items.
 FRAMEWORK_HELD_PAGES = (
     "core/appendix.adoc",
@@ -322,6 +325,34 @@ def test_framework_registry_leaves_out_held_pages(version: str) -> None:
 
     assert pages.isdisjoint(FRAMEWORK_HELD_PAGES)
     assert {"index.adoc", "appendix.adoc", "core/aop/ataspectj.adoc"} <= pages
+
+
+def test_framework5_registry_collects_the_ten_chapters() -> None:
+    path = ROOT / "registry" / "spring-framework-5.3.39.json"
+    pages, includes = (
+        {prefix.split("/" + FRAMEWORK5_DOCS, 1)[-1] for prefix in source["allowedPathPrefixes"]}
+        for source in json.loads(path.read_text(encoding="utf-8"))["sources"]
+    )
+    chapters = {
+        f"{name}.adoc"
+        for name in (
+            "appendix",
+            "core",
+            "data-access",
+            "index",
+            "integration",
+            "languages",
+            "overview",
+            "testing",
+            "web",
+            "web-reactive",
+        )
+    }
+
+    assert {page for page in pages if page.endswith(".adoc")} == chapters
+    # A part of web-reactive.adoc, not a page of its own
+    assert "rsocket.adoc" in includes
+    assert pages.isdisjoint(include for include in includes if include.endswith(".adoc"))
 
 
 def test_probe_passes_stores_entry_and_allows_approval(
