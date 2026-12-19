@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,6 +27,7 @@ import org.asciidoctor.AttributesBuilder;
 import org.asciidoctor.Options;
 import org.asciidoctor.SafeMode;
 import org.asciidoctor.ast.ContentNode;
+import org.asciidoctor.ast.Cursor;
 import org.asciidoctor.ast.DescriptionList;
 import org.asciidoctor.ast.DescriptionListEntry;
 import org.asciidoctor.ast.Document;
@@ -226,8 +228,9 @@ public class AsciidocHtmlHelper implements AutoCloseable {
 
         if (call.pagePath == null) {
             call.unresolved
-                    .add("document URL is outside " + rules
-                            .antoraModulesPath());
+                    .add("document URL is outside " + (call.plain ? rules
+                            .documentPath() : rules
+                                    .antoraModulesPath()));
 
             return result(
                     "",
@@ -244,7 +247,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         try {
             Document document = current.asciidoctor
                     .load(
-                            preprocess(
+                            call.plain ? text : preprocess(
                                     text,
                                     call
                             ),
@@ -252,6 +255,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                                     .builder()
                                     .safe(SafeMode.SECURE)
                                     .standalone(false)
+                                    .sourcemap(call.plain)
                                     .attributes(attributes(
                                             text,
                                             source
@@ -262,9 +266,18 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                     );
             String body = document
                     .convert();
+
+            if (call.plain) {
+                locateSections(
+                        document,
+                        text,
+                        call
+                );
+                allowWarnings(call);
+            }
+
             String html = postprocess(
-                    document
-                            .getDoctitle(),
+                    document,
                     body,
                     call
             );
@@ -777,6 +790,19 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                                         .filter(character -> character == '/')
                                         .count())
                 );
+
+        if (call.plain) {
+            values
+                    .put(
+                            "docname",
+                            call.pagePath
+                                    .replaceFirst(
+                                            "\\.adoc$",
+                                            ""
+                                    )
+                    );
+        }
+
         values
                 .putAll(new TreeMap<>(call.rules
                         .attributes()));
@@ -791,6 +817,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 withIncludes(
                         text,
                         call,
+                        "",
                         0
                 ),
                 call.rules
@@ -820,10 +847,11 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 .build();
     }
 
-    // 쪽 글과 쪽이 Antora resource id로 include하는 글, 본문 뒤 속성 세팅은 변환 때 머리말 값으로 되돌아가 include 안 링크 속성은 미리 세팅
+    // 쪽 글과 쪽이 include하는 글, from은 text가 든 include 파일의 저장소 경로이고 쪽 글이면 빈 글자, 본문 뒤 속성 세팅은 변환 때 머리말 값으로 되돌아가 include 안 링크 속성은 미리 세팅
     private static String withIncludes(
             String text,
             Call call,
+            String from,
             int depth
     ) {
 
@@ -833,12 +861,12 @@ public class AsciidocHtmlHelper implements AutoCloseable {
 
         while (depth < MAX_INCLUDE_DEPTH && matcher
                 .find()) {
-            String path = resourcePath(
-                    call.rules,
-                    matcher
-                            .group(1),
-                    call.module
-            );
+            String path = call
+                    .includePath(
+                            matcher
+                                    .group(1),
+                            from
+                    );
             SourceDocument include = path == null ? null : call.includes
                     .get(call.commitRoot + path);
 
@@ -852,6 +880,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                                         StandardCharsets.UTF_8
                                 ),
                                 call,
+                                path,
                                 depth + 1
                         ));
             }
@@ -888,9 +917,155 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         return names;
     }
 
-    // 잔여 검사, 링크 표지 해제, 문서 틀로 감싼 HTML
+    // 섹션 id별 제목 줄의 원본 파일과 줄, id 없는 쪽 제목은 빠짐
+    // 제목 바로 뒤가 include나 조건 지시어이면 엔진이 다른 줄을 주므로 그 줄이 제목이 아니면 판정 재료로
+    private static void locateSections(
+            Document document,
+            String text,
+            Call call
+    ) {
+
+        String page = call.rules
+                .documentPath() + call.pagePath;
+        Map<String, List<String>> lines = new HashMap<>();
+        lines
+                .put(
+                        page,
+                        text
+                                .lines()
+                                .toList()
+                );
+
+        for (StructuralNode section : document
+                .findBy(Map
+                        .of(
+                                "context",
+                                ":section"
+                        ))) {
+            if (section
+                    .getId() == null) {
+                continue;
+            }
+
+            Cursor location = section
+                    .getSourceLocation();
+            String file = location
+                    .getFile() == null ? page : location
+                            .getFile();
+            int line = location
+                    .getLineNumber();
+            List<String> source = lines
+                    .computeIfAbsent(
+                            file,
+                            path -> includeLines(
+                                    path,
+                                    call
+                            )
+                    );
+
+            if (line < 1 || line > source
+                    .size() || !HEADING_LINE
+                            .matcher(source
+                                    .get(line - 1))
+                            .matches()) {
+                call.unresolved
+                        .add("no section title at " + file + " line " + line);
+
+                continue;
+            }
+
+            call.sourceLocations
+                    .put(
+                            section
+                                    .getId(),
+                            file + "?plain=1#L" + line
+                    );
+        }
+    }
+
+    // 저장소 경로로 찾은 include 원본의 줄, 없으면 빈 목록
+    private static List<String> includeLines(
+            String path,
+            Call call
+    ) {
+
+        SourceDocument include = call.includes
+                .get(call.commitRoot + path);
+
+        return include == null ? List
+                .of() : new String(
+                        include
+                                .rawBytes(),
+                        StandardCharsets.UTF_8
+                )
+                        .lines()
+                        .toList();
+    }
+
+    // 허용 목록의 쪽|건수|글 항목과 글과 건수가 모두 같은 경고만 판정 재료에서 뺌
+    private static void allowWarnings(Call call) {
+
+        for (String entry : call.rules
+                .residueAllowlist()) {
+            String[] parts = entry
+                    .split(
+                            "\\|",
+                            3
+                    );
+
+            if (parts.length < 3 || !parts[0]
+                    .equals(call.pagePath)) {
+                continue;
+            }
+
+            int allowed = Integer
+                    .parseInt(parts[1]);
+            String warning = "asciidoctor WARN: " + parts[2];
+
+            if (Collections
+                    .frequency(
+                            call.unresolved,
+                            warning
+                    ) == allowed) {
+                call.unresolved
+                        .removeIf(warning::equals);
+                call
+                        .count(
+                                "allowedWarnings",
+                                allowed
+                        );
+            }
+        }
+    }
+
+    // 쪽 안 링크의 대상 id가 쪽에 없으면 판정 재료로, documentId는 쪽 제목에 붙을 id
+    private static void requireTargets(
+            Element root,
+            String documentId,
+            Call call
+    ) {
+
+        Set<String> ids = new HashSet<>(root
+                .select("[id]")
+                .eachAttr("id"));
+        ids
+                .add(documentId);
+
+        for (String href : root
+                .select("a[href^=#]")
+                .eachAttr("href")) {
+            if (!ids
+                    .contains(href
+                            .substring(1))) {
+                call.unresolved
+                        .add("reference without target " + href);
+            }
+        }
+    }
+
+    // 일반 모드의 쪽 안 참조 검사, 잔여 검사, 링크 표지 해제, 문서 틀로 감싼 HTML
     private static String postprocess(
-            String title,
+            Document document,
             String body,
             Call call
     ) {
@@ -902,6 +1077,19 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 .prettyPrint(false);
         Element root = fragment
                 .body();
+        String title = document
+                .getDoctitle();
+        String titleId = "page-title";
+
+        if (call.plain) {
+            titleId = document
+                    .getId();
+            requireTargets(
+                    root,
+                    titleId,
+                    call
+            );
+        }
 
         scanResidue(
                 root,
@@ -912,7 +1100,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 call
         );
 
-        String heading = title == null ? "" : "<h1 id=\"page-title\">" + title + "</h1>";
+        String heading = title == null ? "" : "<h1" + (titleId == null ? "" : " id=\"" + titleId + "\"") + ">" + title + "</h1>";
 
         return "<article class=\"doc\">" + heading + root
                 .html() + "</article>";
@@ -1064,7 +1252,8 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 call.unresolved,
                 anchorLines,
                 titleLine,
-                call.counts
+                call.counts,
+                call.sourceLocations
         );
     }
 
@@ -1243,10 +1432,11 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 .valueOf(tags);
     }
 
-    // 호출 하나의 입력과 수집기, 문서 URL에서 commit 뿌리, module, 쪽 경로를 나눔
+    // 호출 하나의 입력과 수집기, 문서 URL에서 commit 뿌리, module, 쪽 경로를 나눔, plain은 documentPath가 있는 일반 Asciidoctor 모드
     private static final class Call {
 
         private final AsciidocRules rules;
+        private final boolean plain;
         private final Map<String, SourceDocument> includes;
         private final String commitRoot;
         private final String module;
@@ -1255,9 +1445,10 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         private final Map<String, ResolvedInclude> resolved = new LinkedHashMap<>();
         private final Map<String, TitleSource> titles = new LinkedHashMap<>();
         private final Map<String, Integer> counts = new TreeMap<>();
+        private final Map<String, String> sourceLocations = new HashMap<>();
         private int tabGroups;
 
-        // 문서 URL이 Antora module 경로 밖이면 pagePath는 null
+        // 문서 URL이 Antora module 경로 밖이거나 일반 모드 문서 폴더 바로 아래가 아니면 pagePath는 null
         private Call(
                 AsciidocRules rules,
                 Map<String, SourceDocument> includes,
@@ -1265,6 +1456,8 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         ) {
 
             this.rules = rules;
+            this.plain = rules
+                    .documentPath() != null;
             this.includes = includes;
 
             for (String key : COUNT_KEYS) {
@@ -1275,12 +1468,13 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                         );
             }
 
+            String root = plain ? rules
+                    .documentPath() : rules
+                            .antoraModulesPath();
             int start = finalUrl
-                    .indexOf(rules
-                            .antoraModulesPath());
+                    .indexOf(root);
             String rest = start < 0 ? "" : finalUrl
-                    .substring(start + rules
-                            .antoraModulesPath()
+                    .substring(start + root
                             .length());
             int slash = rest
                     .indexOf('/');
@@ -1296,6 +1490,14 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                             0,
                             start
                     );
+
+            if (plain) {
+                this.module = null;
+                this.pagePath = start < 0 || slash >= 0 ? null : rest;
+
+                return;
+            }
+
             this.module = owner;
             this.pagePath = owner == null || !rest
                     .startsWith(pages) ? null : rest
@@ -1315,6 +1517,35 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                             amount,
                             Integer::sum
                     );
+        }
+
+        // include 대상의 저장소 경로, 일반 모드는 include 줄이 든 파일 폴더 기준이고 문서 폴더 밖이면 null, from은 엔진이 주는 파일이라 쪽 글이면 빈 글자
+        private String includePath(
+                String target,
+                String from
+        ) {
+
+            if (!plain) {
+                return resourcePath(
+                        rules,
+                        target,
+                        module
+                );
+            }
+
+            String parent = from
+                    .isEmpty() ? rules
+                            .documentPath() + pagePath : from;
+            String path = normalize(parent
+                    .substring(
+                            0,
+                            parent
+                                    .lastIndexOf('/') + 1
+                    ) + target);
+
+            return path != null && path
+                    .startsWith(rules
+                            .documentPath()) ? path : null;
         }
 
         // 같은 module 쪽 경로와 섹션 id의 제목, 자기 쪽은 원문에서, 다른 쪽은 같은 Build 입력에서 찾아 기록, 못 찾으면 null
@@ -1693,7 +1924,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
             return true;
         }
 
-        /** include 하나의 글을 읽기 위치에 넣음, 못 찾으면 판정 재료와 빈 글 */
+        /** include 하나의 글을 읽기 위치에 넣음, 일반 모드는 저장소 경로와 문서 폴더 기준 경로도 넘김, 못 찾으면 판정 재료와 빈 글 */
         @Override
         public void process(
                 Document document,
@@ -1702,24 +1933,36 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 Map<String, Object> attributes
         ) {
 
+            String path = call
+                    .includePath(
+                            target,
+                            reader
+                                    .getFile()
+                    );
             String content = content(
                     target,
+                    path,
                     attributes
             );
+            boolean located = call.plain && path != null;
 
             reader
                     .pushInclude(
                             content,
-                            target,
-                            target,
+                            located ? path : target,
+                            located ? path
+                                    .substring(call.rules
+                                            .documentPath()
+                                            .length()) : target,
                             1,
                             attributes
                     );
         }
 
-        // 대상 하나의 글
+        // 대상 하나의 글, path는 저장소 경로
         private String content(
                 String target,
+                String path,
                 Map<String, Object> attributes
         ) {
 
@@ -1735,15 +1978,20 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 return "";
             }
 
-            String path = resourcePath(
-                    call.rules,
-                    target,
-                    call.module
-            );
+            String tags = tagSpec(attributes);
+
+            // 태그로 거른 글은 원본과 줄 번호가 달라 제목 줄을 잃음
+            if (call.plain && tags != null) {
+                call.unresolved
+                        .add("include " + target + " has tags");
+
+                return "";
+            }
+
             String text = path == null ? null : call
                     .include(
                             path,
-                            tagSpec(attributes)
+                            tags
                     );
 
             if (text != null) {

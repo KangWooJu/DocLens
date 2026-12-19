@@ -698,7 +698,8 @@ class DocumentParseServiceTests {
                                         .of()),
                                 new io.github.kangwooju.doclens.pipeline.parse.policy.ParserProfilePolicy(),
                                 new io.github.kangwooju.doclens.pipeline.parse.helper.BlockExtractHelper(),
-                                ParseFixtures.ASCIIDOC_HTML_HELPER
+                                ParseFixtures.ASCIIDOC_HTML_HELPER,
+                                new io.github.kangwooju.doclens.pipeline.parse.helper.AsciidocBlockHelper()
                         )
                                 .parse(ParseFixtures
                                         .source(REFERENCE))

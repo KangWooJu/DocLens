@@ -203,7 +203,8 @@ public class ParserProfileStore {
                                     "hide-uri-scheme",
                                     ""
                             ),
-                    "version-spring-boot"
+                    "version-spring-boot",
+                    null
             )
     );
 
@@ -281,7 +282,8 @@ public class ParserProfileStore {
                             .attributes(),
                     SPRING_BOOT_ASCIIDOC_REFERENCE
                             .asciidoc()
-                            .exactVersionAttribute()
+                            .exactVersionAttribute(),
+                    null
             )
     );
 
@@ -465,7 +467,87 @@ public class ParserProfileStore {
                                     "hide-uri-scheme",
                                     ""
                             ),
-                    "spring-version"
+                    "spring-version",
+                    null
+            )
+    );
+
+    /**
+     * Spring Framework 5.3 GitHub AsciiDoc Reference 프로필, src/docs/asciidoc/ 바로 아래 장 하나가 쪽 하나인 일반 Asciidoctor 문서
+     * 버전 속성과 링크 속성은 gradle/docs.gradle의 값, 링크 속성은 글만 남김
+     * 제목 선택자에 7단계 제목, 제외 선택자에 자동 목차 추가
+     * 경고 허용 두 줄은 testing.adoc의 DirtiesContext 예제 6개에서 나는 callout 번호 경고, 건수가 다르면 보류
+     * 전체 쪽 대조와 사용자 승인 전이라 CANDIDATE, 다른 5.3.x를 등록할 때마다 전체 쪽 대조
+     */
+    public static final ParserProfile SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X = new ParserProfile(
+            "spring-framework-asciidoc-reference-5x",
+            "1",
+            "spring-framework",
+            DocumentType.REFERENCE,
+            "https://raw\\.githubusercontent\\.com/spring-projects/spring-framework/[0-9a-f]{40}/src/docs/asciidoc/[^/]+\\.adoc",
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .rootSelector(),
+            List
+                    .of("div.toc"),
+            List
+                    .of(
+                            "h1",
+                            "div.sect1 > h2",
+                            "div.sect2 > h3",
+                            "div.sect3 > h4",
+                            "div.sect4 > h5",
+                            "div.sect5 > h6",
+                            "div.sect6 > h7"
+                    ),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .tabSelectors(),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .versionMarkerRule(),
+            List
+                    .of(),
+            ApprovalState.CANDIDATE,
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .defaultTabRule(),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .preferredDefaultLabels(),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .canonicalLabels(),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                    .groupTypes(),
+            new AsciidocRules(
+                    "https://docs.spring.io/spring-framework/docs/{version}/reference/html/",
+                    SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .sourceViewRoot(),
+                    null,
+                    null,
+                    Map
+                            .of(),
+                    List
+                            .of(),
+                    List
+                            .of(
+                                    "api-spring-framework",
+                                    "docs-spring-framework",
+                                    "spring-framework-main-code",
+                                    "doc-root"
+                            ),
+                    List
+                            .of(
+                                    "testing.adoc|6|callout list item index: expected 2, got 1",
+                                    "testing.adoc|6|no callout found for <2>"
+                            ),
+                    Map
+                            .of(
+                                    "idprefix",
+                                    "",
+                                    "idseparator",
+                                    "-",
+                                    "hide-uri-scheme",
+                                    ""
+                            ),
+                    "spring-version",
+                    "src/docs/asciidoc/"
             )
     );
 
@@ -479,7 +561,8 @@ public class ParserProfileStore {
                         SPRING_BOOT_REFERENCE,
                         SPRING_BOOT_ASCIIDOC_REFERENCE,
                         SPRING_BOOT_ASCIIDOC_REFERENCE_3X,
-                        SPRING_FRAMEWORK_ASCIIDOC_REFERENCE
+                        SPRING_FRAMEWORK_ASCIIDOC_REFERENCE,
+                        SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X
                 ));
     }
 

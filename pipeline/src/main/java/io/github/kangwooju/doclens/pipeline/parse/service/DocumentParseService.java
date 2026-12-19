@@ -8,6 +8,9 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -30,6 +33,7 @@ import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredDocument;
 import io.github.kangwooju.doclens.pipeline.parse.dto.StructuredSection;
 import io.github.kangwooju.doclens.pipeline.parse.dto.TabGroup;
 import io.github.kangwooju.doclens.pipeline.parse.exception.DocumentHoldException;
+import io.github.kangwooju.doclens.pipeline.parse.helper.AsciidocBlockHelper;
 import io.github.kangwooju.doclens.pipeline.parse.helper.AsciidocHtmlHelper;
 import io.github.kangwooju.doclens.pipeline.parse.helper.BlockExtractHelper;
 import io.github.kangwooju.doclens.pipeline.parse.policy.ParserProfilePolicy;
@@ -43,6 +47,7 @@ import lombok.RequiredArgsConstructor;
  * 원본 HTML이나 AsciiDoc 하나를 구조 산출물로 만드는 PARSE 단계
  * 원본 hash, UTF-8, 프로필, 버전 표식, 본문 root 확인 뒤 순회, 순회 결과도 정책으로 확인, 맞지 않으면 보류
  * AsciiDoc 프로필이면 같은 Build의 include로 HTML을 만든 뒤 같은 경로로 읽고 섹션마다 인용 주소를 붙임
+ * 일반 Asciidoctor 모드 프로필이면 순회 전에 목록 안 블록과 언어별 코드 블록 배치를 바꿈
  */
 @Service
 @RequiredArgsConstructor
@@ -55,6 +60,7 @@ public class DocumentParseService {
     private final ParserProfilePolicy parserProfilePolicy;
     private final BlockExtractHelper blockExtractHelper;
     private final AsciidocHtmlHelper asciidocHtmlHelper;
+    private final AsciidocBlockHelper asciidocBlockHelper;
 
     /** include 없는 원본 하나의 구조 산출물 */
     public StructuredDocument parse(SourceDocument source) {
@@ -125,6 +131,13 @@ public class DocumentParseService {
                                 .finalUrl()
                 );
 
+        if (asciidoc != null && profile
+                .asciidoc()
+                .documentPath() != null) {
+            asciidocBlockHelper
+                    .arrange(document);
+        }
+
         if (profile
                 .versionMarkerRule() == VersionMarkerRule.ANTORA_META_VERSION) {
             parserProfilePolicy
@@ -163,6 +176,16 @@ public class DocumentParseService {
 
         parserProfilePolicy
                 .requireSupported(extracted);
+
+        if (asciidoc != null) {
+            requireSections(
+                    extracted
+                            .sections(),
+                    asciidoc
+                            .sourceLocations()
+                            .keySet()
+            );
+        }
 
         return new StructuredDocument(
                 StructuredDocument.SCHEMA_VERSION,
@@ -225,6 +248,28 @@ public class DocumentParseService {
                 .map(profile -> profile
                         .asciidoc() != null)
                 .orElse(false);
+    }
+
+    // 일반 모드 원본의 섹션 id가 모두 추출한 섹션이어야 통과, 빠진 제목은 윗절 글로 섞임, Antora 모드는 ids가 빈 목록
+    private static void requireSections(
+            List<StructuredSection> sections,
+            Set<String> ids
+    ) {
+
+        Set<String> missing = new TreeSet<>(ids);
+        sections
+                .stream()
+                .map(StructuredSection::anchor)
+                .filter(Objects::nonNull)
+                .forEach(missing::remove);
+
+        if (!missing
+                .isEmpty()) {
+            throw new DocumentHoldException(
+                    HoldReason.ASCIIDOC_UNRESOLVED,
+                    "sections without a supported heading level " + missing
+            );
+        }
     }
 
     // 필수 입력이 모두 있어야 통과, 빠지면 입력 오류
@@ -346,6 +391,7 @@ public class DocumentParseService {
     }
 
     // 섹션 인용 두 주소, 읽기는 문서 사이트 major.minor 쪽과 anchor, 원본은 commit 고정 원문 보기와 id 줄이나 제목 줄
+    // 일반 Asciidoctor 모드의 읽기는 정확한 버전의 장 쪽, 원본은 섹션 제목이 든 파일과 제목 줄
     private static SectionCitation citation(
             StructuredSection section,
             AsciidocRules rules,
@@ -355,9 +401,12 @@ public class DocumentParseService {
 
         String url = source
                 .finalUrl();
+        String root = rules
+                .documentPath() == null ? rules
+                        .antoraModulesPath() : rules
+                                .documentPath();
         int start = url
-                .indexOf(rules
-                        .antoraModulesPath());
+                .indexOf(root);
         String commitRoot = url
                 .substring(
                         0,
@@ -375,9 +424,34 @@ public class DocumentParseService {
                                 .length() - 1
                 );
         String rest = url
-                .substring(start + rules
-                        .antoraModulesPath()
+                .substring(start + root
                         .length());
+        String anchor = section
+                .anchor();
+
+        if (rules
+                .documentPath() != null) {
+            return new SectionCitation(
+                    rules
+                            .readerUrlRoot()
+                            .replace(
+                                    "{version}",
+                                    source
+                                            .exactVersion()
+                            ) + rest
+                                    .replaceFirst(
+                                            "\\.adoc$",
+                                            ".html"
+                                    ) + (anchor == null ? "" : "#" + anchor),
+                    rules
+                            .sourceViewRoot() + commit + "/" + sourceLocation(
+                                    section,
+                                    root + rest,
+                                    asciidoc
+                            )
+            );
+        }
+
         String module = rest
                 .substring(
                         0,
@@ -394,8 +468,6 @@ public class DocumentParseService {
                         "^(\\d+\\.\\d+).*$",
                         "$1"
                 );
-        String anchor = section
-                .anchor();
         String readerUrl = rules
                 .readerUrlRoot() + minor + "/" + ("ROOT"
                         .equals(module) ? "" : module + "/") + page
@@ -425,6 +497,37 @@ public class DocumentParseService {
                 readerUrl,
                 sourceUrl
         );
+    }
+
+    // 일반 모드 섹션 제목 줄의 저장소 경로와 줄, 섹션이 아닌 쪽 제목은 쪽 파일의 제목 줄, 찾지 못하면 보류
+    private static String sourceLocation(
+            StructuredSection section,
+            String pagePath,
+            AsciidocHtml asciidoc
+    ) {
+
+        String location = section
+                .anchor() == null ? null : asciidoc
+                        .sourceLocations()
+                        .get(section
+                                .anchor());
+
+        if (location == null && section
+                .level() == 1 && asciidoc
+                        .titleLine() > 0) {
+            return pagePath + "?plain=1#L" + asciidoc
+                    .titleLine();
+        }
+
+        if (location == null) {
+            throw new DocumentHoldException(
+                    HoldReason.ASCIIDOC_UNRESOLVED,
+                    "no source location for section " + section
+                            .headingPath()
+            );
+        }
+
+        return location;
     }
 
     // 블록 목록의 탭 그룹에 기본 변형 채우기

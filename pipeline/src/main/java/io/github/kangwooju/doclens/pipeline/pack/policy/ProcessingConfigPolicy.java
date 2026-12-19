@@ -584,6 +584,12 @@ public class ProcessingConfigPolicy {
                         rules
                                 .exactVersionAttribute()
                 );
+        map
+                .put(
+                        "documentPath",
+                        rules
+                                .documentPath()
+                );
 
         return map;
     }
