@@ -36,7 +36,7 @@ public class AsciidocBlockHelper {
         groupSwitches(root);
     }
 
-    // 블록이 든 맨 바깥 ul을 항목 글 문단과 블록으로 풂, 안쪽 목록은 들여쓰기를 잃으므로 있으면 그대로 둠
+    // 블록이 든 ul을 항목 글 문단과 블록으로 풂, 풀면 안쪽 목록은 들여쓰기를, 목록 제목은 글을 잃으므로 있으면 그대로 둠
     private static void flattenLists(Element root) {
 
         for (Element list : root
@@ -50,8 +50,7 @@ public class AsciidocBlockHelper {
                             .is(BLOCKS));
 
             if (!hasBlock || list
-                    .parents()
-                    .is("li") || !list
+                    .selectFirst("> div.title") != null || !list
                             .select("li")
                             .select(LISTS)
                             .isEmpty()) {
@@ -79,7 +78,7 @@ public class AsciidocBlockHelper {
     }
 
     // callout 목록 항목의 첫 블록부터 목록 뒤로 빼고 남은 항목은 새 callout 목록으로
-    // 새 목록은 1번부터 세므로 첫 블록의 번호 수와 남은 항목 수가 다르면 그대로 둠
+    // 새 목록은 1번부터 세므로 앞 코드의 번호 수가 앞에 남는 항목 수와, 첫 블록의 번호 수가 빠지는 항목 수와 같을 때만 나눔
     private static void splitCallouts(Element callouts) {
 
         Element first = callouts
@@ -99,10 +98,11 @@ public class AsciidocBlockHelper {
                 .nextElementSiblings();
 
         if (!rest
-                .isEmpty() && first
-                        .select(CALLOUT_NUMBER)
-                        .size() != rest
-                                .size()) {
+                .isEmpty() && (numbers(callouts
+                        .previousElementSibling()) != first
+                                .parent()
+                                .elementSiblingIndex() + 1 || numbers(first) != rest
+                                        .size())) {
             return;
         }
 
@@ -131,6 +131,14 @@ public class AsciidocBlockHelper {
                     .after(block);
             previous = block;
         }
+    }
+
+    // 요소 하나에 든 callout 번호 수, 요소가 없으면 0
+    private static int numbers(Element element) {
+
+        return element == null ? 0 : element
+                .select(CALLOUT_NUMBER)
+                .size();
     }
 
     // 제목 있는 primary 코드 블록과 뒤따르는 secondary 코드 블록을 탭 그룹으로, 코드 바로 뒤 callout 목록은 같은 패널

@@ -88,7 +88,7 @@ class PlainAsciidocParseTests {
                             // 첫 줄
                             [[webmvc-fn]]
                             = Functional Endpoints
-                            Nested body.
+                            Nested {doc-root}/a.html[body].
                             """
             );
 
@@ -242,23 +242,93 @@ class PlainAsciidocParseTests {
                         "outside\n"
                 );
 
+        assertUnresolved(
+                "include ../outside.adoc not found",
+                "include::../outside.adoc[]",
+                files
+        );
+        assertUnresolved(
+                "include missing.adoc not found",
+                "include::missing.adoc[]",
+                files
+        );
+        assertUnresolved(
+                "reference without target #nope",
+                "see <<nope>>",
+                files
+        );
+        assertUnresolved(
+                "no source location for section",
+                ":!sectids:\n\n== No Id\n\nbody",
+                files
+        );
+    }
+
+    @Test
+    @DisplayName("엔진이 준 줄이 제목 줄이 아니거나 태그로 거른 include면 틀린 줄을 인용하지 않고 ASCIIDOC_UNRESOLVED")
+    void holdsMislocatedTitles() {
+
+        Map<String, String> files = Map
+                .of(
+                        "i.adoc",
+                        "included\n",
+                        "last.adoc",
+                        "text\n\n== Last",
+                        "tagged.adoc",
+                        "== A\n\na\n\n// tag::b[]\n== B\n\nb\n// end::b[]\n"
+                );
+
         for (String body : List
                 .of(
-                        "include::../outside.adoc[]",
-                        "include::missing.adoc[]",
-                        "see <<nope>>",
-                        ":!sectids:\n\n== No Id\n\nbody"
+                        "== A\ninclude::i.adoc[]",
+                        "== A\ninclude::i.adoc[leveloffset=+1]",
+                        "== A\nifdef::reproducible[]\nx\nendif::[]",
+                        "include::last.adoc[]\nafter"
                 )) {
-            assertEquals(
-                    HoldReason.ASCIIDOC_UNRESOLVED,
-                    hold(
-                            "t.adoc",
-                            "[[t]]\n= T\n\n" + body + "\n",
-                            files
-                    ),
-                    body
+            assertUnresolved(
+                    "no section title at ",
+                    body,
+                    files
             );
         }
+
+        assertUnresolved(
+                "include tagged.adoc has tags",
+                "include::tagged.adoc[tag=b]",
+                files
+        );
+    }
+
+    @Test
+    @DisplayName("책 형식의 part 제목은 쪽 제목 줄이 아니라 자기 제목 줄을 인용")
+    void citesPartTitle() {
+
+        StructuredDocument document = page("[[t]]\n= T\n:doctype: book\n\nintro\n\n[[two]]\n= Part Two\n\n== A\n\nbody\n");
+
+        assertEquals(
+                VIEW + "t.adoc?plain=1#L8",
+                section(
+                        document,
+                        "two"
+                )
+                        .citation()
+                        .sourceUrl()
+        );
+    }
+
+    @Test
+    @DisplayName("8단계 제목은 윗절 글로 섞이지 않고 ASCIIDOC_UNRESOLVED")
+    void holdsEighthLevelSection() {
+
+        assertUnresolved(
+                "sections without a supported heading level [g]",
+                "== A\n=== B\n==== C\n===== D\n====== E\n\ninclude::deep.adoc[leveloffset=+2]",
+                Map
+                        .of(
+                                "deep.adoc",
+                                "===== F\n\n[[g]]\n====== G\n\neighth\n"
+                        )
+        );
     }
 
     @Test
@@ -535,7 +605,7 @@ class PlainAsciidocParseTests {
     }
 
     @Test
-    @DisplayName("안쪽 목록이 있는 목록, 블록이 든 ol, 다음 번호가 남은 callout 목록은 BLOCK_IN_LIST")
+    @DisplayName("안쪽 목록이나 제목이 있는 목록, 블록이 든 ol, 다음 번호가 남은 callout 목록은 BLOCK_IN_LIST")
     void holdsAmbiguousLists() {
 
         String code = "+\n----\ncode\n----\n";
@@ -544,10 +614,12 @@ class PlainAsciidocParseTests {
                 .of(
                         "* one\n** inner\n" + code + "* two\n" + code,
                         "* one\n** inner\n* two\n" + code,
+                        ".Title\n* one\n" + code,
                         ". one\n" + code,
                         ". one\n* inner\n" + code,
                         "----\nx <1>\ny <2>\nz <3>\n----\n<1> first\n" + code + "<2> second\n<3> third\n",
-                        "----\nx <1>\ny <2>\nz <3>\n----\n<1> first\n<2> second\n" + code + "<3> third\n"
+                        "----\nx <1>\ny <2>\nz <3>\n----\n<1> first\n<2> second\n" + code + "<3> third\n",
+                        "----\nx <1>\ny <2>\n----\n<1> first\n+\n----\nextra <1>\n----\n<2> second\n"
                 )) {
             DocumentHoldException held = assertThrows(
                     DocumentHoldException.class,
@@ -770,6 +842,37 @@ class PlainAsciidocParseTests {
         return parse(
                 "t.adoc",
                 files
+        );
+    }
+
+    // 사유에 message가 든 ASCIIDOC_UNRESOLVED 보류
+    private static void assertUnresolved(
+            String message,
+            String body,
+            Map<String, String> includes
+    ) {
+
+        DocumentHoldException held = assertThrows(
+                DocumentHoldException.class,
+                () -> page(
+                        "[[t]]\n= T\n\n" + body + "\n",
+                        includes
+                ),
+                body
+        );
+
+        assertEquals(
+                HoldReason.ASCIIDOC_UNRESOLVED,
+                held
+                        .reason(),
+                body
+        );
+        assertTrue(
+                held
+                        .getMessage()
+                        .contains(message),
+                held
+                        .getMessage()
         );
     }
 

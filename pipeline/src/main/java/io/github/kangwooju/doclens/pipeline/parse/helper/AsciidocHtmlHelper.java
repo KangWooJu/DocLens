@@ -270,6 +270,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
             if (call.plain) {
                 locateSections(
                         document,
+                        text,
                         call
                 );
                 allowWarnings(call);
@@ -916,11 +917,24 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         return names;
     }
 
-    // 섹션 id별 제목 줄의 원본 파일과 줄, 쪽 제목은 섹션 id가 없어 빠짐
+    // 섹션 id별 제목 줄의 원본 파일과 줄, id 없는 쪽 제목은 빠짐
+    // 제목 바로 뒤가 include나 조건 지시어이면 엔진이 다른 줄을 주므로 그 줄이 제목이 아니면 판정 재료로
     private static void locateSections(
             Document document,
+            String text,
             Call call
     ) {
+
+        String page = call.rules
+                .documentPath() + call.pagePath;
+        Map<String, List<String>> lines = new HashMap<>();
+        lines
+                .put(
+                        page,
+                        text
+                                .lines()
+                                .toList()
+                );
 
         for (StructuralNode section : document
                 .findBy(Map
@@ -936,17 +950,56 @@ public class AsciidocHtmlHelper implements AutoCloseable {
             Cursor location = section
                     .getSourceLocation();
             String file = location
-                    .getFile();
+                    .getFile() == null ? page : location
+                            .getFile();
+            int line = location
+                    .getLineNumber();
+            List<String> source = lines
+                    .computeIfAbsent(
+                            file,
+                            path -> includeLines(
+                                    path,
+                                    call
+                            )
+                    );
+
+            if (line < 1 || line > source
+                    .size() || !HEADING_LINE
+                            .matcher(source
+                                    .get(line - 1))
+                            .matches()) {
+                call.unresolved
+                        .add("no section title at " + file + " line " + line);
+
+                continue;
+            }
 
             call.sourceLocations
                     .put(
                             section
                                     .getId(),
-                            (file == null ? call.rules
-                                    .documentPath() + call.pagePath : file) + "?plain=1#L" + location
-                                            .getLineNumber()
+                            file + "?plain=1#L" + line
                     );
         }
+    }
+
+    // 저장소 경로로 찾은 include 원본의 줄, 없으면 빈 목록
+    private static List<String> includeLines(
+            String path,
+            Call call
+    ) {
+
+        SourceDocument include = call.includes
+                .get(call.commitRoot + path);
+
+        return include == null ? List
+                .of() : new String(
+                        include
+                                .rawBytes(),
+                        StandardCharsets.UTF_8
+                )
+                        .lines()
+                        .toList();
     }
 
     // 허용 목록의 쪽|건수|글 항목과 글과 건수가 모두 같은 경고만 판정 재료에서 뺌
@@ -1925,10 +1978,20 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 return "";
             }
 
+            String tags = tagSpec(attributes);
+
+            // 태그로 거른 글은 원본과 줄 번호가 달라 제목 줄을 잃음
+            if (call.plain && tags != null) {
+                call.unresolved
+                        .add("include " + target + " has tags");
+
+                return "";
+            }
+
             String text = path == null ? null : call
                     .include(
                             path,
-                            tagSpec(attributes)
+                            tags
                     );
 
             if (text != null) {

@@ -8,6 +8,9 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -174,6 +177,16 @@ public class DocumentParseService {
         parserProfilePolicy
                 .requireSupported(extracted);
 
+        if (asciidoc != null) {
+            requireSections(
+                    extracted
+                            .sections(),
+                    asciidoc
+                            .sourceLocations()
+                            .keySet()
+            );
+        }
+
         return new StructuredDocument(
                 StructuredDocument.SCHEMA_VERSION,
                 source
@@ -235,6 +248,28 @@ public class DocumentParseService {
                 .map(profile -> profile
                         .asciidoc() != null)
                 .orElse(false);
+    }
+
+    // 일반 모드 원본의 섹션 id가 모두 추출한 섹션이어야 통과, 빠진 제목은 윗절 글로 섞임, Antora 모드는 ids가 빈 목록
+    private static void requireSections(
+            List<StructuredSection> sections,
+            Set<String> ids
+    ) {
+
+        Set<String> missing = new TreeSet<>(ids);
+        sections
+                .stream()
+                .map(StructuredSection::anchor)
+                .filter(Objects::nonNull)
+                .forEach(missing::remove);
+
+        if (!missing
+                .isEmpty()) {
+            throw new DocumentHoldException(
+                    HoldReason.ASCIIDOC_UNRESOLVED,
+                    "sections without a supported heading level " + missing
+            );
+        }
     }
 
     // 필수 입력이 모두 있어야 통과, 빠지면 입력 오류
@@ -464,25 +499,25 @@ public class DocumentParseService {
         );
     }
 
-    // 일반 모드 섹션 제목 줄의 저장소 경로와 줄, 쪽 제목은 쪽 파일의 제목 줄, 찾지 못하면 보류
+    // 일반 모드 섹션 제목 줄의 저장소 경로와 줄, 섹션이 아닌 쪽 제목은 쪽 파일의 제목 줄, 찾지 못하면 보류
     private static String sourceLocation(
             StructuredSection section,
             String pagePath,
             AsciidocHtml asciidoc
     ) {
 
-        if (section
-                .level() == 1 && asciidoc
-                        .titleLine() > 0) {
-            return pagePath + "?plain=1#L" + asciidoc
-                    .titleLine();
-        }
-
         String location = section
                 .anchor() == null ? null : asciidoc
                         .sourceLocations()
                         .get(section
                                 .anchor());
+
+        if (location == null && section
+                .level() == 1 && asciidoc
+                        .titleLine() > 0) {
+            return pagePath + "?plain=1#L" + asciidoc
+                    .titleLine();
+        }
 
         if (location == null) {
             throw new DocumentHoldException(

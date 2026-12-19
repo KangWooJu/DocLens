@@ -186,6 +186,20 @@ class FrameworkAsciidocParseTests {
         }
     }
 
+    @Test
+    @DisplayName("블록이 든 목록은 일반 모드와 달리 풀지 않고 BLOCK_NESTING_UNSUPPORTED")
+    void holdsListWithBlock() {
+
+        assertEquals(
+                HoldReason.BLOCK_NESTING_UNSUPPORTED,
+                assertThrows(
+                        DocumentHoldException.class,
+                        () -> parse("* one\n+\n----\ncode\n----")
+                )
+                        .reason()
+        );
+    }
+
     // 지시 줄 하나를 넣은 Framework 쪽 파싱
     private static StructuredDocument parse(String directive) {
 
