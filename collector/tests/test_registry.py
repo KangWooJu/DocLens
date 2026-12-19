@@ -327,6 +327,34 @@ def test_framework_registry_leaves_out_held_pages(version: str) -> None:
     assert {"index.adoc", "appendix.adoc", "core/aop/ataspectj.adoc"} <= pages
 
 
+def test_framework5_registry_collects_the_ten_chapters() -> None:
+    path = ROOT / "registry" / "spring-framework-5.3.39.json"
+    pages, includes = (
+        {prefix.split("/" + FRAMEWORK5_DOCS, 1)[-1] for prefix in source["allowedPathPrefixes"]}
+        for source in json.loads(path.read_text(encoding="utf-8"))["sources"]
+    )
+    chapters = {
+        f"{name}.adoc"
+        for name in (
+            "appendix",
+            "core",
+            "data-access",
+            "index",
+            "integration",
+            "languages",
+            "overview",
+            "testing",
+            "web",
+            "web-reactive",
+        )
+    }
+
+    assert {page for page in pages if page.endswith(".adoc")} == chapters
+    # A part of web-reactive.adoc, not a page of its own
+    assert "rsocket.adoc" in includes
+    assert pages.isdisjoint(include for include in includes if include.endswith(".adoc"))
+
+
 def test_probe_passes_stores_entry_and_allows_approval(
     settings: Settings,
     store: ObjectStore,
