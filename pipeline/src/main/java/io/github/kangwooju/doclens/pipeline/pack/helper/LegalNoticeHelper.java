@@ -136,7 +136,7 @@ public class LegalNoticeHelper {
     /**
      * 청크 글의 알림 줄 중 원본 파일 어느 줄과도 같지 않은 줄, 처음 나온 순서, 중복 없음
      * AsciiDoc 변환이 문단을 한 줄로 합치므로 고정한 복제 조건 문단은 줄바꿈을 공백 하나로 바꾼 한 줄도 같은 줄로 봄
-     * copyTerms가 빈 글이면 원본 줄만 비교
+     * copyTerms가 빈 글이면 원본 줄만 비교, 원본 줄의 &#169;는 변환 결과처럼 ©로 바꾼 줄도 같은 줄로 봄
      */
     public List<String> unpreserved(
             List<String> chunkTexts,
@@ -147,8 +147,16 @@ public class LegalNoticeHelper {
         Set<String> available = new HashSet<>();
 
         for (byte[] source : sources) {
-            available
-                    .addAll(lines(source));
+            for (String line : lines(source)) {
+                available
+                        .add(line);
+                available
+                        .add(line
+                                .replace(
+                                        "&#169;",
+                                        "©"
+                                ));
+            }
         }
 
         if (!copyTerms

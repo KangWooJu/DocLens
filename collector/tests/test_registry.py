@@ -259,6 +259,8 @@ FRAMEWORK5_DOCS = "src/docs/asciidoc/"
         (BOOT, "4.2.1", "7d86639408f0a37eeb3fddb484b2dc393626a5c9", BOOT_DOCS, [1 + 89, 867]),
         (BOOT, "3.5.15", "c069bce9fb096f7e146695459d69bf653dece1e6", BOOT3_DOCS, [1 + 83, 783]),
         (BOOT, "3.5.14", "7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4", BOOT3_DOCS, [1 + 83, 781]),
+        # Boot 2.7: the eight chapters in scope and legal.adoc, includes are only the files they read
+        (BOOT, "2.7.18", "0c8b382d42db22b92efcf47000d0ff9ef4971629", BOOT3_DOCS, [1 + 9, 1 + 458]),
         # Framework: pages without the 7 pages the parser holds, includes are partials and framework-docs/src/main
         (FRAMEWORK, "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
         (FRAMEWORK, "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
@@ -325,6 +327,34 @@ def test_framework_registry_leaves_out_held_pages(version: str) -> None:
 
     assert pages.isdisjoint(FRAMEWORK_HELD_PAGES)
     assert {"index.adoc", "appendix.adoc", "core/aop/ataspectj.adoc"} <= pages
+
+
+def test_boot2_registry_collects_the_chapters_in_scope() -> None:
+    docs = BOOT3_DOCS + "src/docs/asciidoc/"
+    path = ROOT / "registry" / "spring-boot-2.7.18.json"
+    pages, includes = (
+        {prefix.split("/" + docs, 1)[-1] for prefix in source["allowedPathPrefixes"]}
+        for source in json.loads(path.read_text(encoding="utf-8"))["sources"]
+    )
+    chapters = {
+        f"{name}.adoc"
+        for name in (
+            "actuator",
+            "container-images",
+            "data",
+            "features",
+            "io",
+            "legal",
+            "messaging",
+            "using",
+            "web",
+        )
+    }
+
+    assert {page for page in pages if page.endswith(".adoc")} == chapters
+    # Parts of the chapters and the shared attributes, not pages of their own
+    assert {"attributes.adoc", "features/logging.adoc"} <= includes
+    assert pages.isdisjoint(include for include in includes if include.endswith(".adoc"))
 
 
 def test_framework5_registry_collects_the_ten_chapters() -> None:
