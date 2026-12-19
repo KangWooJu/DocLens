@@ -63,11 +63,35 @@ The skill reads the Spring Boot or Spring Framework version from your project, s
 
 - Install from a terminal: `claude plugin marketplace add KangWooJu/DocLens`, then `claude plugin install doclens@doclens`.
 - Download location: `~/.claude/plugins/data/doclens-doclens/`. Each file is checked against the byte size and SHA-256 pinned in [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock).
-- Packs: the server installs them from this repository's public GitHub Releases. The plugin installs the Spring Boot 4.1.2 Pack. To use other Packs, register the server by hand and list them in `DOCLENS_PACKS` (see [Use the MCP server](#use-the-mcp-server)).
+- Packs: the server installs them from this repository's public GitHub Releases. The plugin installs the Spring Boot 4.1.2 Pack unless you [choose other Packs](#choose-packs).
 - To skip the search model (`intfloat/multilingual-e5-small`, 487,351,240 bytes), set `DOCLENS_SKIP_MODEL=1` in your shell or in the `env` of your Claude Code settings. Searches then use BM25.
 - Update: `/plugin marketplace update doclens`. A running session keeps the version it started with.
 
 </details>
+
+### Choose Packs
+
+A Pack holds the docs of one project version. List the packIds you want, separated by commas, in the plugin setting **Knowledge Packs**:
+
+- In Claude Code: run `/plugin configure doclens@doclens`.
+- In a terminal (Claude Code 2.1.285 or later):
+
+  ```bash
+  echo '{"packs":"spring-boot-4.2.0,spring-framework-7.1.0"}' | claude plugin configure doclens@doclens --values-stdin
+  ```
+
+Then start a new session. The server downloads the missing Packs (9 to 25 MB each) at startup.
+
+- The setting needs a plugin version after 1.1.0 and Claude Code 2.1.119 or later.
+- The list replaces the default, so add `spring-boot-4.1.2` if you still want it. Packs you take off the list stay installed and searchable, but are no longer updated.
+- Copy the packIds exactly. With an unknown packId, DocLens reports `UPDATE_FAILED` and says in every answer that it could not confirm freshness. The reason is in `~/.claude/plugins/data/doclens-doclens/cache/logs/server.log`.
+- One start downloads for 60 seconds at most. If some Packs are still missing, start another session, or set `DOCLENS_UPDATE_TIMEOUT=5m` in the `env` of your Claude Code settings.
+- Without the plugin, list the packIds in `DOCLENS_PACKS` of the [server you register by hand](#use-the-mcp-server).
+
+| Project | Public packIds |
+|---|---|
+| Spring Boot | `spring-boot-3.5.16`, `spring-boot-4.0.10`, `spring-boot-4.1.2` (default), `spring-boot-4.1.3`, `spring-boot-4.2.0` |
+| Spring Framework | `spring-framework-7.0.11`, `spring-framework-7.1.0` |
 
 ### Supported platforms
 

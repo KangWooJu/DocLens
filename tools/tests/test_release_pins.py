@@ -35,7 +35,8 @@ MCP = """{
         "${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/app/mcp-server.jar"
       ],
       "env": {
-        "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache"
+        "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache",
+        "DOCLENS_CHANNEL_URL": "https://github.com/KangWooJu/DocLens/releases/download"
       }
     }
   }
@@ -106,6 +107,19 @@ class ReleasePinsTest(unittest.TestCase):
         _, problems = pins.pin_check(self.root, [pins.ASSETS_LOCK], fake_api("0.5.0"), lambda url: 404 if "model" in url else 200)
         self.assertEqual(["mcp-server-0.5.0.jar", f"{HF}/onnx/model.onnx"], [item for item, _ in problems])
 
+    def test_pin_check_lets_settings_change_beside_other_files_but_not_the_version(self):
+        pins.pin(self.root, "v0.5.0", fake_api("0.5.0"), self.status)
+        changed = [pins.PLUGIN_JSON, pins.MCP_JSON, "README.md"]
+        text, problems = pins.pin_check(self.root, changed, api=None, status=None)
+        self.assertEqual([], problems)
+        self.assertIn("must keep v0.5.0", text)
+        plugin = self.root / pins.PLUGIN_JSON
+        mcp = self.root / pins.MCP_JSON
+        plugin.write_text(plugin.read_text().replace("0.5.0", "0.6.0"))
+        mcp.write_text(mcp.read_text().replace("0.5.0", "0.6.0"))
+        _, problems = pins.pin_check(self.root, changed, api=None, status=None)
+        self.assertEqual({pins.ASSETS_LOCK}, {item for item, _ in problems})
+
     def test_pin_check_passes_the_first_sync_that_adds_placeholders_only(self):
         changed = [*pins.PINNED, "README.md"]
         text, problems = pins.pin_check(self.root, changed, api=None, status=None, added=pins.PINNED)
@@ -125,9 +139,18 @@ class ReleasePinsTest(unittest.TestCase):
         _, _, problems = pins.check_files(self.root)
         self.assertEqual([pins.MCP_JSON, pins.ASSETS_LOCK, pins.ASSETS_LOCK], [item for item, _ in problems])
 
+    def test_static_checks_catch_a_wrong_start_command_and_channel(self):
+        for old, new in (("app/mcp-server.jar", "lib/other.jar"), ("${CLAUDE_PLUGIN_DATA}/0.0.0-unpinned/runtime/bin/java", "java"), ("KangWooJu/DocLens/releases", "other/DocLens/releases")):
+            with self.subTest(new=new):
+                (self.root / pins.MCP_JSON).write_text(MCP.replace(old, new))
+                _, _, problems = pins.check_files(self.root)
+                self.assertEqual([pins.MCP_JSON], [item for item, _ in problems])
+
     def test_report_warns_on_pinned_changes_into_dev_only(self):
         _, problems = pins.report(self.root, [pins.ASSETS_LOCK], "dev", "216-chore-x")
         self.assertEqual(1, len(problems))
+        _, problems = pins.report(self.root, [pins.PLUGIN_JSON, pins.MCP_JSON], "dev", "216-chore-x")
+        self.assertEqual([], problems)
         _, problems = pins.report(self.root, [pins.ASSETS_LOCK], "dev", "main")
         self.assertEqual([], problems)
         text, problems = pins.report(Path(tempfile.mkdtemp()), [], "dev", "x")
