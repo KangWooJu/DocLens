@@ -27,7 +27,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 3.5.16, 4.0.9, 4.0.10, 4.1.2, 4.1.3, 4.2.0 고정본 세 파일씩, Framework 6.2.19, 7.0.11, 7.1.0 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 Spring Boot 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 6.2.19, 7.0.11, 7.1.0 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -40,12 +40,21 @@ class LegalCopyStoreTests {
         assertEquals(
                 List
                         .of(
+                                "spring-boot-3.5.14/LICENSE.txt",
+                                "spring-boot-3.5.14/NOTICE.txt",
+                                "spring-boot-3.5.14/source.json",
+                                "spring-boot-3.5.15/LICENSE.txt",
+                                "spring-boot-3.5.15/NOTICE.txt",
+                                "spring-boot-3.5.15/source.json",
                                 "spring-boot-3.5.16/LICENSE.txt",
                                 "spring-boot-3.5.16/NOTICE.txt",
                                 "spring-boot-3.5.16/source.json",
                                 "spring-boot-4.0.10/LICENSE.txt",
                                 "spring-boot-4.0.10/NOTICE.txt",
                                 "spring-boot-4.0.10/source.json",
+                                "spring-boot-4.0.11/LICENSE.txt",
+                                "spring-boot-4.0.11/NOTICE.txt",
+                                "spring-boot-4.0.11/source.json",
                                 "spring-boot-4.0.9/LICENSE.txt",
                                 "spring-boot-4.0.9/NOTICE.txt",
                                 "spring-boot-4.0.9/source.json",
@@ -55,9 +64,15 @@ class LegalCopyStoreTests {
                                 "spring-boot-4.1.3/LICENSE.txt",
                                 "spring-boot-4.1.3/NOTICE.txt",
                                 "spring-boot-4.1.3/source.json",
+                                "spring-boot-4.1.4/LICENSE.txt",
+                                "spring-boot-4.1.4/NOTICE.txt",
+                                "spring-boot-4.1.4/source.json",
                                 "spring-boot-4.2.0/LICENSE.txt",
                                 "spring-boot-4.2.0/NOTICE.txt",
                                 "spring-boot-4.2.0/source.json",
+                                "spring-boot-4.2.1/LICENSE.txt",
+                                "spring-boot-4.2.1/NOTICE.txt",
+                                "spring-boot-4.2.1/source.json",
                                 "spring-framework-6.2.19/COPY-TERMS.txt",
                                 "spring-framework-6.2.19/LICENSE.txt",
                                 "spring-framework-6.2.19/NOTICE.txt",
@@ -97,6 +112,26 @@ class LegalCopyStoreTests {
         assertTrue(pinned(
                 "4.2.0",
                 "3a36e91f4d92d2e5986092baf8fa1e4848098f01"
+        ));
+        assertTrue(pinned(
+                "4.0.11",
+                "f82d519597fecc5fe1338865a5c0643061fdfcca"
+        ));
+        assertTrue(pinned(
+                "4.1.4",
+                "bbb0892ca8fe15747afd57ed9f2d7355fb475f55"
+        ));
+        assertTrue(pinned(
+                "4.2.1",
+                "7d86639408f0a37eeb3fddb484b2dc393626a5c9"
+        ));
+        assertTrue(pinned(
+                "3.5.15",
+                "c069bce9fb096f7e146695459d69bf653dece1e6"
+        ));
+        assertTrue(pinned(
+                "3.5.14",
+                "7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4"
         ));
         assertEquals(
                 "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec",
