@@ -120,6 +120,9 @@ public class AsciidocHtmlHelper implements AutoCloseable {
     private static final Pattern INCLUDE_LINE = Pattern
             .compile("(?m)^include::([^\\[\\s]+)\\[");
 
+    // 일반 모드에서 include-code 매크로와 같은 뜻인 include 대상의 접두사
+    private static final String CODE_INCLUDE = "code:";
+
     private static final int MAX_INCLUDE_DEPTH = 8;
 
     private static final Pattern INDENT = Pattern
@@ -274,6 +277,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                         call
                 );
                 allowWarnings(call);
+                requireCodeMacros(call);
             }
 
             String html = postprocess(
@@ -557,6 +561,18 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 );
     }
 
+    // 코드 블록 안이라 매크로로 돌지 않은 include::code: 줄이 있으면 판정 재료로
+    private static void requireCodeMacros(Call call) {
+
+        int macros = call.counts
+                .get("includeCodeMacros");
+
+        if (macros != call.codeIncludes) {
+            call.unresolved
+                    .add("include::code: lines " + call.codeIncludes + ", macros " + macros);
+        }
+    }
+
     // 원문 전처리, configprops 블록은 source 블록, 같은 module xref 접두 제거와 빈 글 채우기, 다른 module xref는 링크 글
     private static String preprocess(
             String text,
@@ -714,7 +730,8 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         return null;
     }
 
-    // 결정적 속성, 링크 속성 표지, 출처 고정 속성을 모두 소프트 세트로
+    // 결정적 속성, 링크 속성 표지, 출처 고정 속성, 이미 정한 이름은 링크 표지로 바꾸지 않음
+    // Antora 모드는 소프트 세트, 일반 모드는 문서 안 :이름: 줄이 원래 빌드 값을 덮지 못하게 고정
     private static Attributes attributes(
             String text,
             String exactVersion,
@@ -823,7 +840,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 call.rules
         )) {
             values
-                    .put(
+                    .putIfAbsent(
                             name,
                             UNRESOLVED_LINK + name
                     );
@@ -839,7 +856,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                             entry
                                     .getKey(),
                             entry
-                                    .getValue() + "@"
+                                    .getValue() + (call.plain ? "" : "@")
                     );
         }
 
@@ -1099,6 +1116,14 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 root,
                 call
         );
+
+        // 링크가 아닌 코드 안에 남은 링크 표지는 원문에 없는 주소
+        if (call.plain && root
+                .html()
+                .contains(UNRESOLVED_LINK)) {
+            call.unresolved
+                    .add("link attribute outside a link");
+        }
 
         String heading = title == null ? "" : "<h1" + (titleId == null ? "" : " id=\"" + titleId + "\"") + ">" + title + "</h1>";
 
@@ -1447,6 +1472,7 @@ public class AsciidocHtmlHelper implements AutoCloseable {
         private final Map<String, Integer> counts = new TreeMap<>();
         private final Map<String, String> sourceLocations = new HashMap<>();
         private int tabGroups;
+        private int codeIncludes;
 
         // 문서 URL이 Antora module 경로 밖이거나 일반 모드 문서 폴더 바로 아래가 아니면 pagePath는 null
         private Call(
@@ -1519,7 +1545,8 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                     );
         }
 
-        // include 대상의 저장소 경로, 일반 모드는 include 줄이 든 파일 폴더 기준이고 문서 폴더 밖이면 null, from은 엔진이 주는 파일이라 쪽 글이면 빈 글자
+        // include 대상의 저장소 경로, 일반 모드는 include 줄이 든 파일 폴더 기준이고 문서 폴더와 예시 뿌리 밖이면 null, from은 엔진이 주는 파일이라 쪽 글이면 빈 글자
+        // /로 시작하면 {docdir}이 빈 글자로 풀린 것이라 문서 폴더 기준, 원래 빌드가 문서 폴더 옆 main/에 둔 예시는 예시 뿌리로
         private String includePath(
                 String target,
                 String from
@@ -1534,14 +1561,26 @@ public class AsciidocHtmlHelper implements AutoCloseable {
             }
 
             String parent = from
-                    .isEmpty() ? rules
-                            .documentPath() + pagePath : from;
+                    .isEmpty() || target
+                            .startsWith("/") ? rules
+                                    .documentPath() + pagePath : from;
             String path = normalize(parent
                     .substring(
                             0,
                             parent
                                     .lastIndexOf('/') + 1
                     ) + target);
+            String examples = normalize(rules
+                    .documentPath() + "../main") + "/";
+
+            if (path != null && rules
+                    .rootExamplesPath() != null && path
+                            .startsWith(examples)) {
+                return rules
+                        .rootExamplesPath() + path
+                                .substring(examples
+                                        .length());
+            }
 
             return path != null && path
                     .startsWith(rules
@@ -1933,6 +1972,25 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                 Map<String, Object> attributes
         ) {
 
+            if (call.plain && target
+                    .startsWith(CODE_INCLUDE)) {
+                call.codeIncludes++;
+                reader
+                        .pushInclude(
+                                codeMacro(
+                                        target,
+                                        attributes
+                                ),
+                                target,
+                                target,
+                                1,
+                                Map
+                                        .of()
+                        );
+
+                return;
+            }
+
             String path = call
                     .includePath(
                             target,
@@ -1944,7 +2002,9 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                     path,
                     attributes
             );
-            boolean located = call.plain && path != null;
+            boolean located = call.plain && path != null && path
+                    .startsWith(call.rules
+                            .documentPath());
 
             reader
                     .pushInclude(
@@ -1957,6 +2017,28 @@ public class AsciidocHtmlHelper implements AutoCloseable {
                             1,
                             attributes
                     );
+        }
+
+        // include-code 매크로 줄, 원래 빌드의 [source] 줄처럼 앞 문단을 끝내도록 빈 속성 줄이 먼저
+        private static String codeMacro(
+                String target,
+                Map<String, Object> attributes
+        ) {
+
+            return "[]\ninclude-code::" + target
+                    .substring(CODE_INCLUDE
+                            .length()) + attributes
+                                    .entrySet()
+                                    .stream()
+                                    .map(entry -> entry
+                                            .getKey() + "=\"" + entry
+                                                    .getValue() + "\"")
+                                    .collect(Collectors
+                                            .joining(
+                                                    ",",
+                                                    "[",
+                                                    "]\n"
+                                            ));
         }
 
         // 대상 하나의 글, path는 저장소 경로

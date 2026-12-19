@@ -22,6 +22,8 @@ public class AsciidocBlockHelper {
 
     private static final String SECONDARY = "div.listingblock.secondary:has(> div.title)";
 
+    private static final String TAB_GROUPS = "div.openblock.tabs";
+
     private static final String CALLOUTS = "div.colist";
 
     private static final String CALLOUT_NUMBER = ".conum";
@@ -141,10 +143,12 @@ public class AsciidocBlockHelper {
                 .size();
     }
 
-    // 제목 있는 primary 코드 블록과 뒤따르는 secondary 코드 블록을 탭 그룹으로, 코드 바로 뒤 callout 목록은 같은 패널
+    // 제목 있는 primary 코드 블록과 뒤따르는 secondary 코드 블록을 탭 그룹으로, 코드 바로 뒤 callout 목록은 같은 패널, 번호는 include-code 탭 그룹 다음부터
     private static void groupSwitches(Element root) {
 
-        int groups = 0;
+        int groups = root
+                .select(TAB_GROUPS)
+                .size();
 
         for (Element primary : root
                 .select(PRIMARY)) {
