@@ -82,7 +82,7 @@ Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 플�
 
 그다음 새 세션을 시작합니다. 서버가 시작할 때 없는 Pack(하나에 9~25 MB)을 받습니다.
 
-- 이 설정은 1.1.0보다 새로운 플러그인과 Claude Code 2.1.119 이상이 필요합니다.
+- 이 설정은 플러그인 1.2.0 이상과 Claude Code 2.1.119 이상이 필요합니다.
 - 적은 목록이 기본값을 대신합니다. `spring-boot-4.1.2`도 계속 쓰려면 함께 적습니다. 목록에서 뺀 Pack은 설치된 채로 남아 검색되지만 더는 갱신되지 않습니다.
 - packId는 표에 있는 그대로 적습니다. 없는 packId가 있으면 DocLens가 `UPDATE_FAILED`를 알리고, 답변마다 최신 여부를 확인하지 못했다고 말합니다. 이유는 `~/.claude/plugins/data/doclens-doclens/cache/logs/server.log`에 있습니다.
 - 한 번 시작할 때 최대 60초 동안 받습니다. 아직 없는 Pack이 있으면 세션을 다시 시작하거나, Claude Code 설정의 `env`에 `DOCLENS_UPDATE_TIMEOUT=5m`을 넣습니다.
@@ -204,7 +204,7 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.1.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.2.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -240,7 +240,7 @@ plugin으로 설치했다면 따로 설정할 것이 없습니다. 서버가 제
 공개 Pack은 이 저장소의 GitHub Release로 배포합니다(아래 공개 채널, 자격 증명 없음). 서버는 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치할 수도 있고, 직접 설치해도 됩니다. 서버 jar는 [최신 릴리스](https://github.com/KangWooJu/DocLens/releases/latest)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.1.0
+version=1.2.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS

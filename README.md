@@ -82,7 +82,7 @@ A Pack holds the docs of one project version. List the packIds you want, separat
 
 Then start a new session. The server downloads the missing Packs (9 to 25 MB each) at startup.
 
-- The setting needs a plugin version after 1.1.0 and Claude Code 2.1.119 or later.
+- The setting needs plugin version 1.2.0 or later and Claude Code 2.1.119 or later.
 - The list replaces the default, so add `spring-boot-4.1.2` if you still want it. Packs you take off the list stay installed and searchable, but are no longer updated.
 - Copy the packIds exactly. With an unknown packId, DocLens reports `UPDATE_FAILED` and says in every answer that it could not confirm freshness. The reason is in `~/.claude/plugins/data/doclens-doclens/cache/logs/server.log`.
 - One start downloads for 60 seconds at most. If some Packs are still missing, start another session, or set `DOCLENS_UPDATE_TIMEOUT=5m` in the `env` of your Claude Code settings.
@@ -206,7 +206,7 @@ For a server you registered by hand. Run it as `/research <question>`.
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.1.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.2.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -242,7 +242,7 @@ For your own deployment's S3 bucket, a Pack you install yourself, or the public 
 Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [latest release](https://github.com/KangWooJu/DocLens/releases/latest) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.1.0
+version=1.2.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS
