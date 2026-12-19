@@ -284,7 +284,7 @@ class ParserProfileStoreTests {
     }
 
     @Test
-    @DisplayName("2.7 장 파일은 2.x 프로필, 하위 폴더 파일은 프로필 없음, 2.x 프로필은 사용자 승인 전이라 CANDIDATE, 예시 경로는 3.x와 같음")
+    @DisplayName("2.7 장 파일은 2.x 프로필, 하위 폴더 파일은 프로필 없음, 2.x 프로필은 전체 쪽 대조 뒤 ENABLED, 예시 경로는 3.x와 같음")
     void findsBoot2ChapterProfile() {
 
         String docs = RAW + "spring-boot-project/spring-boot-docs/src/docs/asciidoc/";
@@ -301,7 +301,7 @@ class ParserProfileStoreTests {
                 chapter
         );
         assertEquals(
-                ApprovalState.CANDIDATE,
+                ApprovalState.ENABLED,
                 chapter
                         .approvalState()
         );

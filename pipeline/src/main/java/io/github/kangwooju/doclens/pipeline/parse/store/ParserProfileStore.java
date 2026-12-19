@@ -558,7 +558,7 @@ public class ParserProfileStore {
      * 링크 속성은 버전마다 값이 달라 글만 남김, sectnums!는 사이트가 붙이는 제목 번호를 끔
      * 생성 파일과 예시 실행 결과 셋은 저장소에 없어 표지 한 줄
      * 알려진 차이는 한 문단의 `x.*` 둘을 Asciidoctor가 굵은 글씨로 읽어 *가 빠진 설정 이름 4곳(배너와 Elasticsearch WebClient 절)
-     * 사용자 승인 전이라 CANDIDATE, 다른 2.7.x를 등록할 때마다 전체 쪽 대조
+     * 2.7.18의 등록 9쪽(절 524, 코드 블록 678, 탭 묶음 203)을 원문 adoc와 대조하고 승인받아 ENABLED, 다른 2.7.x를 등록할 때마다 전체 쪽 대조
      */
     public static final ParserProfile SPRING_BOOT_ASCIIDOC_REFERENCE_2X = new ParserProfile(
             "spring-boot-asciidoc-reference-2x",
@@ -578,7 +578,7 @@ public class ParserProfileStore {
                     .versionMarkerRule(),
             List
                     .of(),
-            ApprovalState.CANDIDATE,
+            ApprovalState.ENABLED,
             SPRING_BOOT_ASCIIDOC_REFERENCE
                     .defaultTabRule(),
             SPRING_BOOT_ASCIIDOC_REFERENCE
