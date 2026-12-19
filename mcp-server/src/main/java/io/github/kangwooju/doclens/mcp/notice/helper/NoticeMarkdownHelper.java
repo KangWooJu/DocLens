@@ -224,7 +224,7 @@ public class NoticeMarkdownHelper {
         );
         item(
                 out,
-                "NOTICE template",
+                "NOTICE file",
                 text(source
                         .path("noticeTemplate")
                         .path("path"))
