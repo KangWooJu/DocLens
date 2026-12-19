@@ -27,7 +27,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 3.5.16, 4.0.9, 4.0.10, 4.1.2, 4.1.3, 4.2.0 고정본 세 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 Spring Boot 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.1.0 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -40,12 +40,21 @@ class LegalCopyStoreTests {
         assertEquals(
                 List
                         .of(
+                                "spring-boot-3.5.14/LICENSE.txt",
+                                "spring-boot-3.5.14/NOTICE.txt",
+                                "spring-boot-3.5.14/source.json",
+                                "spring-boot-3.5.15/LICENSE.txt",
+                                "spring-boot-3.5.15/NOTICE.txt",
+                                "spring-boot-3.5.15/source.json",
                                 "spring-boot-3.5.16/LICENSE.txt",
                                 "spring-boot-3.5.16/NOTICE.txt",
                                 "spring-boot-3.5.16/source.json",
                                 "spring-boot-4.0.10/LICENSE.txt",
                                 "spring-boot-4.0.10/NOTICE.txt",
                                 "spring-boot-4.0.10/source.json",
+                                "spring-boot-4.0.11/LICENSE.txt",
+                                "spring-boot-4.0.11/NOTICE.txt",
+                                "spring-boot-4.0.11/source.json",
                                 "spring-boot-4.0.9/LICENSE.txt",
                                 "spring-boot-4.0.9/NOTICE.txt",
                                 "spring-boot-4.0.9/source.json",
@@ -55,9 +64,31 @@ class LegalCopyStoreTests {
                                 "spring-boot-4.1.3/LICENSE.txt",
                                 "spring-boot-4.1.3/NOTICE.txt",
                                 "spring-boot-4.1.3/source.json",
+                                "spring-boot-4.1.4/LICENSE.txt",
+                                "spring-boot-4.1.4/NOTICE.txt",
+                                "spring-boot-4.1.4/source.json",
                                 "spring-boot-4.2.0/LICENSE.txt",
                                 "spring-boot-4.2.0/NOTICE.txt",
-                                "spring-boot-4.2.0/source.json"
+                                "spring-boot-4.2.0/source.json",
+                                "spring-boot-4.2.1/LICENSE.txt",
+                                "spring-boot-4.2.1/NOTICE.txt",
+                                "spring-boot-4.2.1/source.json",
+                                "spring-framework-5.3.39/COPY-TERMS.txt",
+                                "spring-framework-5.3.39/LICENSE.txt",
+                                "spring-framework-5.3.39/NOTICE.txt",
+                                "spring-framework-5.3.39/source.json",
+                                "spring-framework-6.2.19/COPY-TERMS.txt",
+                                "spring-framework-6.2.19/LICENSE.txt",
+                                "spring-framework-6.2.19/NOTICE.txt",
+                                "spring-framework-6.2.19/source.json",
+                                "spring-framework-7.0.11/COPY-TERMS.txt",
+                                "spring-framework-7.0.11/LICENSE.txt",
+                                "spring-framework-7.0.11/NOTICE.txt",
+                                "spring-framework-7.0.11/source.json",
+                                "spring-framework-7.1.0/COPY-TERMS.txt",
+                                "spring-framework-7.1.0/LICENSE.txt",
+                                "spring-framework-7.1.0/NOTICE.txt",
+                                "spring-framework-7.1.0/source.json"
                         ),
                 List
                         .copyOf(store
@@ -86,6 +117,26 @@ class LegalCopyStoreTests {
                 "4.2.0",
                 "3a36e91f4d92d2e5986092baf8fa1e4848098f01"
         ));
+        assertTrue(pinned(
+                "4.0.11",
+                "f82d519597fecc5fe1338865a5c0643061fdfcca"
+        ));
+        assertTrue(pinned(
+                "4.1.4",
+                "bbb0892ca8fe15747afd57ed9f2d7355fb475f55"
+        ));
+        assertTrue(pinned(
+                "4.2.1",
+                "7d86639408f0a37eeb3fddb484b2dc393626a5c9"
+        ));
+        assertTrue(pinned(
+                "3.5.15",
+                "c069bce9fb096f7e146695459d69bf653dece1e6"
+        ));
+        assertTrue(pinned(
+                "3.5.14",
+                "7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4"
+        ));
         assertEquals(
                 "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec",
                 copy
@@ -108,6 +159,122 @@ class LegalCopyStoreTests {
                                 "9.9.9"
                         )
         );
+    }
+
+    @Test
+    @DisplayName("Framework 고정본은 copyright 연도 2026과 index.adoc 복제 조건 문단을 갖고, 문단 파일이 없으면 고정본 없음, Boot는 선언 없는 문단 파일이 있어도 둘 다 빈 값")
+    void loadsFrameworkCopyrightYearAndCopyTerms() {
+
+        LegalCopy framework = store
+                .copy(
+                        "spring-framework",
+                        "7.1.0"
+                )
+                .orElseThrow();
+        Map<String, byte[]> withoutTerms = store
+                .files();
+        withoutTerms
+                .remove("spring-framework-7.1.0/COPY-TERMS.txt");
+        Map<String, byte[]> strayTerms = store
+                .files();
+        strayTerms
+                .put(
+                        "spring-boot-4.2.0/COPY-TERMS.txt",
+                        "stray\n"
+                                .getBytes(StandardCharsets.UTF_8)
+                );
+        LegalCopy boot = new LegalCopyStore(strayTerms)
+                .copy(
+                        "spring-boot",
+                        "4.2.0"
+                )
+                .orElseThrow();
+
+        assertTrue(framework
+                .filesMatch());
+        assertEquals(
+                "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4",
+                framework
+                        .commit()
+        );
+        assertEquals(
+                "2026",
+                framework
+                        .copyrightYear()
+        );
+        assertEquals(
+                "framework-docs/modules/ROOT/pages/index.adoc",
+                framework
+                        .copyTermsPath()
+        );
+        assertEquals(
+                "7aa0aa09bd89894b8141c7cda2f7a4395ea6c321da566e5fa9e1f7be5d8dcfd8",
+                framework
+                        .copyTermsSha256()
+        );
+        assertTrue(framework
+                .copyTermsText()
+                .startsWith("Copies of this document may be made for your own use"));
+        assertTrue(framework
+                .noticeText()
+                .contains("2002-${copyright} Broadcom Inc."));
+        assertEquals(
+                Optional
+                        .empty(),
+                new LegalCopyStore(withoutTerms)
+                        .copy(
+                                "spring-framework",
+                                "7.1.0"
+                        )
+        );
+        assertEquals(
+                "",
+                boot
+                        .copyrightYear()
+        );
+        assertEquals(
+                "",
+                boot
+                        .copyTermsText()
+        );
+    }
+
+    @Test
+    @DisplayName("Framework 5.3.39 고정본은 commit, copyright 연도 2024, 문서 폴더의 고지 원본과 5.3 문구의 복제 조건 문단")
+    void loadsFramework5Copy() {
+
+        LegalCopy framework = store
+                .copy(
+                        "spring-framework",
+                        "5.3.39"
+                )
+                .orElseThrow();
+
+        assertTrue(framework
+                .filesMatch());
+        assertEquals(
+                "f1b128b88d734670b4e1842e9ecf41f5252c778d",
+                framework
+                        .commit()
+        );
+        assertEquals(
+                "2024",
+                framework
+                        .copyrightYear()
+        );
+        assertEquals(
+                "src/docs/dist/notice.txt",
+                framework
+                        .noticePath()
+        );
+        assertEquals(
+                "src/docs/asciidoc/index.adoc",
+                framework
+                        .copyTermsPath()
+        );
+        assertTrue(framework
+                .copyTermsText()
+                .contains("copy contains this Copyright Notice"));
     }
 
     @Test

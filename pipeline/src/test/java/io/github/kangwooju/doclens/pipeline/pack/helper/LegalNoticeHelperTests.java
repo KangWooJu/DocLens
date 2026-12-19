@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.pipeline.pack.helper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -20,6 +21,7 @@ import io.github.kangwooju.doclens.core.pack.dto.PackChunk;
 import io.github.kangwooju.doclens.core.pack.dto.PackDocument;
 import io.github.kangwooju.doclens.core.pack.dto.PackSection;
 import io.github.kangwooju.doclens.pipeline.pack.BuildFixtures;
+import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
 import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.pipeline.parse.dto.SourceDocument;
 
@@ -271,7 +273,8 @@ class LegalNoticeHelperTests {
                                                 page
                                                         .rawBytes(),
                                                 withHeader
-                                        )
+                                        ),
+                                ""
                         )
         );
         assertEquals(
@@ -285,7 +288,50 @@ class LegalNoticeHelperTests {
                                 texts,
                                 List
                                         .of(page
-                                                .rawBytes())
+                                                .rawBytes()),
+                                ""
+                        )
+        );
+    }
+
+    @Test
+    @DisplayName("복제 조건 문단은 고정본과 줄바꿈만 다른 한 줄이면 보존으로 보고, 다른 글자나 다른 알림 줄은 그대로 위반")
+    void acceptsCopyTermsJoinedIntoOneLine() {
+
+        String terms = "Copies of this document may be made,\nprovided that each\ncopy contains the Copyright Notice.\n";
+        String joined = "Copies of this document may be made, provided that each copy contains the Copyright Notice.";
+        String changed = "Copies of this document may be made, provided that a copy contains the Copyright Notice.";
+        String other = "Copyright 2002-2026 someone else.";
+        List<byte[]> sources = List
+                .of(terms
+                        .getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(
+                List
+                        .of(
+                                changed,
+                                other
+                        ),
+                helper
+                        .unpreserved(
+                                List
+                                        .of(
+                                                "Intro\n\n" + joined,
+                                                changed + "\n" + other
+                                        ),
+                                sources,
+                                terms
+                        )
+        );
+        assertEquals(
+                List
+                        .of(joined),
+                helper
+                        .unpreserved(
+                                List
+                                        .of(joined),
+                                sources,
+                                ""
                         )
         );
     }
@@ -300,8 +346,123 @@ class LegalNoticeHelperTests {
                         .render(
                                 "Spring Boot ${version}\nCopyright (c) 2012-2026 VMware, Inc.\n\nThis product is licensed to you under the ${license}\n(the \"License\").",
                                 "4.1.2",
-                                "Apache License, Version 2.0"
+                                "Apache License, Version 2.0",
+                                ""
                         )
+        );
+    }
+
+    @Test
+    @DisplayName("copyright 자리는 고정본 연도가 있을 때만 채우고, 연도가 없으면 틀 그대로 둠")
+    void rendersCopyrightYearOnlyWhenPinned() {
+
+        String template = "Spring Framework ${version}\nCopyright (c) 2002-${copyright} Broadcom Inc.";
+
+        assertEquals(
+                "Spring Framework 7.1.0\nCopyright (c) 2002-2026 Broadcom Inc.",
+                helper
+                        .render(
+                                template,
+                                "7.1.0",
+                                "Apache License, Version 2.0",
+                                "2026"
+                        )
+        );
+        assertEquals(
+                "Spring Framework 7.1.0\nCopyright (c) 2002-${copyright} Broadcom Inc.",
+                helper
+                        .render(
+                                template,
+                                "7.1.0",
+                                "Apache License, Version 2.0",
+                                ""
+                        )
+        );
+    }
+
+    @Test
+    @DisplayName("복제 조건 문단이 고정된 출처만 sources 항목에 documentCopyTerms를 두고, rendered에 연도를 채움")
+    void addsDocumentCopyTermsOnlyWhenPinned() {
+
+        Map<String, Object> framework = helper
+                .source(
+                        "spring-framework",
+                        "7.1.0",
+                        copy(
+                                "2026",
+                                "Copies of this document may be made for your own use.\n"
+                        ),
+                        "Apache License, Version 2.0",
+                        Map
+                                .of(),
+                        List
+                                .of()
+                );
+        Map<String, Object> plain = helper
+                .source(
+                        "spring-framework",
+                        "7.1.0",
+                        copy(
+                                "",
+                                ""
+                        ),
+                        "Apache License, Version 2.0",
+                        Map
+                                .of(),
+                        List
+                                .of()
+                );
+
+        assertEquals(
+                Map
+                        .of(
+                                "path",
+                                "framework-docs/modules/ROOT/pages/index.adoc",
+                                "sha256",
+                                "t",
+                                "text",
+                                "Copies of this document may be made for your own use.\n"
+                        ),
+                framework
+                        .get("documentCopyTerms")
+        );
+        assertEquals(
+                "Spring Framework 7.1.0 2002-2026",
+                ((Map<?, ?>) framework
+                        .get("noticeTemplate"))
+                        .get("rendered")
+        );
+        assertFalse(plain
+                .containsKey("documentCopyTerms"));
+    }
+
+    // 연도와 복제 조건 문단 글을 정한 Framework 고정본
+    private static LegalCopy copy(
+            String copyrightYear,
+            String copyTermsText
+    ) {
+
+        return new LegalCopy(
+                "spring-framework",
+                "7.1.0",
+                "https://github.com/spring-projects/spring-framework",
+                "v7.1.0",
+                "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4",
+                "Apache-2.0",
+                "LICENSE.txt",
+                "a",
+                "a",
+                "license text",
+                "framework-docs/src/docs/dist/notice.txt",
+                "n",
+                "n",
+                "Spring Framework ${version} 2002-${copyright}",
+                copyrightYear,
+                copyTermsText
+                        .isEmpty() ? "" : "framework-docs/modules/ROOT/pages/index.adoc",
+                copyTermsText
+                        .isEmpty() ? "" : "t",
+                copyTermsText
         );
     }
 

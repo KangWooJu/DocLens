@@ -88,6 +88,9 @@ jobs:
 
       - run: uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py
 
+      # Unit checks of the C3 rules; they need jsonschema, so the stdlib-only tools job skips them
+      - run: uv run --no-project --python 3.13 --with jsonschema==4.26.0 python -m unittest discover -s tools/tests -p test_check_contracts_legal.py -v
+
       # C3 pinned legal copies, blocking (report in the job summary);
       # a pull request that changes legal/** also compares the changed copies with upstream at the pinned commit
       - name: Pinned legal copies (C3)
@@ -100,7 +103,7 @@ jobs:
           uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py legal $changed
 
       # C4 report-only (job summary): the pinned plugin files agree on one version, assets.lock rows are well formed and its
-      # model rows match the model contract; a PR into dev that changes a pinned file gets a warning. The blocking C4 is
+      # model rows match the model contract; a PR into dev that changes assets.lock gets a warning. The blocking C4 is
       # pin-check in release.yml on PRs into main
       - name: Pinned plugin files (C4, report-only)
         continue-on-error: true

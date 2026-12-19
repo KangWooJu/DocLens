@@ -100,6 +100,15 @@ class LegalFilesTest(unittest.TestCase):
         self.assertLess(text.index(second), text.index("Converted by DocLens."))
         self.assertTrue(text.endswith("Not affiliated.\n"))
 
+    def test_notice_adds_pinned_document_copy_terms_after_the_rendered_notice(self):
+        terms = "Copies of this document may be made for your own use.\n"
+        framework = source("7.1.0", "Spring Framework 7.1.0\nCopyright (c) 2002-2026 Broadcom Inc.\n")
+        framework["documentCopyTerms"] = {"path": "framework-docs/modules/ROOT/pages/index.adoc", "text": terms}
+        text = publish.notice_text("spring-framework-7.1.0", [framework], "m", "d")
+        self.assertIn("Documentation copy terms (framework-docs/modules/ROOT/pages/index.adoc):\n\n" + terms, text)
+        self.assertLess(text.index("Broadcom Inc."), text.index(terms))
+        self.assertNotIn("Documentation copy terms", publish.notice_text("spring-boot-4.1.2", [source("4.1.2", "n\n")], "m", "d"))
+
     def test_notice_needs_sources(self):
         with self.assertRaises(ValueError):
             publish.notice_text("spring-boot-4.1.2", [], "m", "d")

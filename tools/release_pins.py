@@ -1,13 +1,15 @@
 """Pinned plugin files against GitHub Release assets (check C4), and the pin writer of the release workflow.
 
 The pinned files are plugin.json (version), .mcp.json (version paths) and assets.lock (URL, bytes, sha256 per asset).
-Asset hashes exist only after the tagged build, so these files change only in a pin PR after the release.
+Asset hashes exist only after the tagged build, so the pinned values change only in a pin PR after the release.
+assets.lock holds pinned values only. The other two also hold settings and descriptions, which change like any other file.
 
 C4 report, PR CI (report only):
     python3 tools/release_pins.py report [--base-ref <branch>] [--head-ref <branch>] [<changed file>...]
 pin-check, release workflow on pull requests into main (blocking):
     python3 tools/release_pins.py pin-check [--added <pinned file>]... <changed file>...
     Passes at once when no pinned file changed, and when the PR adds all three with placeholders (the first sync into main).
+    When assets.lock did not change, the PR is not a pin PR: the version, start paths and channel URL must still fit assets.lock.
     Otherwise only the pinned files may change, and every asset must match
     the published Release of that version (size, digest) and answer 200 without a token.
 pin, release workflow after the Release is published:
@@ -29,6 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "KangWooJu/DocLens"
+CHANNEL_URL = f"https://github.com/{REPO}/releases/download"
 PLUGIN_JSON = "plugin/.claude-plugin/plugin.json"
 MCP_JSON = "plugin/.mcp.json"
 ASSETS_LOCK = "plugin/scripts/assets.lock"
@@ -48,7 +51,7 @@ def lock_rows(text):
 
 
 def release_url(version, name):
-    return f"https://github.com/{REPO}/releases/download/v{version}/{name}"
+    return f"{CHANNEL_URL}/v{version}/{name}"
 
 
 def expected_assets(version):
@@ -65,9 +68,19 @@ def check_files(root):
     """Version, lock rows and problems of the three pinned files; placeholders are allowed only with the placeholder version."""
     problems = []
     version = json.loads((root / PLUGIN_JSON).read_text(encoding="utf-8")).get("version", "")
-    mcp_versions = set(DATA_VERSION.findall((root / MCP_JSON).read_text(encoding="utf-8")))
+    mcp_text = (root / MCP_JSON).read_text(encoding="utf-8")
+    mcp_versions = set(DATA_VERSION.findall(mcp_text))
     if mcp_versions != {version}:
         problems.append((MCP_JSON, f"version paths {sorted(mcp_versions)} differ from plugin.json {version!r}"))
+    else:
+        # the same data paths as in the lock rows, whose paths are checked below
+        server = json.loads(mcp_text)["mcpServers"]["doclens"]
+        data = f"${{CLAUDE_PLUGIN_DATA}}/{version}"
+        start = [f"{data}/runtime/bin/java", "-jar", f"{data}/app/mcp-server.jar"]
+        if [server["command"], *server["args"]] != start:
+            problems.append((MCP_JSON, f"expected to start {' '.join(start)}"))
+        if server["env"].get("DOCLENS_CHANNEL_URL") != CHANNEL_URL:
+            problems.append((MCP_JSON, f"expected DOCLENS_CHANNEL_URL {CHANNEL_URL}"))
     rows = lock_rows((root / ASSETS_LOCK).read_text(encoding="utf-8"))
     unpinned = version == PLACEHOLDER
     assets = expected_assets(version)
@@ -162,8 +175,11 @@ def pin_check(root, changed, api=github_api, status=reach, added=()):
         if version != PLACEHOLDER:
             problems.append((PLUGIN_JSON, f"pinned files added with version {version!r}; the first sync carries placeholders only"))
         return "Pinned files added with placeholders (first sync before the first release); nothing published to check.\n", problems
-    problems = [(path, "only the pinned files may change in a pin PR") for path in sorted(set(changed) - set(PINNED))]
     version, rows, file_problems = check_files(root)
+    if ASSETS_LOCK not in changed_pins and version != PLACEHOLDER:
+        # no new pin: assets.lock names the version, so a version or path edited alone fails the static checks
+        return f"assets.lock unchanged; {', '.join(sorted(changed_pins))} must keep v{version}.\n", file_problems
+    problems = [(path, "only the pinned files may change in a pin PR") for path in sorted(set(changed) - set(PINNED))]
     problems += file_problems
     if version == PLACEHOLDER:
         problems.append((PLUGIN_JSON, "placeholder version in a PR into main"))
@@ -212,12 +228,12 @@ def pin(root, tag, api=github_api, status=reach):
 
 
 def report(root, changed, base_ref, head_ref):
-    """C4 in PR CI: the static checks, plus a warning when a PR into dev changes a pinned file."""
+    """C4 in PR CI: the static checks, plus a warning when a PR into dev changes assets.lock."""
     if not (root / PLUGIN_JSON).exists():
         return "## Pinned plugin files (C4, report only)\n\nNo plugin files yet.\n", []
     version, _, problems = check_files(root)
-    if base_ref == "dev" and head_ref != "main" and set(changed) & set(PINNED):
-        problems.append(("pinned files", "changed in a PR into dev; pinned values change only in a pin PR into main"))
+    if base_ref == "dev" and head_ref != "main" and ASSETS_LOCK in changed:
+        problems.append((ASSETS_LOCK, "changed in a PR into dev; pinned values change only in a pin PR into main"))
     state = "placeholder (before the first release)" if version == PLACEHOLDER else f"v{version}"
     return f"## Pinned plugin files (C4, report only)\n\n- Version: {state}\n", problems
 

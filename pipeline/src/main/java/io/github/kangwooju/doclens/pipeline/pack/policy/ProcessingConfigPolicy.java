@@ -550,9 +550,9 @@ public class ProcessingConfigPolicy {
                 );
         map
                 .put(
-                        "includeCodePath",
-                        rules
-                                .includeCodePath()
+                        "includeCodePaths",
+                        new HashMap<String, Object>(rules
+                                .includeCodePaths())
                 );
         map
                 .put(
@@ -583,6 +583,12 @@ public class ProcessingConfigPolicy {
                         "exactVersionAttribute",
                         rules
                                 .exactVersionAttribute()
+                );
+        map
+                .put(
+                        "documentPath",
+                        rules
+                                .documentPath()
                 );
 
         return map;

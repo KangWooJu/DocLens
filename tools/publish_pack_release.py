@@ -98,6 +98,11 @@ def notice_text(pack_id, sources, modifications, disclaimer):
         lines += [SEPARATOR, f"{source['project']} {source['exactVersion']}",
                   f"Source: {source['repository']} at tag {source['tag']}, commit {source['commit']}",
                   f"License: {source['license']}", "", rendered if rendered.endswith("\n") else rendered + "\n"]
+        terms = source.get("documentCopyTerms")
+        if terms:
+            # The documentation's own copy terms, pinned unchanged (project plan 43.208 U-1)
+            text = terms["text"]
+            lines += [f"Documentation copy terms ({terms['path']}):", "", text if text.endswith("\n") else text + "\n"]
     lines += [SEPARATOR, "Changes", "", modifications, "", SEPARATOR, "Disclaimer", "", disclaimer, ""]
     return "\n".join(lines)
 

@@ -272,7 +272,7 @@ class ProcessingConfigPolicyTests {
                 rules
                         .rootExamplesPath(),
                 rules
-                        .includeCodePath(),
+                        .includeCodePaths(),
                 rules
                         .generatedIncludes(),
                 rules
@@ -282,7 +282,9 @@ class ProcessingConfigPolicyTests {
                 rules
                         .attributes(),
                 rules
-                        .exactVersionAttribute()
+                        .exactVersionAttribute(),
+                rules
+                        .documentPath()
         );
         String preimage = policy
                 .create(original)
@@ -293,6 +295,7 @@ class ProcessingConfigPolicyTests {
                         "\"asciidoctorjVersion\":\"3.0.1\"",
                         "\"jrubyVersion\":\"9.4.14.0\"",
                         "\"structuredDocumentSchemaVersion\":2",
+                        "\"documentPath\":null",
                         "\"exactVersionAttribute\":\"version-spring-boot\"",
                         "\"residueAllowlist\":[\"web/spring-graphql.adoc|include-code::RSocketGraphQlClientExample[\"]"
                 )) {

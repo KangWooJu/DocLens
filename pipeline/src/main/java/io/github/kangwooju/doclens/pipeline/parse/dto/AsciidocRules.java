@@ -5,20 +5,22 @@ import java.util.Map;
 
 /**
  * AsciiDoc 원본 프로필의 출처별 규칙, 모두 처리 설정 preimage에 포함
- * 경로는 저장소 뿌리 기준이고 includeCodePath의 {lang}은 java 또는 kotlin
- * residueAllowlist 항목은 쪽 경로와 잔여 글자를 | 로 이은 값
+ * 경로는 저장소 뿌리 기준이고 includeCodePaths는 include-code 언어(java, kotlin, groovy, xml)별 예시 뿌리
+ * residueAllowlist 항목은 쪽 경로와 잔여 글자를 | 로 이은 값, 일반 모드의 경고는 쪽 경로, 건수, 경고 글을 | 로 이은 값
+ * documentPath는 바로 아래 adoc가 쪽인 문서 폴더, 있으면 일반 Asciidoctor 모드이고 Antora 프로필은 null
  */
 public record AsciidocRules(
         String readerUrlRoot,
         String sourceViewRoot,
         String antoraModulesPath,
         String rootExamplesPath,
-        String includeCodePath,
+        Map<String, String> includeCodePaths,
         List<String> generatedIncludes,
         List<String> linkAttributePrefixes,
         List<String> residueAllowlist,
         Map<String, String> attributes,
-        String exactVersionAttribute
+        String exactVersionAttribute,
+        String documentPath
 ) {
 
     /** 목록과 대응표 불변 사본 */
@@ -29,6 +31,8 @@ public record AsciidocRules(
                 .copyOf(linkAttributePrefixes);
         residueAllowlist = List
                 .copyOf(residueAllowlist);
+        includeCodePaths = Map
+                .copyOf(includeCodePaths);
         attributes = Map
                 .copyOf(attributes);
     }

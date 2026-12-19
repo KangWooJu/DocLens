@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import io.github.kangwooju.doclens.core.pack.type.DocumentType;
 import io.github.kangwooju.doclens.pipeline.parse.dto.ParserProfile;
 import io.github.kangwooju.doclens.pipeline.parse.dto.SourceDocument;
+import io.github.kangwooju.doclens.pipeline.parse.helper.AsciidocBlockHelper;
 import io.github.kangwooju.doclens.pipeline.parse.helper.AsciidocHtmlHelper;
 import io.github.kangwooju.doclens.pipeline.parse.helper.BlockExtractHelper;
 import io.github.kangwooju.doclens.pipeline.parse.policy.ParserProfilePolicy;
@@ -137,7 +138,8 @@ public final class ParseFixtures {
                         .of(profile)),
                 new ParserProfilePolicy(),
                 new BlockExtractHelper(),
-                ASCIIDOC_HTML_HELPER
+                ASCIIDOC_HTML_HELPER,
+                new AsciidocBlockHelper()
         );
     }
 

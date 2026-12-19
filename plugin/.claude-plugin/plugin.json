@@ -1,11 +1,19 @@
 {
   "name": "doclens",
   "version": "1.1.0",
-  "description": "Version-exact search over official technical documentation (Spring Boot first) through a local MCP server, with citations",
+  "description": "Version-exact search over official technical documentation (Spring Boot and Spring Framework) through a local MCP server, with citations",
   "author": {
     "name": "KangWooJu"
   },
   "homepage": "https://github.com/KangWooJu/DocLens",
   "repository": "https://github.com/KangWooJu/DocLens",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "userConfig": {
+    "packs": {
+      "type": "string",
+      "title": "Knowledge Packs",
+      "description": "Docs versions to install, separated by commas, for example spring-boot-4.2.0,spring-framework-7.1.0. The README lists the public Packs. The default is spring-boot-4.1.2; an empty value installs nothing new.",
+      "default": "spring-boot-4.1.2"
+    }
+  }
 }

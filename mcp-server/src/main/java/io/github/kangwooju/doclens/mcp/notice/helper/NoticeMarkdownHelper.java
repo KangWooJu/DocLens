@@ -88,6 +88,26 @@ public class NoticeMarkdownHelper {
                             .path("rendered")),
                     "No NOTICE is recorded for this source version."
             );
+
+            String terms = text(source
+                    .path("documentCopyTerms")
+                    .path("text"));
+
+            // 문서 자체의 복제 조건 문단, 고정된 출처만, Release NOTICE와 같은 자리
+            if (!terms
+                    .isEmpty()) {
+                out
+                        .append("\nDocumentation copy terms (`")
+                        .append(text(source
+                                .path("documentCopyTerms")
+                                .path("path")))
+                        .append("`):\n\n");
+                block(
+                        out,
+                        terms,
+                        ""
+                );
+            }
         }
 
         out
@@ -204,7 +224,7 @@ public class NoticeMarkdownHelper {
         );
         item(
                 out,
-                "NOTICE template",
+                "NOTICE file",
                 text(source
                         .path("noticeTemplate")
                         .path("path"))

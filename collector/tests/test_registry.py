@@ -237,26 +237,46 @@ def probe(
     )
 
 
+BOOT = "spring-boot"
+BOOT_DOCS = "documentation/spring-boot-docs/"
+BOOT3_DOCS = "spring-boot-project/spring-boot-docs/"
+FRAMEWORK = "spring-framework"
+FRAMEWORK_DOCS = "framework-docs/"
+FRAMEWORK5_DOCS = "src/docs/asciidoc/"
+
+
 @pytest.mark.parametrize(
-    ("version", "commit", "docs", "counts"),
+    ("project", "version", "commit", "docs", "counts"),
     [
-        ("4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", "documentation/spring-boot-docs/", [1 + 89, 862]),
-        ("4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", "documentation/spring-boot-docs/", [1 + 85, 810]),
-        ("3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", "spring-boot-project/spring-boot-docs/", [1 + 83, 783]),
-        ("4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", "documentation/spring-boot-docs/", [1 + 85, 811]),
-        ("4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", "documentation/spring-boot-docs/", [1 + 89, 863]),
-        ("4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", "documentation/spring-boot-docs/", [1 + 89, 867]),
+        (BOOT, "4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", BOOT_DOCS, [1 + 89, 862]),
+        (BOOT, "4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", BOOT_DOCS, [1 + 85, 810]),
+        (BOOT, "3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", BOOT3_DOCS, [1 + 83, 783]),
+        (BOOT, "4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", BOOT_DOCS, [1 + 85, 811]),
+        (BOOT, "4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", BOOT_DOCS, [1 + 89, 863]),
+        (BOOT, "4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", BOOT_DOCS, [1 + 89, 867]),
+        (BOOT, "4.0.11", "f82d519597fecc5fe1338865a5c0643061fdfcca", BOOT_DOCS, [1 + 85, 811]),
+        (BOOT, "4.1.4", "bbb0892ca8fe15747afd57ed9f2d7355fb475f55", BOOT_DOCS, [1 + 89, 863]),
+        (BOOT, "4.2.1", "7d86639408f0a37eeb3fddb484b2dc393626a5c9", BOOT_DOCS, [1 + 89, 867]),
+        (BOOT, "3.5.15", "c069bce9fb096f7e146695459d69bf653dece1e6", BOOT3_DOCS, [1 + 83, 783]),
+        (BOOT, "3.5.14", "7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4", BOOT3_DOCS, [1 + 83, 781]),
+        # Framework: pages without the 7 pages the parser holds, includes are partials and framework-docs/src/main
+        (FRAMEWORK, "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
+        (FRAMEWORK, "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
+        (FRAMEWORK, "6.2.19", "6214eae8bd02c2ed7ab382bb8d16a9cc6de49522", FRAMEWORK_DOCS, [1 + 456 - 7, 1 + 5 + 360]),
+        # Framework 5.3: the ten chapters, includes are their parts and rsocket.adoc
+        (FRAMEWORK, "5.3.39", "f1b128b88d734670b4e1842e9ecf41f5252c778d", FRAMEWORK5_DOCS, [1 + 10, 1 + 33 + 1]),
     ],
 )
 def test_committed_git_registry_file_imports_two_blocked_path_lists(
     app: App,
     capsys: pytest.CaptureFixture[str],
+    project: str,
     version: str,
     commit: str,
     docs: str,
     counts: list[int],
 ) -> None:
-    path = ROOT / "registry" / f"spring-boot-{version}.json"
+    path = ROOT / "registry" / f"{project}-{version}.json"
     code, out, _ = cli(
         app,
         capsys,
@@ -265,12 +285,12 @@ def test_committed_git_registry_file_imports_two_blocked_path_lists(
         path,
     )
     sources = json.loads(path.read_text(encoding="utf-8"))["sources"]
-    root = f"/spring-projects/spring-boot/{commit}/"
+    root = f"/spring-projects/{project}/{commit}/"
 
     assert code == 0
     assert [(row["sourceId"], row["approvalState"]) for row in out] == [
-        (f"spring-boot-{version}-reference", "BLOCKED"),
-        (f"spring-boot-{version}-reference-includes", "BLOCKED"),
+        (f"{project}-{version}-reference", "BLOCKED"),
+        (f"{project}-{version}-reference-includes", "BLOCKED"),
     ]
     assert [len(source["allowedPathPrefixes"]) for source in sources] == counts
     assert all(
@@ -278,6 +298,61 @@ def test_committed_git_registry_file_imports_two_blocked_path_lists(
         for source in sources
         for prefix in source["allowedPathPrefixes"]
     )
+
+
+# Pages the Antora Framework profile holds in all three versions (project plan 43.211). The last three have content,
+# so it is not searchable until the parser supports blocks inside list items.
+FRAMEWORK_HELD_PAGES = (
+    "core/appendix.adoc",
+    "languages.adoc",
+    "testing/appendix.adoc",
+    "page-layout.adoc",
+    "core/aop/ataspectj/pointcuts.adoc",
+    "core/validation/beanvalidation.adoc",
+    "testing/annotations/integration-spring/annotation-dirtiescontext.adoc",
+)
+
+
+@pytest.mark.parametrize("version", ["7.1.0", "7.0.11", "6.2.19"])
+def test_framework_registry_leaves_out_held_pages(version: str) -> None:
+    path = ROOT / "registry" / f"spring-framework-{version}.json"
+    sources = json.loads(path.read_text(encoding="utf-8"))["sources"]
+    pages = {
+        prefix.split("/framework-docs/modules/ROOT/pages/", 1)[1]
+        for prefix in sources[0]["allowedPathPrefixes"]
+        if "/framework-docs/modules/ROOT/pages/" in prefix
+    }
+
+    assert pages.isdisjoint(FRAMEWORK_HELD_PAGES)
+    assert {"index.adoc", "appendix.adoc", "core/aop/ataspectj.adoc"} <= pages
+
+
+def test_framework5_registry_collects_the_ten_chapters() -> None:
+    path = ROOT / "registry" / "spring-framework-5.3.39.json"
+    pages, includes = (
+        {prefix.split("/" + FRAMEWORK5_DOCS, 1)[-1] for prefix in source["allowedPathPrefixes"]}
+        for source in json.loads(path.read_text(encoding="utf-8"))["sources"]
+    )
+    chapters = {
+        f"{name}.adoc"
+        for name in (
+            "appendix",
+            "core",
+            "data-access",
+            "index",
+            "integration",
+            "languages",
+            "overview",
+            "testing",
+            "web",
+            "web-reactive",
+        )
+    }
+
+    assert {page for page in pages if page.endswith(".adoc")} == chapters
+    # A part of web-reactive.adoc, not a page of its own
+    assert "rsocket.adoc" in includes
+    assert pages.isdisjoint(include for include in includes if include.endswith(".adoc"))
 
 
 def test_probe_passes_stores_entry_and_allows_approval(

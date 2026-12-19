@@ -720,7 +720,7 @@ class AsciidocParseServiceTests {
                 rules
                         .rootExamplesPath(),
                 rules
-                        .includeCodePath(),
+                        .includeCodePaths(),
                 rules
                         .generatedIncludes(),
                 rules
@@ -733,7 +733,9 @@ class AsciidocParseServiceTests {
                 rules
                         .attributes(),
                 rules
-                        .exactVersionAttribute()
+                        .exactVersionAttribute(),
+                rules
+                        .documentPath()
         );
 
         assertTrue(ParseFixtures
