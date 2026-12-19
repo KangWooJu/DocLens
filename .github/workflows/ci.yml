@@ -103,7 +103,7 @@ jobs:
           uv run --no-project --python 3.13 --with jsonschema==4.26.0 python tools/check_contracts.py legal $changed
 
       # C4 report-only (job summary): the pinned plugin files agree on one version, assets.lock rows are well formed and its
-      # model rows match the model contract; a PR into dev that changes a pinned file gets a warning. The blocking C4 is
+      # model rows match the model contract; a PR into dev that changes assets.lock gets a warning. The blocking C4 is
       # pin-check in release.yml on PRs into main
       - name: Pinned plugin files (C4, report-only)
         continue-on-error: true
