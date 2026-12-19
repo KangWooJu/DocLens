@@ -332,8 +332,8 @@ class PlainAsciidocParseTests {
     }
 
     @Test
-    @DisplayName("하위 폴더 파일 주소는 쪽으로 받지 않고, 등록 프로필은 CANDIDATE라 SELECTOR_UNVERIFIED")
-    void holdsNestedFileAndCandidate() {
+    @DisplayName("하위 폴더 파일 주소는 쪽으로 받지 않고, 등록 프로필은 장 파일을 PARSED로 냄")
+    void holdsNestedFileAndParsesChapter() {
 
         Map<String, SourceDocument> sources = sources(CHAPTER);
 
@@ -362,18 +362,16 @@ class PlainAsciidocParseTests {
                         .unresolved()
         );
         assertEquals(
-                HoldReason.SELECTOR_UNVERIFIED,
-                assertThrows(
-                        DocumentHoldException.class,
-                        () -> ParseFixtures
-                                .service(ParserProfileStore.SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X)
-                                .parse(
-                                        sources
-                                                .get(RAW + DOCS + "web.adoc"),
-                                        sources
-                                )
-                )
-                        .reason()
+                4,
+                ParseFixtures
+                        .service(ParserProfileStore.SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X)
+                        .parse(
+                                sources
+                                        .get(RAW + DOCS + "web.adoc"),
+                                sources
+                        )
+                        .sections()
+                        .size()
         );
     }
 
