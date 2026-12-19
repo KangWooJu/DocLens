@@ -203,7 +203,8 @@ public class ParserProfileStore {
                                     "hide-uri-scheme",
                                     ""
                             ),
-                    "version-spring-boot"
+                    "version-spring-boot",
+                    null
             )
     );
 
@@ -281,7 +282,8 @@ public class ParserProfileStore {
                             .attributes(),
                     SPRING_BOOT_ASCIIDOC_REFERENCE
                             .asciidoc()
-                            .exactVersionAttribute()
+                            .exactVersionAttribute(),
+                    null
             )
     );
 
@@ -465,7 +467,8 @@ public class ParserProfileStore {
                                     "hide-uri-scheme",
                                     ""
                             ),
-                    "spring-version"
+                    "spring-version",
+                    null
             )
     );
 

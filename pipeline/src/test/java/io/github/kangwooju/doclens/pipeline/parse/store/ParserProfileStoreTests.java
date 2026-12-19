@@ -98,7 +98,8 @@ class ParserProfileStoreTests {
                         .attributes(),
                 fourX
                         .asciidoc()
-                        .exactVersionAttribute()
+                        .exactVersionAttribute(),
+                null
         );
 
         assertEquals(
