@@ -246,6 +246,43 @@ class ParserProfileStoreTests {
                 .contains("xml"));
     }
 
+    @Test
+    @DisplayName("5.3 장 파일은 5.x 프로필, 하위 폴더 파일은 프로필 없음, 5.x 프로필은 대조 전이라 CANDIDATE")
+    void findsFrameworkChapterProfile() {
+
+        String docs = "https://raw.githubusercontent.com/spring-projects/spring-framework/0123456789abcdef0123456789abcdef01234567/src/docs/asciidoc/";
+        ParserProfile chapter = store
+                .find(
+                        "spring-framework",
+                        DocumentType.REFERENCE,
+                        docs + "core.adoc"
+                )
+                .orElseThrow();
+
+        assertEquals(
+                ParserProfileStore.SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X,
+                chapter
+        );
+        assertEquals(
+                ApprovalState.CANDIDATE,
+                chapter
+                        .approvalState()
+        );
+        assertEquals(
+                "src/docs/asciidoc/",
+                chapter
+                        .asciidoc()
+                        .documentPath()
+        );
+        assertTrue(store
+                .find(
+                        "spring-framework",
+                        DocumentType.REFERENCE,
+                        docs + "core/core-beans.adoc"
+                )
+                .isEmpty());
+    }
+
     // 4.x 문서 경로 접두를 3.x 접두로 바꾼 값
     private static String swap(String value) {
 
