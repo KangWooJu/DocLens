@@ -9,7 +9,7 @@
       "env": {
         "DOCLENS_CACHE": "${CLAUDE_PLUGIN_DATA}/cache",
         "DOCLENS_CHANNEL_URL": "https://github.com/KangWooJu/DocLens/releases/download",
-        "DOCLENS_PACKS": "spring-boot-4.1.2"
+        "DOCLENS_PACKS": "${user_config.packs}"
       }
     }
   }

@@ -2,11 +2,14 @@ package io.github.kangwooju.doclens.mcp.global.response;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -278,6 +281,174 @@ class ToolResponsesTests {
     }
 
     @Test
+    @DisplayName("크기가 다른 절 400개에서 예산마다 선형 탐색과 같은 응답")
+    void matchesLinearScan() {
+
+        List<Map<String, Object>> sections = IntStream
+                .range(
+                        0,
+                        400
+                )
+                .mapToObj(ordinal -> Map
+                        .<String, Object>of(
+                                "ordinal",
+                                ordinal,
+                                "text",
+                                "절"
+                                        .repeat(1 + ordinal * 37 % 211)
+                        ))
+                .toList();
+
+        for (int size : new int[] {1, 2, 3, 58, 400}) {
+            List<Map<String, Object>> results = sections
+                    .subList(
+                            0,
+                            size
+                    );
+            int whole = wholeBudget(results);
+
+            for (int budget : new int[] {Budget.MIN, 300, 512, 1000, 4096, 9999, Budget.MAX, whole - 1, whole}) {
+                if (budget < Budget.MIN || budget > Budget.MAX) {
+                    continue;
+                }
+
+                assertEquals(
+                        linearScan(
+                                results,
+                                budget
+                        ),
+                        continuable(
+                                results,
+                                budget
+                        ),
+                        size + " sections, budget " + budget
+                );
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("첫 절이 가장 크거나 마지막 절이 아주 작을 때도 선형 탐색과 같은 응답, 첫 절이 안 들어가면 같은 최소 예산")
+    void matchesLinearScanOnUnevenSections() {
+
+        Map<String, Object> large = Map
+                .of(
+                        "text",
+                        "x"
+                                .repeat(1200)
+                );
+        Map<String, Object> tiny = Map
+                .of();
+
+        for (List<Map<String, Object>> results : List
+                .of(
+                        List
+                                .of(
+                                        large,
+                                        tiny
+                                ),
+                        Stream
+                                .concat(
+                                        Stream
+                                                .of(large),
+                                        Collections
+                                                .nCopies(
+                                                        19,
+                                                        tiny
+                                                )
+                                                .stream()
+                                )
+                                .toList()
+                )) {
+            int rejected = 0;
+
+            for (int budget = Budget.MIN; budget <= 800; budget++) {
+                CallToolResult expected = linearScan(
+                        results,
+                        budget
+                );
+
+                if (expected
+                        .isError()) {
+                    rejected++;
+                }
+
+                assertEquals(
+                        expected,
+                        continuable(
+                                results,
+                                budget
+                        ),
+                        results
+                                .size() + " sections, budget " + budget
+                );
+            }
+
+            assertTrue(rejected > 0);
+            assertFalse(continuable(
+                    results,
+                    800
+            )
+                    .isError());
+        }
+    }
+
+    @Test
+    @DisplayName("전체가 딱 들어가는 예산의 완전한 응답, 1토큰 모자란 예산의 잘림 표시와 이어 읽을 위치")
+    void cutsOnlyBelowWholeBudget() {
+
+        List<Map<String, Object>> results = IntStream
+                .range(
+                        0,
+                        80
+                )
+                .mapToObj(ordinal -> Map
+                        .<String, Object>of(
+                                "ordinal",
+                                ordinal,
+                                "text",
+                                "x"
+                                        .repeat(300)
+                        ))
+                .toList();
+        int whole = wholeBudget(results);
+        ToolSuccess complete = (ToolSuccess) continuable(
+                results,
+                whole
+        )
+                .structuredContent();
+        ToolSuccess cut = (ToolSuccess) continuable(
+                results,
+                whole - 1
+        )
+                .structuredContent();
+
+        assertEquals(
+                80,
+                complete
+                        .results()
+                        .size()
+        );
+        assertFalse(complete
+                .truncated());
+        assertNull(complete
+                .nextFromOrdinal());
+        assertEquals(
+                79,
+                cut
+                        .results()
+                        .size()
+        );
+        assertTrue(cut
+                .truncated());
+        assertEquals(
+                79,
+                cut
+                        .nextFromOrdinal()
+        );
+    }
+
+    @Test
     @DisplayName("예산 필드 없는 일반 오류 직렬화")
     void omitsBudgetFieldsOnPlainError() throws Exception {
 
@@ -335,5 +506,105 @@ class ToolResponsesTests {
                         .structuredContent())
                         .code()
         );
+    }
+
+    // 이어 읽을 위치를 결과 순번으로 알리는 실제 응답
+    private CallToolResult continuable(
+            List<Map<String, Object>> results,
+            int budget
+    ) {
+
+        return toolResponses
+                .continuable(
+                        Readiness.READY,
+                        null,
+                        results,
+                        budget,
+                        count -> count < results
+                                .size() ? count : null
+                );
+    }
+
+    // 전체 결과가 들어가는 가장 작은 예산, 최대 예산보다 크면 최대 예산 + 1
+    private int wholeBudget(List<Map<String, Object>> results) {
+
+        CallToolResult whole = kept(
+                results,
+                results
+                        .size(),
+                Budget.MIN
+        );
+
+        if (!whole
+                .isError()) {
+            return Budget.MIN;
+        }
+
+        return (int) Math
+                .min(
+                        ((ToolError) whole
+                                .structuredContent())
+                                .minBudget(),
+                        Budget.MAX + 1
+                );
+    }
+
+    // 비교 기준: 뒤에서 하나씩 빼며 처음 들어가는 응답
+    private CallToolResult linearScan(
+            List<Map<String, Object>> results,
+            int budget
+    ) {
+
+        CallToolResult result = null;
+
+        for (int count = results
+                .size(); count > 0; count--) {
+            result = kept(
+                    results,
+                    count,
+                    budget
+            );
+
+            if (!result
+                    .isError()) {
+                return result;
+            }
+        }
+
+        return result;
+    }
+
+    // 앞쪽 count개만 담은 응답, 넘치면 BUDGET_TOO_SMALL
+    private CallToolResult kept(
+            List<Map<String, Object>> results,
+            int count,
+            int budget
+    ) {
+
+        boolean cut = count < results
+                .size();
+        ToolSuccess draft = ToolSuccess
+                .of(
+                        Readiness.READY,
+                        null,
+                        results
+                                .subList(
+                                        0,
+                                        count
+                                ),
+                        budget,
+                        cut,
+                        cut ? count : null,
+                        null
+                );
+
+        return toolResponses
+                .finalizeFor(
+                        CallToolResult
+                                .builder()
+                                .structuredContent(draft)
+                                .build(),
+                        ToolResponses.RESERVED_ID
+                );
     }
 }

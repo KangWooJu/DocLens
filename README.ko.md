@@ -63,11 +63,35 @@ Skill이 프로젝트의 Spring Boot나 Spring Framework 버전을 읽고, 그 �
 
 - 터미널에서 설치: `claude plugin marketplace add KangWooJu/DocLens`, `claude plugin install doclens@doclens`
 - 받는 위치: `~/.claude/plugins/data/doclens-doclens/`. 파일마다 [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock)에 고정한 바이트 크기와 SHA-256으로 확인합니다.
-- Pack: 서버가 이 저장소의 공개 GitHub Release에서 설치합니다. 플러그인은 Spring Boot 4.1.2 Pack을 설치합니다. 다른 Pack을 쓰려면 [서버를 직접 등록](#mcp-서버-사용)하고 `DOCLENS_PACKS`에 적습니다.
+- Pack: 서버가 이 저장소의 공개 GitHub Release에서 설치합니다. 플러그인은 [다른 Pack을 고르지](#pack-고르기) 않으면 Spring Boot 4.1.2 Pack을 설치합니다.
 - 검색 모델(`intfloat/multilingual-e5-small`, 487,351,240 바이트)을 받지 않으려면 셸이나 Claude Code 설정의 `env`에 `DOCLENS_SKIP_MODEL=1`을 넣습니다. 그러면 검색은 BM25를 씁니다.
 - 업데이트: `/plugin marketplace update doclens`. 실행 중인 세션은 시작할 때의 버전을 그대로 씁니다.
 
 </details>
+
+### Pack 고르기
+
+Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 플러그인 설정 **Knowledge Packs**에 원하는 packId를 쉼표로 나눠 적습니다.
+
+- Claude Code 안: `/plugin configure doclens@doclens`를 실행합니다.
+- 터미널(Claude Code 2.1.285 이상):
+
+  ```bash
+  echo '{"packs":"spring-boot-4.2.0,spring-framework-7.1.0"}' | claude plugin configure doclens@doclens --values-stdin
+  ```
+
+그다음 새 세션을 시작합니다. 서버가 시작할 때 없는 Pack(하나에 9~25 MB)을 받습니다.
+
+- 이 설정은 1.1.0보다 새로운 플러그인과 Claude Code 2.1.119 이상이 필요합니다.
+- 적은 목록이 기본값을 대신합니다. `spring-boot-4.1.2`도 계속 쓰려면 함께 적습니다. 목록에서 뺀 Pack은 설치된 채로 남아 검색되지만 더는 갱신되지 않습니다.
+- packId는 표에 있는 그대로 적습니다. 없는 packId가 있으면 DocLens가 `UPDATE_FAILED`를 알리고, 답변마다 최신 여부를 확인하지 못했다고 말합니다. 이유는 `~/.claude/plugins/data/doclens-doclens/cache/logs/server.log`에 있습니다.
+- 한 번 시작할 때 최대 60초 동안 받습니다. 아직 없는 Pack이 있으면 세션을 다시 시작하거나, Claude Code 설정의 `env`에 `DOCLENS_UPDATE_TIMEOUT=5m`을 넣습니다.
+- 플러그인 없이 쓰면 [직접 등록한 서버](#mcp-서버-사용)의 `DOCLENS_PACKS`에 packId를 적습니다.
+
+| 프로젝트 | 공개 packId |
+|---|---|
+| Spring Boot | `spring-boot-3.5.16`, `spring-boot-4.0.10`, `spring-boot-4.1.2`(기본값), `spring-boot-4.1.3`, `spring-boot-4.2.0` |
+| Spring Framework | `spring-framework-7.0.11`, `spring-framework-7.1.0` |
 
 ### 지원 플랫폼
 

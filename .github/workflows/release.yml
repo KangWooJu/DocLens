@@ -39,8 +39,8 @@ jobs:
           fetch-depth: 2
 
       # C4, blocking: a PR that leaves the three pinned files alone passes at once, and so does the first sync that adds
-      # them as placeholders; a pin PR changes only them, and they must match the published Release (size, digest)
-      # and answer 200 without a token
+      # them as placeholders; a PR that leaves assets.lock alone must keep the pinned version; a pin PR changes only them,
+      # and they must match the published Release (size, digest) and answer 200 without a token
       - name: Pinned plugin files (C4)
         env:
           GH_TOKEN: ${{ github.token }}
