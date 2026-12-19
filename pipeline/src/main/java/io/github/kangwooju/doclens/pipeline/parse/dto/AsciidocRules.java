@@ -8,6 +8,7 @@ import java.util.Map;
  * 경로는 저장소 뿌리 기준이고 includeCodePaths는 include-code 언어(java, kotlin, groovy, xml)별 예시 뿌리
  * residueAllowlist 항목은 쪽 경로와 잔여 글자를 | 로 이은 값, 일반 모드의 경고는 쪽 경로, 건수, 경고 글을 | 로 이은 값
  * documentPath는 바로 아래 adoc가 쪽인 문서 폴더, 있으면 일반 Asciidoctor 모드이고 Antora 프로필은 null
+ * 일반 모드의 rootExamplesPath는 원래 빌드가 문서 폴더 옆 main/으로 옮기는 예시 뿌리, 없으면 null
  */
 public record AsciidocRules(
         String readerUrlRoot,
