@@ -4,7 +4,8 @@ usage:
     python3 tools/mcp_smoke.py [--require-ready] -- <command> [<arg>...]
     python3 tools/mcp_smoke.py [--require-ready] --mcp-json plugin/.mcp.json
 The second form starts the server the way Claude Code does: command, args and env from .mcp.json, with
-${CLAUDE_PLUGIN_DATA} and ${CLAUDE_PLUGIN_ROOT} taken from the environment.
+${CLAUDE_PLUGIN_DATA} and ${CLAUDE_PLUGIN_ROOT} taken from the environment and ${user_config.*} from the
+defaults in plugin.json next to it.
 
 Prints one JSON line. Exit 1 when the server does not answer, READY is required but not reached, the search fails,
 or the server exits non-zero. Standard library only.
@@ -15,14 +16,19 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 WAITING = ("STARTING", "CHECKING", "DOWNLOADING", "VERIFYING")
 
 
 def from_mcp_json(path):
+    manifest = json.loads((Path(path).parent / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    values = {name: os.environ[name] for name in ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT")}
+    values |= {f"user_config.{key}": option["default"] for key, option in manifest.get("userConfig", {}).items()}
+
     def expand(text):
-        for name in ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT"):
-            text = text.replace("${" + name + "}", os.environ[name])
+        for name, value in values.items():
+            text = text.replace("${" + name + "}", value)
         return text
 
     server = next(iter(json.load(open(path, encoding="utf-8"))["mcpServers"].values()))

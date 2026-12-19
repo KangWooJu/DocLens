@@ -1,11 +1,17 @@
 """The plugin directory is copied alone into the Claude Code plugin cache, so it carries byte-equal LICENSE and NOTICE."""
 
 import json
+import os
 import re
+import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import mcp_smoke  # noqa: E402
 
 
 class PluginFilesTests(unittest.TestCase):
@@ -47,6 +53,13 @@ class PluginFilesTests(unittest.TestCase):
                     self.assertIn((source.parent / "COPY-TERMS.txt").read_text(encoding="utf-8"), notice)
 
         self.assertEqual(sorted(headers), sorted(re.findall(r"^Spring .+ \(tag .+\):$", notice, re.M)))
+
+    def test_server_settings_resolve_without_a_user_choice(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": "/data", "CLAUDE_PLUGIN_ROOT": "/root"}):
+            command, env = mcp_smoke.from_mcp_json(ROOT / "plugin/.mcp.json")
+
+        self.assertEqual("spring-boot-4.1.2", env["DOCLENS_PACKS"])
+        self.assertNotIn("${", " ".join([*command, *env.values()]))
 
 
 if __name__ == "__main__":
