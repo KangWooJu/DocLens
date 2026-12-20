@@ -27,7 +27,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 2.7.18 고정본 네 파일, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.1.0 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 Spring Boot 2.7.18 고정본 네 파일, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.0.12, 7.1.0, 7.1.1 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -89,10 +89,18 @@ class LegalCopyStoreTests {
                                 "spring-framework-7.0.11/LICENSE.txt",
                                 "spring-framework-7.0.11/NOTICE.txt",
                                 "spring-framework-7.0.11/source.json",
+                                "spring-framework-7.0.12/COPY-TERMS.txt",
+                                "spring-framework-7.0.12/LICENSE.txt",
+                                "spring-framework-7.0.12/NOTICE.txt",
+                                "spring-framework-7.0.12/source.json",
                                 "spring-framework-7.1.0/COPY-TERMS.txt",
                                 "spring-framework-7.1.0/LICENSE.txt",
                                 "spring-framework-7.1.0/NOTICE.txt",
-                                "spring-framework-7.1.0/source.json"
+                                "spring-framework-7.1.0/source.json",
+                                "spring-framework-7.1.1/COPY-TERMS.txt",
+                                "spring-framework-7.1.1/LICENSE.txt",
+                                "spring-framework-7.1.1/NOTICE.txt",
+                                "spring-framework-7.1.1/source.json"
                         ),
                 List
                         .copyOf(store
@@ -279,6 +287,53 @@ class LegalCopyStoreTests {
         assertTrue(boot
                 .copyTermsText()
                 .startsWith("Copies of this document may be made"));
+    }
+
+    @Test
+    @DisplayName("Framework 7.1.1과 7.0.12 고정본은 commit, 저장소 맨 위의 고정 NOTICE와 문서 복제 조건 문단, 따로 채울 연도는 없음")
+    void loadsFrameworkCopiesWithFixedNotice() {
+
+        Map<String, String> commits = Map
+                .of(
+                        "7.1.1",
+                        "e800fef560027f0508e7c82af2115d7efa446e13",
+                        "7.0.12",
+                        "e4aca3d0178eb21ff27e0da08635dd033872ba3e"
+                );
+
+        for (String version : commits.keySet()) {
+            LegalCopy framework = store
+                    .copy(
+                            "spring-framework",
+                            version
+                    )
+                    .orElseThrow();
+
+            assertTrue(framework
+                    .filesMatch());
+            assertEquals(
+                    commits
+                            .get(version),
+                    framework
+                            .commit()
+            );
+            assertEquals(
+                    "",
+                    framework
+                            .copyrightYear()
+            );
+            assertEquals(
+                    "NOTICE",
+                    framework
+                            .noticePath()
+            );
+            assertTrue(framework
+                    .noticeText()
+                    .startsWith("Spring Framework\nCopyright 2002-present"));
+            assertTrue(framework
+                    .copyTermsText()
+                    .startsWith("Copies of this document may be made"));
+        }
     }
 
     @Test
