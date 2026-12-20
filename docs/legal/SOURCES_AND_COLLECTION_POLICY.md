@@ -14,7 +14,8 @@
   for 2.7.18: 0c8b382d42db22b92efcf47000d0ff9ef4971629;
   for Spring Framework 7.1.0:
   spring-projects/spring-framework at f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4, for 7.0.11:
-  2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522,
+  2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 7.1.1: e800fef560027f0508e7c82af2115d7efa446e13,
+  for 7.0.12: e4aca3d0178eb21ff27e0da08635dd033872ba3e, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522,
   for 5.3.39: f1b128b88d734670b4e1842e9ecf41f5252c778d;
   through raw.githubusercontent.com). Every document URL in a Pack pins that commit.
 - Spring Framework Packs from 6.2.19 on leave out seven pages that the parser cannot convert yet. Four have no
@@ -56,7 +57,7 @@ Status: the pinned copies (pipeline/src/main/resources/legal/), the CI compariso
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
 `disclaimer` in `pack_meta`) and the per-Build check are in place. Pinned copies exist for
 Spring Boot 4.2.1, 4.2.0, 4.1.4, 4.1.3, 4.1.2, 4.0.11, 4.0.10, 4.0.9, 3.5.16, 3.5.15, 3.5.14 and 2.7.18
-and for Spring Framework 7.1.0, 7.0.11, 6.2.19 and 5.3.39. A Pack's `legalDigest` covers the
+and for Spring Framework 7.1.1, 7.1.0, 7.0.12, 7.0.11, 6.2.19 and 5.3.39. A Pack's `legalDigest` covers the
 pinned copies of its own source version only, so adding another version's copies does not
 change the check of Packs
 built for other versions; a Pack built before this rule stored the digest of all pinned copies
@@ -78,7 +79,10 @@ recorded, and its Pack is not uploaded and gets no publication number and no pub
 - From 4.2.1, 4.1.4 and 4.0.11 on, Spring Boot has one fixed NOTICE at the top of its repository
   instead of a template. DocLens pins that whole file unchanged, including its list of third-party
   components of the Spring Boot jars and command line tool, which are not part of the documentation.
-- The Spring Framework NOTICE template has a `${copyright}` year that the Spring Framework build
+- From 7.1.1 and 7.0.12 on, Spring Framework also has one fixed NOTICE at the top of its repository.
+  DocLens pins it the same way, including its list of third-party components of the Spring Framework
+  jars, which are not part of the documentation.
+- Up to 7.1.0 and 7.0.11, the Spring Framework NOTICE template has a `${copyright}` year that the Spring Framework build
   fills with the year of the build. DocLens fills it with the year of the tag's GitHub release
   (`copyrightYear` in `source.json`), so the same version always gives the same text.
 - The Spring Framework reference documentation ends with terms for copies of the document

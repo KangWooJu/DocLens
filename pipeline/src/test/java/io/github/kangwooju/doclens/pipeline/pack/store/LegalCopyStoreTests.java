@@ -89,10 +89,18 @@ class LegalCopyStoreTests {
                                 "spring-framework-7.0.11/LICENSE.txt",
                                 "spring-framework-7.0.11/NOTICE.txt",
                                 "spring-framework-7.0.11/source.json",
+                                "spring-framework-7.0.12/COPY-TERMS.txt",
+                                "spring-framework-7.0.12/LICENSE.txt",
+                                "spring-framework-7.0.12/NOTICE.txt",
+                                "spring-framework-7.0.12/source.json",
                                 "spring-framework-7.1.0/COPY-TERMS.txt",
                                 "spring-framework-7.1.0/LICENSE.txt",
                                 "spring-framework-7.1.0/NOTICE.txt",
-                                "spring-framework-7.1.0/source.json"
+                                "spring-framework-7.1.0/source.json",
+                                "spring-framework-7.1.1/COPY-TERMS.txt",
+                                "spring-framework-7.1.1/LICENSE.txt",
+                                "spring-framework-7.1.1/NOTICE.txt",
+                                "spring-framework-7.1.1/source.json"
                         ),
                 List
                         .copyOf(store
