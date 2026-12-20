@@ -82,9 +82,10 @@ recorded, and its Pack is not uploaded and gets no publication number and no pub
 - From 7.1.1 and 7.0.12 on, Spring Framework also has one fixed NOTICE at the top of its repository.
   DocLens pins it the same way, including its list of third-party components of the Spring Framework
   jars, which are not part of the documentation.
-- Up to 7.1.0 and 7.0.11, the Spring Framework NOTICE template has a `${copyright}` year that the Spring Framework build
-  fills with the year of the build. DocLens fills it with the year of the tag's GitHub release
-  (`copyrightYear` in `source.json`), so the same version always gives the same text.
+- Up to 7.1.0 and 7.0.11, the Spring Framework NOTICE template has a `${copyright}` year that the
+  Spring Framework build fills with the year of the build. DocLens fills it with the year of the
+  tag's GitHub release (`copyrightYear` in `source.json`), so the same version always gives the
+  same text.
 - The Spring Framework reference documentation ends with terms for copies of the document
   ("Copies of this document may be made ..."). DocLens keeps that paragraph byte for byte as
   `COPY-TERMS.txt` next to the pinned copies, records it in every Pack
