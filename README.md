@@ -206,7 +206,7 @@ For a server you registered by hand. Run it as `/research <question>`.
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.2.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.3.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -242,7 +242,7 @@ For your own deployment's S3 bucket, a Pack you install yourself, or the public 
 Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [latest release](https://github.com/KangWooJu/DocLens/releases/latest) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.2.0
+version=1.3.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS
