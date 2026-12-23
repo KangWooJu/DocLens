@@ -337,6 +337,25 @@ class LegalNoticeHelperTests {
     }
 
     @Test
+    @DisplayName("원본의 &#169; 줄은 ©로 바뀐 글만 보존으로 보고, 연도가 다르면 위반")
+    void acceptsCopyrightSign() {
+
+        assertEquals(
+                List
+                        .of("Copyright © 2012-2024"),
+                helper
+                        .unpreserved(
+                                List
+                                        .of("Copyright © 2012-2023\n\nCopyright © 2012-2024"),
+                                List
+                                        .of("Copyright &#169; 2012-2023\n"
+                                                .getBytes(StandardCharsets.UTF_8)),
+                                ""
+                        )
+        );
+    }
+
+    @Test
     @DisplayName("NOTICE 틀은 상류 빌드와 같이 version과 license 자리만 채움")
     void rendersNoticeTemplate() {
 

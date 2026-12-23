@@ -1,0 +1,20 @@
+{
+  "project": "spring-framework",
+  "exactVersion": "7.1.1",
+  "repository": "https://github.com/spring-projects/spring-framework",
+  "tag": "v7.1.1",
+  "commit": "e800fef560027f0508e7c82af2115d7efa446e13",
+  "license": "Apache-2.0",
+  "licenseFile": {
+    "path": "LICENSE",
+    "sha256": "56dfc19e0dc836e30177332f73e8e6fbc297941acf3d906eec6eaaa46c2c452a"
+  },
+  "noticeTemplate": {
+    "path": "NOTICE",
+    "sha256": "abb2de581760ebbc97fd6085cb88ebcf8579d849cd2236e08c7df9786b7610fb"
+  },
+  "documentCopyTerms": {
+    "path": "framework-docs/modules/ROOT/pages/index.adoc",
+    "sha256": "7aa0aa09bd89894b8141c7cda2f7a4395ea6c321da566e5fa9e1f7be5d8dcfd8"
+  }
+}

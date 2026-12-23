@@ -1,0 +1,20 @@
+{
+  "project": "spring-boot",
+  "exactVersion": "2.7.18",
+  "repository": "https://github.com/spring-projects/spring-boot",
+  "tag": "v2.7.18",
+  "commit": "0c8b382d42db22b92efcf47000d0ff9ef4971629",
+  "license": "Apache-2.0",
+  "licenseFile": {
+    "path": "LICENSE.txt",
+    "sha256": "7200000367e0e8b47822d563a5ddd2dd3a97cc05b32bd7dbcc7b4eeb92b76628"
+  },
+  "noticeTemplate": {
+    "path": "buildSrc/src/main/resources/NOTICE.txt",
+    "sha256": "0571ec71e0514a7009724d3e86e72a75f61abb22baca02480152d5fb03c60d06"
+  },
+  "documentCopyTerms": {
+    "path": "spring-boot-project/spring-boot-docs/src/docs/asciidoc/legal.adoc",
+    "sha256": "4b1d504f658c06fd32b3efd44b3d198bcfb87e4aa7711441cee0ff762e69fd15"
+  }
+}

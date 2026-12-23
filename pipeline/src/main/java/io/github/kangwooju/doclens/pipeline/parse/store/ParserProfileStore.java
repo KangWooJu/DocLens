@@ -552,6 +552,91 @@ public class ParserProfileStore {
             )
     );
 
+    /**
+     * Spring Boot 2.7 GitHub AsciiDoc Reference 프로필, src/docs/asciidoc/ 바로 아래 장 하나가 쪽 하나인 일반 Asciidoctor 문서
+     * 예시 뿌리와 탭은 3.x 프로필, 제목 선택자는 Framework 5.x 프로필과 같음
+     * 링크 속성은 버전마다 값이 달라 글만 남김, sectnums!는 사이트가 붙이는 제목 번호를 끔
+     * 생성 파일과 예시 실행 결과 셋은 저장소에 없어 표지 한 줄
+     * 알려진 차이는 한 문단의 `x.*` 둘을 Asciidoctor가 굵은 글씨로 읽어 *가 빠진 설정 이름 4곳(배너와 Elasticsearch WebClient 절)
+     * 2.7.18의 등록 9쪽(절 524, 코드 블록 678, 탭 묶음 203)을 원문 adoc와 대조하고 승인받아 ENABLED, 다른 2.7.x를 등록할 때마다 전체 쪽 대조
+     */
+    public static final ParserProfile SPRING_BOOT_ASCIIDOC_REFERENCE_2X = new ParserProfile(
+            "spring-boot-asciidoc-reference-2x",
+            "1",
+            "spring-boot",
+            DocumentType.REFERENCE,
+            "https://raw\\.githubusercontent\\.com/spring-projects/spring-boot/[0-9a-f]{40}/spring-boot-project/spring-boot-docs/src/docs/asciidoc/[^/]+\\.adoc",
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .rootSelector(),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X
+                    .excludedSelectors(),
+            SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X
+                    .headingSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .tabSelectors(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .versionMarkerRule(),
+            List
+                    .of(),
+            ApprovalState.ENABLED,
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .defaultTabRule(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .preferredDefaultLabels(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .canonicalLabels(),
+            SPRING_BOOT_ASCIIDOC_REFERENCE
+                    .groupTypes(),
+            new AsciidocRules(
+                    "https://docs.spring.io/spring-boot/docs/{version}/reference/html/",
+                    SPRING_BOOT_ASCIIDOC_REFERENCE
+                            .asciidoc()
+                            .sourceViewRoot(),
+                    null,
+                    SPRING_BOOT_ASCIIDOC_REFERENCE_3X
+                            .asciidoc()
+                            .rootExamplesPath(),
+                    SPRING_BOOT_ASCIIDOC_REFERENCE_3X
+                            .asciidoc()
+                            .includeCodePaths(),
+                    List
+                            .of(
+                                    "starters/",
+                                    "devtools-property-defaults.adoc",
+                                    "example-output/"
+                            ),
+                    List
+                            .of(
+                                    "spring-",
+                                    "micrometer-",
+                                    "github-issues",
+                                    "dynatrace-help",
+                                    "embedded-mongo-",
+                                    "gradle-docs",
+                                    "java-api",
+                                    "jooq-",
+                                    "kotlin-docs",
+                                    "lettuce-",
+                                    "tomcat-docs"
+                            ),
+                    List
+                            .of(),
+                    Map
+                            .of(
+                                    "sectnums!",
+                                    "",
+                                    "spring-application-output",
+                                    "example-output/spring-application.txt",
+                                    "logging-format-output",
+                                    "example-output/logging-format.txt",
+                                    "remote-spring-application-output",
+                                    "example-output/remote-spring-application.txt"
+                            ),
+                    "spring-boot-version",
+                    "spring-boot-project/spring-boot-docs/src/docs/asciidoc/"
+            )
+    );
+
     private final List<ParserProfile> profiles;
 
     /** 기본 등록 프로필 */
@@ -563,7 +648,8 @@ public class ParserProfileStore {
                         SPRING_BOOT_ASCIIDOC_REFERENCE,
                         SPRING_BOOT_ASCIIDOC_REFERENCE_3X,
                         SPRING_FRAMEWORK_ASCIIDOC_REFERENCE,
-                        SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X
+                        SPRING_FRAMEWORK_ASCIIDOC_REFERENCE_5X,
+                        SPRING_BOOT_ASCIIDOC_REFERENCE_2X
                 ));
     }
 

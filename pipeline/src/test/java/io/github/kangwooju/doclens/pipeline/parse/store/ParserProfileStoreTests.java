@@ -283,6 +283,45 @@ class ParserProfileStoreTests {
                 .isEmpty());
     }
 
+    @Test
+    @DisplayName("2.7 장 파일은 2.x 프로필, 하위 폴더 파일은 프로필 없음, 2.x 프로필은 전체 쪽 대조 뒤 ENABLED, 예시 경로는 3.x와 같음")
+    void findsBoot2ChapterProfile() {
+
+        String docs = RAW + "spring-boot-project/spring-boot-docs/src/docs/asciidoc/";
+        ParserProfile chapter = store
+                .find(
+                        "spring-boot",
+                        DocumentType.REFERENCE,
+                        docs + "features.adoc"
+                )
+                .orElseThrow();
+
+        assertEquals(
+                ParserProfileStore.SPRING_BOOT_ASCIIDOC_REFERENCE_2X,
+                chapter
+        );
+        assertEquals(
+                ApprovalState.ENABLED,
+                chapter
+                        .approvalState()
+        );
+        assertEquals(
+                ParserProfileStore.SPRING_BOOT_ASCIIDOC_REFERENCE_3X
+                        .asciidoc()
+                        .includeCodePaths(),
+                chapter
+                        .asciidoc()
+                        .includeCodePaths()
+        );
+        assertTrue(store
+                .find(
+                        "spring-boot",
+                        DocumentType.REFERENCE,
+                        docs + "features/logging.adoc"
+                )
+                .isEmpty());
+    }
+
     // 4.x 문서 경로 접두를 3.x 접두로 바꾼 값
     private static String swap(String value) {
 
