@@ -2,10 +2,10 @@
 # placeholders (<bytes>, <sha256>, 0.0.0-unpinned) mean no release is pinned yet: fetch.sh records "unpinned" and exits 2
 # the win-x64 runtime is the user's own Java 21 or later, copied by fetch.sh (kind local, no URL or hash)
 # group   platform      kind   bytes      sha256    url    path (relative to plugin data)
-runtime   osx-aarch64   tar    26419864    5f5aa4a356a2871274099e5629781d3093409c53c8671e0f068caf903d107692  https://github.com/KangWooJu/DocLens/releases/download/v1.2.0/doclens-runtime-1.2.0-osx-aarch64.tar.gz  1.2.0/runtime
-runtime   linux-x64     tar    31049800    adddbc7bf2d7ea7ed736b16a34f6bfe8edc71938b50a8629729cc742a562740f  https://github.com/KangWooJu/DocLens/releases/download/v1.2.0/doclens-runtime-1.2.0-linux-x64.tar.gz  1.2.0/runtime
-runtime   linux-aarch64 tar    30461504    edd28d0255b0f48a501e29a88097863fd22fc86ff622eb402db23791206e15a6  https://github.com/KangWooJu/DocLens/releases/download/v1.2.0/doclens-runtime-1.2.0-linux-aarch64.tar.gz  1.2.0/runtime
-runtime   win-x64       local  -          -         -  1.2.0/runtime
-server    any           file   116044500    b8fac8def8f2d7c92b97b99875affc48d31cb5f976db1edf1e5887bdae2a467c  https://github.com/KangWooJu/DocLens/releases/download/v1.2.0/mcp-server-1.2.0.jar  1.2.0/app/mcp-server.jar
+runtime   osx-aarch64   tar    26419871    75917619dd8d5b29b9b61bdc86876b02e79c6446355c2dc39c5334474ecfef92  https://github.com/KangWooJu/DocLens/releases/download/v1.3.0/doclens-runtime-1.3.0-osx-aarch64.tar.gz  1.3.0/runtime
+runtime   linux-x64     tar    31050196    6eada7223e6d7602c7c06a15580bfc56153a1e27f54e817974245b050591a14d  https://github.com/KangWooJu/DocLens/releases/download/v1.3.0/doclens-runtime-1.3.0-linux-x64.tar.gz  1.3.0/runtime
+runtime   linux-aarch64 tar    30461619    abaf01dc2b9c25f1d8c05de13113f66a7c0a61355fafd6e2d754623189746d16  https://github.com/KangWooJu/DocLens/releases/download/v1.3.0/doclens-runtime-1.3.0-linux-aarch64.tar.gz  1.3.0/runtime
+runtime   win-x64       local  -          -         -  1.3.0/runtime
+server    any           file   116045066    8b2e469747cc559a5d6f9b679c1dba67d5eb96d972411c57f46f345affbb4d0f  https://github.com/KangWooJu/DocLens/releases/download/v1.3.0/mcp-server-1.3.0.jar  1.3.0/app/mcp-server.jar
 model     any           file   470268510  ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665  https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3/onnx/model.onnx  cache/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27/onnx/model.onnx
 model     any           file   17082730   0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39  https://huggingface.co/intfloat/multilingual-e5-small/resolve/ccc66d3bcd826f577e26b9a4072cc5fe3a7ad6a3/tokenizer.json  cache/models/de8f265ef64a80615389630b4c7c8fc42965532653f38bf0702984c89b75ff27/tokenizer.json
