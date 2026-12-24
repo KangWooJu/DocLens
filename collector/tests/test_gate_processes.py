@@ -16,6 +16,7 @@ from tests.conftest import (
     definition,
     registry_file,
     run_collector_command,
+    send_gaps,
     subprocess_env,
 )
 from tests.support.fixture_server import serving
@@ -77,11 +78,12 @@ def assert_one_at_a_time(
     max_in_flight: int,
 ) -> None:
     assert max_in_flight == 1
-    assert min(gaps) >= SCALED.min_interval * 0.9
+    assert min(gaps) >= SCALED.min_interval
 
 
 def test_probes_beside_a_sending_job_never_overlap(
     settings: Settings,
+    pg: psycopg.Connection,
     tmp_path: Path,
 ) -> None:
     submit_jobs(settings, tmp_path, 1)
@@ -117,7 +119,7 @@ def test_probes_beside_a_sending_job_never_overlap(
 
     framework_entry = "/spring-framework/7.0/reference/index.html"
     counts = server.counts()
-    assert_one_at_a_time(server.start_gaps(), server.max_in_flight)
+    assert_one_at_a_time(send_gaps(pg), server.max_in_flight)
     assert counts[framework_entry] == len(probes) >= 3
     assert all(counts[f"/spring-boot/4.1/reference/p{index:03d}.html"] == 1 for index in range(PAGES - 1))
 
@@ -144,7 +146,7 @@ def test_two_jobs_in_two_processes_never_overlap(
         for process in senders:
             finish(process)
 
-    assert_one_at_a_time(server.start_gaps(), server.max_in_flight)
+    assert_one_at_a_time(send_gaps(pg), server.max_in_flight)
     assert server.total() == 1 + 2 * 80
     assert (
         pg
