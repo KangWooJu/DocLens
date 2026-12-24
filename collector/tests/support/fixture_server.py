@@ -74,14 +74,6 @@ class FixtureServer:
         with self._lock:
             return len(self.records)
 
-    def start_gaps(self) -> list[float]:
-        """앞 요청이 시작된 뒤 다음 요청이 오기까지의 간격"""
-
-        with self._lock:
-            ordered = sorted(self.records, key=lambda record: record.started)
-
-        return [later.started - earlier.started for earlier, later in zip(ordered, ordered[1:], strict=False)]
-
     def _reply(
         self,
         path: str,

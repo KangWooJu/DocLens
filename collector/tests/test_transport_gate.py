@@ -26,7 +26,7 @@ from collector.crawl.transport_gate import (
     resolve_public,
 )
 from collector.job.job_repository import LeaseLost
-from tests.conftest import SCALED, claim, connected_app, insert_run, page
+from tests.conftest import SCALED, claim, connected_app, insert_run, page, send_gaps
 from tests.support.fixture_server import FixtureServer, Reply, serving
 from tests.support.fixture_site import site
 from tests.support.loopback_connector import LoopbackConnector
@@ -136,7 +136,7 @@ def test_robots_first_then_pages_with_headers(
         (PATH + "p000.html", "SENT", 200),
         (PATH + "p001.html", "SENT", 200),
     ]
-    assert min(server.start_gaps()) >= SCALED.min_interval * 0.9
+    assert min(send_gaps(pg)) >= SCALED.min_interval
 
 
 def test_interval_counts_from_send_start_not_response(
@@ -161,8 +161,8 @@ def test_interval_counts_from_send_start_not_response(
             assert isinstance(app.gate.send(job.lease, page(job, f"p{number:03d}.html")), Response)
 
     assert server.max_in_flight == 1
-    starts = sorted(server.start_gaps())
-    assert starts[0] >= policy.min_interval * 0.9
+    starts = sorted(send_gaps(pg))
+    assert starts[0] >= policy.min_interval
     assert starts[len(starts) // 2] < policy.min_interval + slow * 0.5
 
 
