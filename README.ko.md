@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <em>AI 에이전트를 위한, 초점 맞춘 공식 문서.</em>
+  <em>프로젝트가 쓰는 바로 그 버전의 Spring 공식 문서를, AI 에이전트가 로컬에서 검색합니다.</em>
 </p>
 
 <p align="center">
@@ -30,23 +30,45 @@
 
 ---
 
-에이전트가 웹에 Spring Security 7을 묻습니다. 웹은 `WebSecurityConfigurerAdapter`를 쓰는 2019년 블로그 글로 답합니다. 에이전트는 그 글을 믿습니다.
+코딩 에이전트에게 Spring Boot를 물으면 웹을 검색하고, 페이지를 하나씩 열고, 그 토큰을 모두 씁니다. 어느 페이지가 `build.gradle`의 버전과 맞는지도 에이전트가 스스로 가려내야 합니다.
 
-DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 기술 문서를, 미리 수집·정제·색인한 로컬 파일로 에이전트에게 건넵니다. 문서는 문서 사이트를 긁어 오지 않고, 프로젝트의 공식 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 출처(URL, 제목 경로, 버전)가 붙습니다. 에이전트는 맞는 버전의 맞는 쪽을 읽고, 어디서 읽었는지 밝힙니다.
+DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 Reference 문서를 로컬 파일로 에이전트에게 건네고, 모든 결과에 출처 링크를 붙입니다.
+
+| 같은 질문, 같은 모델 | 웹 조사 | DocLens | 차이 |
+|---|---:|---:|---:|
+| 답변당 시간 | 62.8초 | **37.8초** | −40% |
+| 답변당 입력 토큰 | 231,975 | **125,112** | −46% |
+| 답변 점수(0~1) | 1.000 | 0.995 | −0.005 |
+
+<sub>질문 16개를 양쪽에서 5번씩 실행한 평균. Claude Code와 Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-08 측정.</sub>
+
+<details>
+<summary><b>측정 방법과 이 결과로 알 수 없는 것</b></summary>
+
+- **구성.** 웹 조사는 `WebSearch`와 `WebFetch`를 썼습니다. DocLens는 Agent Skill을 썼고, 이 Skill은 질문당 웹 검색 1회와 공식 웹 페이지 2회까지 쓸 수 있습니다. 실행 순서는 무작위입니다. 입력 토큰에는 `WebFetch`가 다른 모델에 넘기는 페이지도 들어갑니다.
+- **채점.** LLM 채점자(Claude Opus 5.5, 2회)가 어느 쪽 답인지 모르는 상태에서 정해 둔 항목으로 채점했습니다.
+- **95% 신뢰구간**(질문 단위 bootstrap): 시간 −29.6~−20.0초, 입력 토큰 −140,569~−72,392, 점수 −0.014~0.000.
+- **답이 더 좋아진 것은 아닙니다.** 양쪽 모두 만점에 가까웠고, 버전을 섞은 답은 어느 쪽에도 없었습니다. 비슷한 품질에서 시간과 토큰을 줄였다는 결과입니다. API 환산 비용은 답변당 $0.133로 같았습니다. DocLens 답변 80개 중 1개는 채점 2회 중 1회에서 심각한 오류로 표시됐습니다.
+- **이전 검색 방식입니다.** 이 측정은 BM25 검색을 썼습니다. 지금 기본값인 `hybrid`는 한국어 질문에서 더 잘 찾지만, 답변 160개를 따로 측정했을 때 BM25보다 답변당 3.8초와 입력 토큰 29%를 더 썼습니다. 웹 조사와의 비교는 현재 릴리스로 다시 측정하지 않았습니다.
+- **범위가 좁습니다.** 에이전트 하나, 모델 하나, 버전 하나입니다. 측정 도구는 [`eval/`](eval/README.md)에 있고, 최종 질문과 실행 원자료는 공개하지 않았습니다.
+
+</details>
 
 > [!NOTE]
-> 지금 지원하는 문서는 **Spring Boot Reference** 2.7.18, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1과 **Spring Framework Reference** 5.3.39, 6.2.19, 7.0.11, 7.0.12, 7.1.0, 7.1.1입니다. 다른 프로젝트와 버전은 이후 릴리스에서 추가합니다.
+> 지금 지원하는 Reference 문서는 **Spring Boot** 2.7, 3.5, 4.0, 4.1, 4.2와 **Spring Framework** 5.3, 6.2, 7.0, 7.1입니다. [정확한 버전](#pack-고르기)을 확인하세요. Spring Security, Spring Data 등 다른 프로젝트는 아직 없습니다. 필요하면 [Pack을 요청](https://github.com/KangWooJu/DocLens/issues/new?template=pack-request-issue-template.md)할 수 있습니다.
 
 ## Quick Start
 
-**1. 설치합니다.** Claude Code 안에서 실행합니다. 키나 환경 변수는 필요 없고, macOS와 Linux에서는 Java도 따로 설치하지 않습니다.
+macOS(Apple silicon)와 Linux(x64, arm64, glibc)에서 실행됩니다. [다른 플랫폼](#지원-플랫폼)
+
+**1. 설치합니다.** Claude Code 안에서 실행합니다. 키도 Java 설치도 필요 없습니다.
 
 ```text
 /plugin marketplace add KangWooJu/DocLens
 /plugin install doclens@doclens
 ```
 
-**2. 받기를 기다립니다.** `/clear`를 실행하면 Java 런타임, 서버, 검색 모델(합계 약 630 MB)을 뒤에서 받기 시작합니다. 런타임과 서버가 준비되면 다음 메시지에서 Claude가 알려 줍니다. 설치하거나 버전을 올릴 때만 거치는 과정입니다.
+**2. 받기를 기다립니다.** `/clear`를 실행하면 뒤에서 받기 시작합니다. 합계 약 630 MB이고 그중 487 MB가 검색 모델입니다. 서버가 준비되면 다음 메시지에서 Claude가 알려 줍니다. [모델을 받지 않으면](#설치-자세히-보기) 검색은 BM25를 씁니다. 설치하거나 버전을 올릴 때만 거치는 과정입니다.
 
 **3. 연결합니다.** `/mcp`에서 `plugin:doclens:doclens`를 골라 다시 연결합니다.
 
@@ -56,10 +78,12 @@ DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 기술 문서를, 
 /doclens:research HTTP로 health 엔드포인트만 노출하려면 어떻게 하나요?
 ```
 
-Skill이 프로젝트의 Spring Boot나 Spring Framework 버전을 읽고, 그 버전의 공식 문서에서 찾아 출처와 함께 답합니다. 연결되지 않으면 [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)를 봅니다.
+Skill이 프로젝트의 Spring 버전을 읽고, 그 버전의 공식 문서에서 찾아 출처와 함께 답합니다. 연결되지 않으면 [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)를 봅니다.
+
+### 설치 자세히 보기
 
 <details>
-<summary><b>설치 자세히 보기 (터미널 설치, 받는 파일, 업데이트)</b></summary>
+<summary><b>터미널 설치, 받는 파일, 모델 건너뛰기, 업데이트</b></summary>
 
 - 터미널에서 설치: `claude plugin marketplace add KangWooJu/DocLens`, `claude plugin install doclens@doclens`
 - 받는 위치: `~/.claude/plugins/data/doclens-doclens/`. 파일마다 [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock)에 고정한 바이트 크기와 SHA-256으로 확인합니다.
@@ -71,7 +95,20 @@ Skill이 프로젝트의 Spring Boot나 Spring Framework 버전을 읽고, 그 �
 
 ### Pack 고르기
 
-Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 플러그인 설정 **Knowledge Packs**에 원하는 packId를 쉼표로 나눠 적습니다.
+Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 따로 고르지 않으면 `spring-boot-4.1.2`를 설치합니다. 바꾸려면 `/plugin configure doclens@doclens`를 실행해 **Knowledge Packs**에 원하는 packId를 쉼표로 나눠 적고 새 세션을 시작합니다.
+
+<details>
+<summary><b>공개 Pack 18개 전체 보기</b></summary>
+
+| 프로젝트 | 공개 packId |
+|---|---|
+| Spring Boot | `spring-boot-2.7.18`, `spring-boot-3.5.14`, `spring-boot-3.5.15`, `spring-boot-3.5.16`, `spring-boot-4.0.9`, `spring-boot-4.0.10`, `spring-boot-4.0.11`, `spring-boot-4.1.2`(기본값), `spring-boot-4.1.3`, `spring-boot-4.1.4`, `spring-boot-4.2.0`, `spring-boot-4.2.1` |
+| Spring Framework | `spring-framework-5.3.39`, `spring-framework-6.2.19`, `spring-framework-7.0.11`, `spring-framework-7.0.12`, `spring-framework-7.1.0`, `spring-framework-7.1.1` |
+
+</details>
+
+<details>
+<summary><b>터미널 명령, 필요한 버전, 제한</b></summary>
 
 - Claude Code 안: `/plugin configure doclens@doclens`를 실행합니다.
 - 터미널(Claude Code 2.1.285 이상):
@@ -88,12 +125,14 @@ Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 플�
 - 한 번 시작할 때 최대 60초 동안 받습니다. 아직 없는 Pack이 있으면 세션을 다시 시작하거나, Claude Code 설정의 `env`에 `DOCLENS_UPDATE_TIMEOUT=5m`을 넣습니다.
 - 플러그인 없이 쓰면 [직접 등록한 서버](#mcp-서버-사용)의 `DOCLENS_PACKS`에 packId를 적습니다.
 
-| 프로젝트 | 공개 packId |
-|---|---|
-| Spring Boot | `spring-boot-2.7.18`, `spring-boot-3.5.14`, `spring-boot-3.5.15`, `spring-boot-3.5.16`, `spring-boot-4.0.9`, `spring-boot-4.0.10`, `spring-boot-4.0.11`, `spring-boot-4.1.2`(기본값), `spring-boot-4.1.3`, `spring-boot-4.1.4`, `spring-boot-4.2.0`, `spring-boot-4.2.1` |
-| Spring Framework | `spring-framework-5.3.39`, `spring-framework-6.2.19`, `spring-framework-7.0.11`, `spring-framework-7.0.12`, `spring-framework-7.1.0`, `spring-framework-7.1.1` |
+</details>
 
 ### 지원 플랫폼
+
+Apple silicon macOS와 glibc 기반 Linux를 지원합니다. Windows x64는 시험 중입니다. Intel Mac과 Alpine Linux는 지원하지 않습니다.
+
+<details>
+<summary><b>플랫폼 표</b></summary>
 
 | 플랫폼 | 상태 | Java |
 |---|---|---|
@@ -103,7 +142,14 @@ Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 플�
 | Intel Mac(osx-x64) | **지원하지 않음** | ONNX Runtime 1.32.0에 osx-x64 네이티브 라이브러리가 없음 |
 | musl libc Linux(Alpine 등) | 지원하지 않음 | |
 
+</details>
+
 ### DocLens Tool이 보이지 않을 때
+
+설치 뒤 첫 세션이라면 정상입니다. 서버를 아직 받는 중입니다. Claude의 알림을 기다린 다음 `/mcp`에서 `plugin:doclens:doclens`를 골라 다시 연결합니다.
+
+<details>
+<summary><b>그래도 보이지 않을 때: 로그, 15분 규칙, 처음부터 다시 하기</b></summary>
 
 설치 뒤 첫 세션은 Java 런타임과 서버를 뒤에서 받으므로 그 세션에는 DocLens Tool이 없습니다. 정상 동작입니다.
 
@@ -117,6 +163,8 @@ Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 플�
 5. 받기 문제: `~/.claude/plugins/data/doclens-doclens/fetch.log`의 마지막 줄을 봅니다.
    `fail`은 curl 종료 코드와 HTTP 상태를, `busy`는 다른 세션이 받는 중임을 뜻합니다.
 6. 처음부터 다시 하려면 `~/.claude/plugins/data/doclens-doclens/`를 지우고 새 세션을 시작합니다.
+
+</details>
 
 <details>
 <summary><b><code>claude -p</code>만 쓰는 경우, 프록시, 사내 CA</b></summary>
@@ -144,9 +192,7 @@ macOS와 Windows에서는 `-Djava.net.useSystemProxies=true`가 시스템 프록
 
 ## 왜 필요한가
 
-코딩 에이전트에게 Spring API를 물으면 보통 셋 중 하나를 합니다. 여러 주 버전이 섞인 학습 기억으로 답하거나, 그럴듯한 결과가 나올 때까지 웹 검색을 반복하거나, 문서 페이지를 통째로 컨텍스트에 넣습니다. 셋 모두 토큰과 시간이 들고, 어느 쪽도 버전이 `build.gradle`과 맞는지 확인하지 않습니다.
-
-DocLens는 반복되는 일을 모델 밖으로 옮깁니다.
+DocLens는 문서 찾기에서 반복되는 일을 모델 밖으로 옮깁니다.
 
 | 코드가 하는 일 | 에이전트에 남는 일 |
 |---|---|
@@ -156,6 +202,10 @@ DocLens는 반복되는 일을 모델 밖으로 옮깁니다.
 | 관련 절만 컨텍스트 예산 안에서 반환 | 문서로 확인되지 않은 내용을 그대로 밝히기 |
 
 출처가 존재한다는 것과 그 출처가 주장을 뒷받침한다는 것은 다릅니다. DocLens는 앞의 것을 확인하고, 뒤의 판단은 여전히 에이전트의 몫입니다.
+
+**잘 맞는 경우:** Spring 프로젝트에서 Claude Code나 다른 MCP 클라이언트를 쓰고, 정확한 버전에 근거한 답이 필요하고, 문서 검색을 PC 안에서 하고 싶을 때. 문서로 확인되지 않은 내용은 Skill이 공식 웹 페이지에서 확인할 수 있습니다.
+
+**맞지 않는 경우:** 튜토리얼, 블로그 글, Stack Overflow 답변이 필요하거나, Pack이 없는 프로젝트나 버전을 쓸 때.
 
 ## 동작 방식
 
@@ -171,6 +221,12 @@ DocLens는 반복되는 일을 모델 밖으로 옮깁니다.
                                                 └──────────────────────────────────────┘
 ```
 
+관리자가 문서 버전마다 Pack 하나를 만들고, 사용자 PC는 그 Pack을 받아 로컬에서 검색합니다. 원격 검색 서비스도, 별도 LLM API도 없고, 프로젝트 파일을 고치지 않습니다.
+
+<details>
+<summary><b>Pack, 서버, Skill, 검색 결과 예시</b></summary>
+
+- **원본.** Pack은 문서 사이트를 긁어 오지 않고, 프로젝트의 공식 GitHub 저장소에 있는 문서 원본(Apache-2.0)으로 만듭니다. 모든 결과에는 URL, 제목 경로, 버전이 붙습니다.
 - **Knowledge Pack.** 문서 버전마다 SQLite 파일 하나입니다. 문서, 섹션, 청크, 코드 변형, 식별자, 링크, 전문 검색 색인이 들어 있습니다. 논리 내용 해시로 빌드가 달라도 같은 내용인지 알 수 있습니다. Reader는 검색 전에 Pack 전체를 검증합니다.
 - **로컬 MCP 서버**. 사용자 PC에서 STDIO로 실행되고, 설치된 Pack만으로 답합니다. 원격 검색 서비스가 없어 검색 요청이 PC 밖으로 나가지 않습니다. 읽기 전용이라 프로젝트 파일을 고치거나 셸 명령을 실행하지 않습니다.
 - **Agent Skill**. 어떤 버전을 확인하고, 예산 안에서 어떻게 검색하고, 어떻게 인용할지 에이전트에게 알려 주는 프롬프트 파일입니다. 별도 LLM API 없이 사용자의 에이전트가 직접 씁니다.
@@ -184,9 +240,16 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
   (section text, code variants, block ids and source pointers follow)
 ```
 
+</details>
+
 ## Agent Skill 사용
 
-`/doclens:research <질문>`으로 실행합니다. Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md)이며, 에이전트에게 다음을 지시합니다.
+`/doclens:research <질문>`으로 실행합니다. 에이전트가 버전을 확인하고, 예산 안에서 검색하고, 주장마다 출처를 적고, 문서로 확인되지 않은 내용을 따로 밝힙니다.
+
+<details>
+<summary><b>Skill이 에이전트에게 지시하는 내용과 상한</b></summary>
+
+Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md)이며, 에이전트에게 다음을 지시합니다.
 
 - **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전이 설치됐는지 확인합니다. 다른 버전으로 바꾸지 않습니다.
 - **검색.** `search_docs`로 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
@@ -195,6 +258,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 - **사용량.** 답의 마지막 두 줄에 DocLens와 웹 호출 수를 적습니다.
 
 이 상한은 프롬프트의 지시입니다. 강제하려면 Claude Code hook을 따로 둡니다.
+
+</details>
 
 <details>
 <summary><b>plugin 없이 Skill만 설치하기</b></summary>
@@ -294,7 +359,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
 
-   공개 채널. 공개 Pack Release [`pack-spring-boot-2.7.18`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-2.7.18), [`pack-spring-boot-3.5.14`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.14), [`pack-spring-boot-3.5.15`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.15), [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.9`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.9), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.0.11`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.11), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.1.4`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.4), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0), [`pack-spring-boot-4.2.1`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.1), [`pack-spring-framework-5.3.39`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-5.3.39), [`pack-spring-framework-6.2.19`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-6.2.19), [`pack-spring-framework-7.0.11`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.0.11), [`pack-spring-framework-7.0.12`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.0.12), [`pack-spring-framework-7.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.1.0), [`pack-spring-framework-7.1.1`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.1.1)에 각각 벡터가 든 발행 1이 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
+   공개 채널. [공개 Pack](#pack-고르기)마다 Release `pack-<packId>`가 있고, 각각 벡터가 든 발행 1이 들어 있습니다(`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). `DOCLENS_CHANNEL_URL`을 주면 서버는 같은 manifest와 Pack을 그 저장소의 Release `pack-<packId>`에서 읽습니다. `packs/<packId>/publications/<n>.json`은 자산 `publication-<n>.json`, `packs/<packId>/<buildId>/<sha256>.pack`은 `<buildId>.<sha256>.pack`입니다. JDK의 `HttpURLConnection`으로 https만 쓰고, 리다이렉트는 `release-assets.githubusercontent.com`이나 `objects.githubusercontent.com`으로 가는 한 번만 따릅니다. 그 밖의 리다이렉트는 `REDIRECT_REFUSED`로 실패합니다. 크기, sha256, 내용 확인은 S3와 같습니다. 이때 `packs/`, `tmp/`, `install.lock`, `update-state.json`은 `<cache>/channels/<URL SHA-256 앞 16진수 12자>/` 아래에 둡니다. 그래서 채널과 S3를 오가도 각자 설치한 Pack이 남고 `MANIFEST_CHANGED`가 나지 않습니다. 모델과 로그는 `<cache>` 아래 그대로입니다. S3 버킷끼리 바꿀 때는 지금처럼 `DOCLENS_CACHE`도 바꿉니다.
 
    프록시와 사내 CA. [DocLens Tool이 보이지 않을 때](#doclens-tool이-보이지-않을-때)의 Java 속성을 서버 등록에 넣습니다. 예: `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. JVM은 `Picked up JAVA_TOOL_OPTIONS`를 stderr에 쓰고 프로토콜 stdout에는 쓰지 않습니다.
 
@@ -393,6 +458,10 @@ pipeline과 scheduler 컨테이너는 `pipeline/build/libs`, `scheduler-server/b
 </details>
 
 로컬이나 AWS에서 직접 운영할 때 필요한 자원(S3 버킷, VM, 계정과 키)은 사용하는 사람이 직접 준비합니다. 실제 값은 git이 무시하는 로컬 파일에만 두며, 저장소에는 `${NAME}` 자리표시자만 있습니다.
+
+## 기여하기
+
+버그 신고, Pack 요청, PR 모두 환영합니다. 빌드와 시험 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다. 질문은 [Discussions](https://github.com/KangWooJu/DocLens/discussions)에 남겨 주세요. 보안 문제는 [SECURITY.md](SECURITY.md)의 방법대로 비공개로 알려 주세요.
 
 ## 라이선스와 고지
 

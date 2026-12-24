@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <em>Official docs, focused for AI agents.</em>
+  <em>The exact Spring docs your project uses, searched locally by your AI agent.</em>
 </p>
 
 <p align="center">
@@ -30,23 +30,45 @@
 
 ---
 
-Your agent asks the web about Spring Security 7. The web answers with a 2019 blog post about `WebSecurityConfigurerAdapter`. Your agent believes it.
+Ask a coding agent about Spring Boot and it searches the web, opens page after page, and pays tokens for all of it. It also has to work out by itself which pages match the version in your `build.gradle`.
 
-DocLens hands your agent the official technical docs for the exact version your project uses, already collected, cleaned and indexed into a local file. The docs are built from the documentation sources in the project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its source: URL, heading path, version. The agent reads the right page of the right version, and says where it read it.
+DocLens gives the agent the official reference docs for the exact version your project uses, from a local file, with a source link on every result.
+
+| Same question, same model | Web research | DocLens | Difference |
+|---|---:|---:|---:|
+| Time per answer | 62.8 s | **37.8 s** | −40% |
+| Input tokens per answer | 231,975 | **125,112** | −46% |
+| Answer score (0 to 1) | 1.000 | 0.995 | −0.005 |
+
+<sub>Mean of 16 questions × 5 runs per side, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-08.</sub>
+
+<details>
+<summary><b>How this was measured, and what it does not show</b></summary>
+
+- **Setup.** Web research used `WebSearch` and `WebFetch`. DocLens used the Agent Skill, which may also make one web search and open two official web pages per question. Run order was random. Input tokens include the pages `WebFetch` hands to a second model.
+- **Scoring.** An LLM judge (Claude Opus 5.5, two passes) scored each answer against a fixed checklist without being told which side wrote it.
+- **95% confidence intervals** (bootstrap over questions): time −29.6 to −20.0 s, input tokens −140,569 to −72,392, score −0.014 to 0.000.
+- **Not better answers.** Both sides scored close to the maximum, and neither mixed up versions. The result is about time and tokens at about the same quality. The estimated API cost was the same, $0.133 per answer. One of the 80 DocLens answers was marked as having a serious error, by one of the two judge passes.
+- **An earlier search mode.** This run used BM25 search. The current default, `hybrid`, finds more for questions asked in Korean, but in a separate run of 160 answers it took 3.8 s and 29% more input tokens per answer than BM25. The comparison with web research has not been repeated on the current release.
+- **Narrow.** One agent, one model, one version. The harness is in [`eval/`](eval/README.md); the final questions and the raw runs are not published.
+
+</details>
 
 > [!NOTE]
-> Covered today: the **Spring Boot reference documentation** for 2.7.18, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0 and 4.2.1, and the **Spring Framework reference documentation** for 5.3.39, 6.2.19, 7.0.11, 7.0.12, 7.1.0 and 7.1.1. Later releases add other projects and versions.
+> Covered today: the reference documentation of **Spring Boot** 2.7, 3.5, 4.0, 4.1 and 4.2, and of **Spring Framework** 5.3, 6.2, 7.0 and 7.1. See the [exact versions](#choose-packs). Spring Security, Spring Data and other projects are not covered yet; you can [request a Pack](https://github.com/KangWooJu/DocLens/issues/new?template=pack-request-issue-template.md).
 
 ## Quick Start
 
-**1. Install.** Run these in Claude Code. No keys or environment variables, and no Java to install on macOS and Linux.
+Runs on macOS (Apple silicon) and Linux (x64 and arm64, glibc). [Other platforms](#supported-platforms)
+
+**1. Install.** Run these in Claude Code. No keys and no Java to install.
 
 ```text
 /plugin marketplace add KangWooJu/DocLens
 /plugin install doclens@doclens
 ```
 
-**2. Wait for the download.** Run `/clear` to start downloading the Java runtime, the server and the search model (about 630 MB in total) in the background. When the runtime and the server are ready, Claude tells you on your next message. This happens only when you install or update.
+**2. Wait for the download.** Run `/clear` to start it in the background: about 630 MB in total, of which 487 MB is the search model. Claude tells you on your next message when the server is ready. You can [skip the model](#installation-details); search then uses BM25. This happens only when you install or update.
 
 **3. Connect.** Run `/mcp`, select `plugin:doclens:doclens` and reconnect it.
 
@@ -56,10 +78,12 @@ DocLens hands your agent the official technical docs for the exact version your 
 /doclens:research How do I expose only the health endpoint over HTTP?
 ```
 
-The skill reads the Spring Boot or Spring Framework version from your project, searches the official docs of that version and answers with sources. If it does not connect, see [If DocLens tools are missing](#if-doclens-tools-are-missing).
+The skill reads the Spring version from your project, searches the official docs of that version and answers with sources. If it does not connect, see [If DocLens tools are missing](#if-doclens-tools-are-missing).
+
+### Installation details
 
 <details>
-<summary><b>Installation details (terminal install, downloaded files, updates)</b></summary>
+<summary><b>Terminal install, downloaded files, skipping the model, updates</b></summary>
 
 - Install from a terminal: `claude plugin marketplace add KangWooJu/DocLens`, then `claude plugin install doclens@doclens`.
 - Download location: `~/.claude/plugins/data/doclens-doclens/`. Each file is checked against the byte size and SHA-256 pinned in [`plugin/scripts/assets.lock`](plugin/scripts/assets.lock).
@@ -71,7 +95,20 @@ The skill reads the Spring Boot or Spring Framework version from your project, s
 
 ### Choose Packs
 
-A Pack holds the docs of one project version. List the packIds you want, separated by commas, in the plugin setting **Knowledge Packs**:
+A Pack holds the docs of one project version. The plugin installs `spring-boot-4.1.2` unless you choose others: run `/plugin configure doclens@doclens`, list the packIds you want in **Knowledge Packs**, separated by commas, and start a new session.
+
+<details>
+<summary><b>All 18 public Packs</b></summary>
+
+| Project | Public packIds |
+|---|---|
+| Spring Boot | `spring-boot-2.7.18`, `spring-boot-3.5.14`, `spring-boot-3.5.15`, `spring-boot-3.5.16`, `spring-boot-4.0.9`, `spring-boot-4.0.10`, `spring-boot-4.0.11`, `spring-boot-4.1.2` (default), `spring-boot-4.1.3`, `spring-boot-4.1.4`, `spring-boot-4.2.0`, `spring-boot-4.2.1` |
+| Spring Framework | `spring-framework-5.3.39`, `spring-framework-6.2.19`, `spring-framework-7.0.11`, `spring-framework-7.0.12`, `spring-framework-7.1.0`, `spring-framework-7.1.1` |
+
+</details>
+
+<details>
+<summary><b>Terminal command, requirements and limits</b></summary>
 
 - In Claude Code: run `/plugin configure doclens@doclens`.
 - In a terminal (Claude Code 2.1.285 or later):
@@ -88,12 +125,14 @@ Then start a new session. The server downloads the missing Packs (9 to 25 MB eac
 - One start downloads for 60 seconds at most. If some Packs are still missing, start another session, or set `DOCLENS_UPDATE_TIMEOUT=5m` in the `env` of your Claude Code settings.
 - Without the plugin, list the packIds in `DOCLENS_PACKS` of the [server you register by hand](#use-the-mcp-server).
 
-| Project | Public packIds |
-|---|---|
-| Spring Boot | `spring-boot-2.7.18`, `spring-boot-3.5.14`, `spring-boot-3.5.15`, `spring-boot-3.5.16`, `spring-boot-4.0.9`, `spring-boot-4.0.10`, `spring-boot-4.0.11`, `spring-boot-4.1.2` (default), `spring-boot-4.1.3`, `spring-boot-4.1.4`, `spring-boot-4.2.0`, `spring-boot-4.2.1` |
-| Spring Framework | `spring-framework-5.3.39`, `spring-framework-6.2.19`, `spring-framework-7.0.11`, `spring-framework-7.0.12`, `spring-framework-7.1.0`, `spring-framework-7.1.1` |
+</details>
 
 ### Supported platforms
+
+macOS on Apple silicon and Linux with glibc are supported. Windows x64 is in testing. Intel Macs and Alpine Linux are not supported.
+
+<details>
+<summary><b>Platform table</b></summary>
 
 | Platform | Status | Java |
 |---|---|---|
@@ -103,7 +142,14 @@ Then start a new session. The server downloads the missing Packs (9 to 25 MB eac
 | Intel Mac (osx-x64) | **Not supported** | ONNX Runtime 1.32.0 ships no osx-x64 native library |
 | Linux with musl libc (Alpine and others) | Not supported | |
 
+</details>
+
 ### If DocLens tools are missing
+
+In the first session after installing, this is expected: the server is still downloading. Wait for Claude's note, then run `/mcp`, select `plugin:doclens:doclens` and reconnect it.
+
+<details>
+<summary><b>Still missing: logs, the 15-minute rule, starting over</b></summary>
 
 The first session after installing downloads the Java runtime and the server in the background,
 so DocLens tools are missing in that session. This is expected.
@@ -119,6 +165,8 @@ so DocLens tools are missing in that session. This is expected.
 5. Download problems: read the last lines of `~/.claude/plugins/data/doclens-doclens/fetch.log`.
    `fail` shows the curl exit code and HTTP status, `busy` means another session is downloading.
 6. To start over, delete `~/.claude/plugins/data/doclens-doclens/` and start a new session.
+
+</details>
 
 <details>
 <summary><b><code>claude -p</code> only, proxies and corporate CAs</b></summary>
@@ -146,9 +194,7 @@ If your network replaces TLS certificates with a corporate CA:
 
 ## Why
 
-Ask a coding agent about a Spring API and it usually does one of three things: answers from memory trained on several major versions at once, runs web searches until something looks plausible, or pulls whole doc pages into its context. All three cost tokens and time, and none of them check that the version matches your `build.gradle`.
-
-DocLens moves the repeatable parts out of the model:
+DocLens moves the repeatable parts of a docs lookup out of the model.
 
 | Code does | The agent still does |
 |---|---|
@@ -158,6 +204,10 @@ DocLens moves the repeatable parts out of the model:
 | Return only the relevant sections, within a context budget | Say plainly what the docs do not confirm |
 
 A cited source that exists is not the same as a source that supports the claim. DocLens checks the first; the agent is still responsible for the second.
+
+**A good fit** if you use Claude Code or another MCP client on a Spring project, want answers tied to your exact version, and want doc searches to run on your machine. The skill may still check official web pages for what the docs leave open.
+
+**Not a fit** if you need tutorials, blog posts or Stack Overflow answers, or a project or version without a Pack.
 
 ## How it works
 
@@ -173,6 +223,12 @@ A cited source that exists is not the same as a source that supports the claim. 
                                                 └──────────────────────────────────────┘
 ```
 
+The maintainer builds one Pack per documentation version. Your machine downloads it and searches it locally: no remote search service, no extra LLM API, and no writes to your project.
+
+<details>
+<summary><b>Packs, the server, the skill and a sample result</b></summary>
+
+- **Sources.** Packs are built from the documentation sources in the project's own GitHub repository (Apache-2.0), not scraped from the docs website. Every result carries its URL, heading path and version.
 - **Knowledge Pack.** One SQLite file per documentation version: documents, sections, chunks, code variants, identifiers, links and a full-text index. A logical content hash identifies the same content across builds. The reader validates a Pack completely before anything searches it.
 - **Local MCP server**. Runs on your machine over STDIO and answers from installed Packs only. No remote search service: searches never leave your machine. Read-only: it never edits your project or runs shell commands.
 - **Agent Skill**. A plain prompt file that tells your agent which version to check, how to search within a budget, and how to cite. No extra LLM API: your own agent does the writing.
@@ -186,9 +242,16 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
   (section text, code variants, block ids and source pointers follow)
 ```
 
+</details>
+
 ## Use the Agent Skill
 
-Run `/doclens:research <question>`. The skill text is [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md). It tells the agent to:
+Run `/doclens:research <question>`. The agent checks your version, searches within a budget, cites every claim and lists what the docs did not confirm.
+
+<details>
+<summary><b>What the skill tells the agent, and its limits</b></summary>
+
+The skill text is [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md). It tells the agent to:
 
 - **Check the version.** Pick Spring Boot or Spring Framework by what you ask, read that project's version from your Gradle or Maven build, and confirm that exact version is installed. It never switches to another version.
 - **Search.** Find hits with `search_docs` and widen them with `get_document_section`. Per question it stops at 6 calls of the two tools combined or 24,000 estimated tokens in total.
@@ -197,6 +260,8 @@ Run `/doclens:research <question>`. The skill text is [`plugin/skills/research/S
 - **Report usage.** End with two lines that count the DocLens and web calls.
 
 These caps are instructions in the prompt. To enforce them, add a Claude Code hook.
+
+</details>
 
 <details>
 <summary><b>Install only the skill, without the plugin</b></summary>
@@ -296,7 +361,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
 
-   Public channel. The public Pack Releases [`pack-spring-boot-2.7.18`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-2.7.18), [`pack-spring-boot-3.5.14`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.14), [`pack-spring-boot-3.5.15`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.15), [`pack-spring-boot-3.5.16`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-3.5.16), [`pack-spring-boot-4.0.9`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.9), [`pack-spring-boot-4.0.10`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.10), [`pack-spring-boot-4.0.11`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.0.11), [`pack-spring-boot-4.1.2`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.2), [`pack-spring-boot-4.1.3`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.3), [`pack-spring-boot-4.1.4`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.1.4), [`pack-spring-boot-4.2.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.0), [`pack-spring-boot-4.2.1`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-boot-4.2.1), [`pack-spring-framework-5.3.39`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-5.3.39), [`pack-spring-framework-6.2.19`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-6.2.19), [`pack-spring-framework-7.0.11`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.0.11), [`pack-spring-framework-7.0.12`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.0.12), [`pack-spring-framework-7.1.0`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.1.0), [`pack-spring-framework-7.1.1`](https://github.com/KangWooJu/DocLens/releases/tag/pack-spring-framework-7.1.1) each hold publication 1 with vectors (`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). With `DOCLENS_CHANNEL_URL` the server reads the same manifests and Packs from Release `pack-<packId>` of that repository: `packs/<packId>/publications/<n>.json` becomes asset `publication-<n>.json` and `packs/<packId>/<buildId>/<sha256>.pack` becomes `<buildId>.<sha256>.pack`. It uses the JDK's `HttpURLConnection`, https only, and follows exactly one redirect, to `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; any other redirect fails with `REDIRECT_REFUSED`. The size, sha256 and content checks are the same as for S3. `packs/`, `tmp/`, `install.lock` and `update-state.json` then live under `<cache>/channels/<first 12 hex digits of the URL's SHA-256>/`, so switching between the channel and S3 keeps each one's installed Packs and never gives `MANIFEST_CHANGED`. Models and logs stay under `<cache>`. Switching from one S3 bucket to another still needs a different `DOCLENS_CACHE`.
+   Public channel. Each [public Pack](#choose-packs) has its own Release, `pack-<packId>`, which holds publication 1 with vectors (`DOCLENS_CHANNEL_URL=https://github.com/KangWooJu/DocLens/releases/download`). With `DOCLENS_CHANNEL_URL` the server reads the same manifests and Packs from Release `pack-<packId>` of that repository: `packs/<packId>/publications/<n>.json` becomes asset `publication-<n>.json` and `packs/<packId>/<buildId>/<sha256>.pack` becomes `<buildId>.<sha256>.pack`. It uses the JDK's `HttpURLConnection`, https only, and follows exactly one redirect, to `release-assets.githubusercontent.com` or `objects.githubusercontent.com`; any other redirect fails with `REDIRECT_REFUSED`. The size, sha256 and content checks are the same as for S3. `packs/`, `tmp/`, `install.lock` and `update-state.json` then live under `<cache>/channels/<first 12 hex digits of the URL's SHA-256>/`, so switching between the channel and S3 keeps each one's installed Packs and never gives `MANIFEST_CHANGED`. Models and logs stay under `<cache>`. Switching from one S3 bucket to another still needs a different `DOCLENS_CACHE`.
 
    Proxy and corporate CA. Add the Java properties from [If DocLens tools are missing](#if-doclens-tools-are-missing) to the server registration, for example `claude mcp add doclens -e JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>" …`. The JVM prints `Picked up JAVA_TOOL_OPTIONS` on stderr, never on the protocol stdout.
 
@@ -395,6 +460,10 @@ The local stack talks plain HTTP. Outside it, `collector api` serves HTTPS when 
 </details>
 
 Whoever runs DocLens locally or on AWS provisions the resources it needs (S3 bucket, VMs, accounts and keys). Keep real values only in local git-ignored files; this repository holds `${NAME}` placeholders only.
+
+## Contributing
+
+Bug reports, Pack requests and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test. Ask questions in [Discussions](https://github.com/KangWooJu/DocLens/discussions). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License and notices
 
