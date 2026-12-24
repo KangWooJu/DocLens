@@ -3,7 +3,7 @@ name: Release
 # Release (tag push v*, or workflow_dispatch once this file is on the default branch main):
 #   plan -> jar (Linux, once) -> runtime (3 runners) + source -> check -> publish (draft, then public) -> pin -> rc end to end
 # Pull requests: pin-check (into main, blocking, the main-only ruleset requires it) and a dry run of the build jobs
-# when a release input changed or the PR goes into main.
+# when a release input changed, or when a PR into main changes a path outside the list of paths that never enter a release.
 # The Eclipse Temurin build comes from licenses/java-runtime.md, so the runtimes, the source archive and the notices
 # always name the same build.
 
@@ -85,7 +85,9 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             changed=$(git diff --name-only HEAD^1 HEAD)
             inputs='^(\.github/workflows/release\.yml|licenses/java-runtime\.md|tools/(third_party_notices|release_pins|mcp_smoke)\.py|gradle/libs\.versions\.toml|([^/]+/)?build\.gradle\.kts|settings\.gradle\.kts)$'
-            if [ "$BASE_REF" = main ] || printf '%s\n' "$changed" | grep -qE "$inputs"; then
+            # Never part of a release asset; an unlisted path in a PR into main starts the dry run
+            outside='^((\.claude-plugin|\.github|bench|collector|deploy|docs|eval|maintenance-cli|pipeline|plugin|scheduler-server)/|(README(\.ko)?|CONTRIBUTING|SECURITY)\.md$)'
+            if printf '%s\n' "$changed" | grep -qE "$inputs" || { [ "$BASE_REF" = main ] && printf '%s\n' "$changed" | grep -qvE "$outside"; }; then
               mode=dry-run build=true
             else
               mode=skip build=false
