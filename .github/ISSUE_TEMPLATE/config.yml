@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "💬 Question"
+    url: https://github.com/KangWooJu/DocLens/discussions/categories/q-a
+    about: Ask how to install or use DocLens
+  - name: "🔒 Security problem"
+    url: https://github.com/KangWooJu/DocLens/security/advisories/new
+    about: Report a vulnerability privately
