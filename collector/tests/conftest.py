@@ -327,6 +327,18 @@ def pg(settings: Settings) -> Iterator[psycopg.Connection]:
         yield conn
 
 
+def send_gaps(pg: psycopg.Connection) -> list[float]:
+    """송신 예약 시각 사이의 간격, 수집기가 최소 간격을 지키는 기준"""
+
+    rows = (
+        pg
+        .execute("SELECT reserved_at FROM collector.http_sends ORDER BY reserved_at")
+        .fetchall()
+    )
+
+    return [(later - earlier).total_seconds() for (earlier,), (later,) in zip(rows, rows[1:], strict=False)]
+
+
 def insert_source(
     pg: psycopg.Connection,
     entry: dict[str, object] | None = None,
