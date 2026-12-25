@@ -30,26 +30,28 @@
 
 ---
 
-Ask a coding agent about Spring Boot and it searches the web, opens page after page, and pays tokens for all of it. It also has to work out by itself which pages match the version in your `build.gradle`.
+Ask a coding agent about Spring Boot and it searches the web, opens pages, and pays tokens for them. It also has to work out by itself which pages match the version in your `build.gradle`.
 
 DocLens gives the agent the official reference docs for the exact version your project uses, from a local file, with a source link on every result.
 
 | Same question, same model | Web research | DocLens | Difference |
 |---|---:|---:|---:|
-| Time per answer | 62.8 s | **37.8 s** | −40% |
-| Input tokens per answer | 231,975 | **125,112** | −46% |
-| Answer score (0 to 1) | 1.000 | 0.995 | −0.005 |
+| Time per answer | 29.3 s | **21.0 s** | −28% |
+| Input tokens per answer | 106,258 | **95,275** | −10% |
+| Estimated API cost per answer | **$0.082** | $0.108 | +31% |
+| Answer score (0 to 1) | 0.975 | 0.960 | −0.015 |
 
-<sub>Mean of 16 questions × 5 runs per side, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-08.</sub>
+<sub>Mean of 16 questions × 5 runs per side, DocLens v1.3.0, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-25.</sub>
 
 <details>
 <summary><b>How this was measured, and what it does not show</b></summary>
 
 - **Setup.** Web research used `WebSearch` and `WebFetch`. DocLens used the Agent Skill, which may also make one web search and open two official web pages per question. Run order was random. Input tokens include the pages `WebFetch` hands to a second model.
 - **Scoring.** An LLM judge (Claude Opus 5.5, two passes) scored each answer against a fixed checklist without being told which side wrote it.
-- **95% confidence intervals** (bootstrap over questions): time −29.6 to −20.0 s, input tokens −140,569 to −72,392, score −0.014 to 0.000.
-- **Not better answers.** Both sides scored close to the maximum, and neither mixed up versions. The result is about time and tokens at about the same quality. The estimated API cost was the same, $0.133 per answer. One of the 80 DocLens answers was marked as having a serious error, by one of the two judge passes.
-- **An earlier search mode.** This run used BM25 search. The current default, `hybrid`, finds more for questions asked in Korean, but in a separate run of 160 answers it took 3.8 s and 29% more input tokens per answer than BM25. The comparison with web research has not been repeated on the current release.
+- **95% confidence intervals** (bootstrap over questions): time −10.1 to −6.2 s, input tokens −20,403 to −1,664, cost +$0.022 to +$0.030, score −0.065 to 0.022.
+- **Faster, not cheaper.** The tokens saved are the pages that `WebFetch` hands to a cheaper second model. The answering model itself read more with DocLens: 93,576 input tokens per answer against 48,075.
+- **Not better answers.** The average scores were close, but 4 of the 80 DocLens answers were marked as having a serious error (3 of them by both judge passes) and 5 mixed up versions. Web research had none of either. DocLens answers had fewer sentences marked as unverified: 1.4 per answer against 3.6.
+- **Smaller savings than before.** On 2026-12-08 the same comparison, with BM25 search and an older Claude Code, showed 40% less time and 46% fewer input tokens at the same cost. Since then web research opens fewer pages per question (2.0 instead of 5.5) and takes less than half the time. We have not established why.
 - **Narrow.** One agent, one model, one version. The harness is in [`eval/`](eval/README.md); the final questions and the raw runs are not published.
 
 </details>
