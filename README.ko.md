@@ -253,8 +253,8 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 
 Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md)이며, 에이전트에게 다음을 지시합니다.
 
-- **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전이 설치됐는지 확인합니다. 다른 버전으로 바꾸지 않습니다.
-- **검색.** `search_docs`로 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
+- **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전만 검색합니다. 설치돼 있지 않으면 그렇다고 알립니다. 다른 버전으로 바꾸지 않습니다.
+- **검색.** 질문을 확인할 점으로 나눠 `search_docs`로 한꺼번에 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
 - **인용.** 주장마다 URL, 제목 경로, 버전을 적습니다.
 - **확인되지 않은 내용.** 답에 필요 없으면 빼고, 결론이 기대거나 직접 물어본 내용이면 공식 출처에서만 웹으로 확인합니다(질문당 `WebSearch` 1회, `WebFetch` 2회). 그래도 남으면 답 끝의 "Further lookups" 목록에 적습니다.
 - **사용량.** 답의 마지막 두 줄에 DocLens와 웹 호출 수를 적습니다.
@@ -358,7 +358,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    서버는 시작할 때 두 hash를 확인합니다. 모델이 없거나 파일이 다르거나 벡터 없이 만든 Pack이면 그 Pack은 BM25로 답하고 서버는 그대로 `READY`가 됩니다. `get_status`는 `search.modeRequested`와 Build별 `modeEffective`, `reason`(`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`)을 보여 주고, 요청과 다르게 답한 `search_docs` 응답에는 같은 사유의 `retrieval`이 붙습니다. BM25만 쓰려면 `DOCLENS_SEARCH_MODE=bm25`를 지정합니다. 서버는 ONNX Runtime을 올리기 전에 `ORT_DISABLE_TELEMETRY=1`을 스스로 설정합니다. 벡터가 있는 `spring-boot` `4.1.2` Pack에서(macOS, 2026-12-09 측정) `hybrid`는 상주 메모리를 약 680 MiB 늘렸고 `READY`를 1.9초에서 4.2초로 늦췄습니다.
 
-   이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다. 시작할 때 packId가 다른 설치 Pack은 병렬로 확인합니다. 전체 확인을 통과한 Pack 옆에는 출시 빌드가 `validated.json`(파일 sha256과 서버 버전)을 씁니다. 같은 출시 버전의 다음 시작은 sha256과 파일 이름 대조는 그대로 하고, 기록이 맞으면 내용 확인을 건너뜁니다. 새 출시 버전, 바뀐 파일, 없거나 깨진 기록이면 다시 전체 확인을 합니다.
+   이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고, 나머지 Tool은 최대 30초까지 응답을 미루다가 그래도 준비되지 않으면 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다. 시작할 때 packId가 다른 설치 Pack은 병렬로 확인합니다. 전체 확인을 통과한 Pack 옆에는 출시 빌드가 `validated.json`(파일 sha256과 서버 버전)을 씁니다. 같은 출시 버전의 다음 시작은 sha256과 파일 이름 대조는 그대로 하고, 기록이 맞으면 내용 확인을 건너뜁니다. 새 출시 버전, 바뀐 파일, 없거나 깨진 기록이면 다시 전체 확인을 합니다.
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
 
