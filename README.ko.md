@@ -294,7 +294,8 @@ plugin으로 설치했다면 따로 설정할 것이 없습니다. 서버가 제
 - `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
 - 두 Tool 모두 `includeSourcePointer`(boolean, 기본 `false`)를 받습니다. `true`가 아니면 `citation.sourcePointer`(블록별 DOM 경로와 문자 위치)는 빈 목록입니다.
 - 두 Tool 모두 `includeProvenance`(boolean, 기본 `false`)도 받습니다. `true`가 아니면 결과마다 `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId`, `checksum` 필드를 뺍니다(null이 아니라 필드 없음). `search_docs` 결과는 `attributes.chunkId`(결과 `id`와 같음), `lexicalScore`, `vectorScore`, `rrfScore`, `retrievalMode`도 빼고, `get_document_section` 청크는 `chunkId`를 뺍니다. 최상위 `resolved`에는 Pack, Build, checksum이 그대로 있습니다.
-- `budget.estimatedTokens`와 `truncated`는 인용을 포함한 JSON-RPC 응답 한 줄 전체 기준입니다. `search_docs`의 `truncated: true`는 `topK` 결과 일부가 예산에 들어가지 않았다는 뜻입니다.
+- `search_docs`의 `topK` 결과에 같은 절의 하위 절이 둘 이상 있고 그 절 자신은 없으면, 그 절의 첫 청크를 뒤에 덧붙입니다. 그래서 응답이 `topK`개를 넘을 수 있습니다. `includeProvenance`를 켜면 이런 결과의 `retrievalMode`는 `PARENT_INTRO`이고 점수는 없습니다. 다른 결과를 담고 남은 예산에 들어갈 때만 붙습니다.
+- `budget.estimatedTokens`와 `truncated`는 인용을 포함한 JSON-RPC 응답 한 줄 전체 기준입니다. `search_docs`의 `truncated: true`는 결과 일부가 예산에 들어가지 않았다는 뜻입니다.
 - Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
 
 </details>
