@@ -256,7 +256,7 @@ Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL
 - **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전이 설치됐는지 확인합니다. 다른 버전으로 바꾸지 않습니다.
 - **검색.** `search_docs`로 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
 - **인용.** 주장마다 URL, 제목 경로, 버전을 적습니다.
-- **확인되지 않은 내용.** 답에 필요 없으면 빼고, 결론이 기대면 공식 출처에서만 웹으로 확인합니다(질문당 `WebSearch` 1회, `WebFetch` 2회). 그래도 남으면 답 끝의 "Further lookups" 목록에 적습니다.
+- **확인되지 않은 내용.** 답에 필요 없으면 빼고, 결론이 기대거나 직접 물어본 내용이면 공식 출처에서만 웹으로 확인합니다(질문당 `WebSearch` 1회, `WebFetch` 2회). 그래도 남으면 답 끝의 "Further lookups" 목록에 적습니다.
 - **사용량.** 답의 마지막 두 줄에 DocLens와 웹 호출 수를 적습니다.
 
 이 상한은 프롬프트의 지시입니다. 강제하려면 Claude Code hook을 따로 둡니다.
