@@ -296,7 +296,8 @@ With the plugin there is nothing to set up. The server provides these tools:
 - `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
 - Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`.
 - Both tools also take `includeProvenance` (boolean, default `false`). Unless it is `true`, each result leaves out the fields (absent, not null) `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId` and `checksum`; `search_docs` results also leave out `attributes.chunkId` (same as the result `id`), `lexicalScore`, `vectorScore`, `rrfScore` and `retrievalMode`, and `get_document_section` chunks leave out `chunkId`. The top-level `resolved` block still names the Pack, Build and checksum.
-- `budget.estimatedTokens` and `truncated` cover the whole JSON-RPC response line, citations included. `truncated: true` on `search_docs` means some of the `topK` hits did not fit the budget.
+- When two or more subsections of one section are among the `topK` results of `search_docs` and the section itself is not, its first chunk is added after them, so a response can hold more than `topK` results. With `includeProvenance`, such a result has `retrievalMode` `PARENT_INTRO` and no scores. It only takes budget left over by the other results.
+- `budget.estimatedTokens` and `truncated` cover the whole JSON-RPC response line, citations included. `truncated: true` on `search_docs` means some of the results did not fit the budget.
 - Packs are read once at startup; restart the server to pick up a new publication.
 
 </details>

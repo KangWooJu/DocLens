@@ -3,6 +3,7 @@ package io.github.kangwooju.doclens.mcp.global.response;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -35,6 +36,10 @@ public class ToolResponses {
     /** 예산 계산용 임시 id, 가장 긴 정수(20바이트) */
     public static final Object RESERVED_ID = Long.MIN_VALUE;
 
+    // 덧붙일 결과의 예산 계산용 임시 id, UUID 같은 긴 문자열 id로 다시 계산해도 넘치지 않게 둔 여유
+    private static final Object EXTRAS_ID = "x"
+            .repeat(64);
+
     private static final int MAX_SETTLE_ROUNDS = 8;
 
     private final McpJsonMapper jsonMapper;
@@ -59,25 +64,87 @@ public class ToolResponses {
         );
     }
 
-    /** 검색 방식(null이면 빼고)을 함께 담은 성공 응답, 예산 계산은 retrieval까지 포함한 응답 전체 기준 */
+    /**
+     * 검색 방식(null이면 빼고)을 함께 담은 성공 응답, 예산 계산은 retrieval까지 포함한 응답 전체 기준
+     * extras는 results를 예산에 맞춘 뒤 남은 자리에 드는 것만 차례로 덧붙임, results를 밀어내지 않음
+     */
     public CallToolResult success(
             Readiness readiness,
             Object resolved,
             List<?> results,
+            List<?> extras,
             int requestedBudget,
-            boolean truncated,
             Object retrieval
     ) {
 
-        return success(
+        CallToolResult fitted = success(
                 readiness,
                 resolved,
                 results,
                 requestedBudget,
-                truncated,
+                false,
                 count -> null,
                 retrieval
         );
+
+        if (extras
+                .isEmpty() || !(fitted
+                        .structuredContent() instanceof ToolSuccess success)) {
+            return fitted;
+        }
+
+        int total = results
+                .size() + extras
+                        .size();
+        List<Object> shown = new ArrayList<>(success
+                .results());
+        ToolSuccess largest = null;
+
+        for (Object extra : extras) {
+            shown
+                    .add(extra);
+
+            ToolSuccess settled = settle(
+                    ToolSuccess
+                            .of(
+                                    readiness,
+                                    resolved,
+                                    shown,
+                                    requestedBudget,
+                                    shown
+                                            .size() < total,
+                                    null,
+                                    retrieval
+                            ),
+                    EXTRAS_ID
+            );
+
+            if (settled
+                    .budget()
+                    .fitsRequested()) {
+                largest = settled;
+            } else {
+                shown
+                        .removeLast();
+            }
+        }
+
+        // 아무것도 못 붙였으면 빠진 결과가 있다는 표시만 필요
+        return largest == null
+                ? success(
+                        readiness,
+                        resolved,
+                        success
+                                .results(),
+                        requestedBudget,
+                        true,
+                        count -> null,
+                        retrieval
+                )
+                : toolResult(
+                        largest,
+                        false
+                );
     }
 
     /**

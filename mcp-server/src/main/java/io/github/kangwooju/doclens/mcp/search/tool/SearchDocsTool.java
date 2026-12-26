@@ -97,21 +97,6 @@ public class SearchDocsTool implements McpToolEndpoint {
                 .includeProvenance(safeArguments);
         SearchPage page = searchFacade
                 .search(request(safeArguments));
-        List<ChunkResult> results = includeSourcePointer
-                ? page
-                        .results()
-                : page
-                        .results()
-                        .stream()
-                        .map(ChunkResult::withoutSourcePointer)
-                        .toList();
-        List<?> shown = includeProvenance
-                ? results
-                : results
-                        .stream()
-                        .map(ChunkResult::withoutProvenance)
-                        .toList();
-
         Retrieval retrieval = page
                 .retrieval();
 
@@ -121,9 +106,19 @@ public class SearchDocsTool implements McpToolEndpoint {
                                 .readiness(),
                         page
                                 .resolved(),
-                        shown,
+                        shown(
+                                page
+                                        .results(),
+                                includeSourcePointer,
+                                includeProvenance
+                        ),
+                        shown(
+                                page
+                                        .intros(),
+                                includeSourcePointer,
+                                includeProvenance
+                        ),
                         budget,
-                        false,
                         retrieval != null && (includeProvenance || !retrieval
                                 .used()
                                 .equals(retrieval
@@ -131,6 +126,28 @@ public class SearchDocsTool implements McpToolEndpoint {
                                                 ? retrieval
                                                 : null
                 );
+    }
+
+    // 요청한 출처 상세만 남긴 결과 목록
+    private static List<?> shown(
+            List<ChunkResult> page,
+            boolean includeSourcePointer,
+            boolean includeProvenance
+    ) {
+
+        List<ChunkResult> results = includeSourcePointer
+                ? page
+                : page
+                        .stream()
+                        .map(ChunkResult::withoutSourcePointer)
+                        .toList();
+
+        return includeProvenance
+                ? results
+                : results
+                        .stream()
+                        .map(ChunkResult::withoutProvenance)
+                        .toList();
     }
 
     // 검사한 인자의 검색 요청 변환, 질의 바이트 초과는 QUERY_TOO_LONG
@@ -207,6 +224,9 @@ public class SearchDocsTool implements McpToolEndpoint {
                         "Search documentation",
                         "BM25 search in one installed Pack (exact project version). "
                                 + "Chunks whose identifiers exactly match the query or one of its words come first. "
+                                + "When several subsections of one section are among the topK results, "
+                                + "the introduction of that section follows them "
+                                + "if it is not already present and the budget allows. "
                                 + "Results carry citations from the Pack. "
                                 + "citation.sourcePointer is empty unless includeSourcePointer is true. "
                                 + "Unless includeProvenance is true, results omit citation sourceUrl, originalUrl, finalUrl, "
