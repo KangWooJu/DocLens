@@ -106,6 +106,8 @@ The record gets `configuration.final_answer_guard` (threshold, block limit, hook
 | `main_loop_usage` | last `result` event `usage`: main loop only | client estimate |
 | `total_cost_usd_estimate`, `cost_usd_estimate` | `total_cost_usd`, `costUSD` | API list price estimate, not billing; runs use the subscription |
 | `permission_denials` | last `result` event | reported by Claude Code |
+| `tool_refusals` | `system/permission_denied` events and `permission_denials`, joined by `tool_use_id` | tool, input, `reason_type` (`mode`: the run's permission mode, `hook`: call cap or allowlist) and the reason text |
+| `unknown_events` | event, message or content block shapes `summarize.py` does not know | skipped; count, first line and how the shape differs |
 | `init.contamination` | `system/init` against the case and the baseline (below) | flags; a non-empty list makes the run not comparable |
 
 `eval/baselines/init-<version>.json` is the `system/init` of a trivial run with that Claude Code version and the isolated config dir. Flagged: a tool outside the case's `--tools`, a plugin whose source does not end in `@builtin`, an MCP server other than the case's (`doclens` in Case 3 only), and a skill, slash command or agent that is neither in the baseline nor the case skill. A missing tool is listed in `init.missing_tools`, not flagged. Without a baseline for the version, skills, commands and agents are not checked (`null_reasons["init.baseline"]`); record one from a trivial clean run first.
@@ -138,6 +140,10 @@ Receive times include pipe buffering, so they are upper bounds of when Claude Co
 
 A value the stream does not give is `null` with its reason in `null_reasons`, never 0. Status: `success`, `empty_answer`, `error` (see `status_detail`), `timeout`, `instrumentation_error` (no `result` event).
 
+A run with refused tool calls is a valid run and is graded like every other one; the refusals are only counted.
+
+`run_case.py` writes `out/run.json` (configuration, wall time, exit code) as soon as claude ends, then reads the stream and writes `out/record.json`. When the answer, the tokens or a tool call cannot be read, it writes no record and exits with an error (`recording_errors`); the stream and `run.json` stay.
+
 ## Batches
 
 `run_batch.py` runs every (question, case, repetition) of a questions JSONL through `run_case.py`, one run at a time, in an order shuffled with a fixed seed:
@@ -150,7 +156,16 @@ python3 eval/run_batch.py <questions.tuning.jsonl> --ids T01,T05 --cases 1,2,3 -
 
 Each question line needs `question_id` and `user_input` (the only text the agent gets); `project_version` becomes `--boot-version` (`null` → `none`, no build file) and `project_dependencies` become `--dependency`. Options `run_batch.py` does not know are passed to every `run_case.py` call (Case 3 MCP settings, `--timeout`, `--max-searches`, ...). Run ids are `<question_id>-c<case>-r<repetition>`.
 
-`<runs-root>/batch.json` records the seed, the order, the questions file sha256, the passed options and the environment (`sysctl machdep.cpu.brand_string hw.memsize hw.ncpu`, `sw_vers -productVersion`, `java -version`, `claude --version`, model, jar sha256 for Case 3). `batch.log` gets one line per run. The same command resumes an interrupted batch: runs with an `out/record.json` are skipped, a run dir without one is renamed to `<run_id>.incomplete-<time>` and run again, and the environment at each resume is appended to `resumed`. A different order, dataset or option set on an existing runs root stops the batch.
+`<runs-root>/batch.json` records the seed, the order, the questions file sha256, the passed options and the environment (`sysctl machdep.cpu.brand_string hw.memsize hw.ncpu`, `sw_vers -productVersion`, `java -version`, `claude --version`, model, jar sha256 for Case 3). `batch.log` gets one line per run. Skipped log shapes get a line of their own. The same command resumes an interrupted batch, and the environment at each resume is appended to `resumed`:
+
+| Run dir | On resume |
+|---|---|
+| `out/record.json` | skipped |
+| `out/record.json` of an environment failure: usage limit, API error, MCP server not connected or closed | moved to `.environment-failures/`, runs again |
+| `out/run.json` only: claude finished, the recording failed | record built from the saved stream, claude is not called |
+| neither: claude did not finish | renamed to `<run_id>.incomplete-<time>`, runs again |
+
+A different order, dataset or option set on an existing runs root stops the batch.
 
 The questions file stays outside the repository; pass its path.
 
@@ -186,6 +201,8 @@ Phase 6 rubrics (with `gold_relations`; grading policy v3 lives with the questio
 
 `analyze.py` writes `analysis.json` and `analysis.md` into the runs root:
 
+- Coverage: `analysis.md` starts with the planned runs (`batch.json`) that have no usable result, each with its reason: not run, not finished, recording failed, not graded, or environment failure. The rest is analyzed, the result is marked incomplete (`complete: false`), and pass or fail waits until the list is empty. Without `batch.json`, `complete` is `null`.
+- Refused tool calls per case, tool and reason, and the skipped log shapes, both at the end of `analysis.md`.
 - Per run: judge values as the median over graded passes; completion 1 for `answered` or `clarified`, else 0; wall, first tool call, tool wait, model and MCP readiness seconds; main loop input (input + cache creation + cache read) and output tokens; total input over all models (page processing included); cost estimate; API calls; tool calls; tool result characters; retrieval hit ratio. Two counts from `answer.normalized.md`, code blocks removed, split into sentences at line breaks and sentence ends: `unverified_sentences` (says a claim was not confirmed or not found, or comes from general knowledge, memory or inference) and `deferral_sentences` (asks the user to check or review something, and the same sentence is about docs or an unverified claim, so checks of the user's own environment do not count). Both are pattern counts, lower is better, and are not judge scores.
 - Per question and case: mean over repetitions and coefficient of variation (sample standard deviation over mean). Per case: mean over questions, each question weighing the same, and the median CV.
 - Pairs 3v1, 3v2, 2v1, 4v1, 4v3 and BpvB (Phase 6 gate arms) per metric (a pair is skipped when one of its cases has no runs) over questions with both values: mean of the per-question differences, bootstrap 95% percentile interval (questions resampled with replacement, `--bootstrap` 10,000, `--seed`), exact two-sided Wilcoxon signed-rank test and the matched-pairs rank-biserial correlation. Zero differences are dropped and tied absolute differences get their average rank; the null distribution counts all 2^n sign assignments (dynamic programming over doubled rank sums), so p is exact for any n.

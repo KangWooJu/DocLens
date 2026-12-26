@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from judge import load_jsonl
-from summarize import read_events, result_text
+from summarize import content_blocks, read_events, result_text
 
 RETRIEVAL_TOOLS = ("__search_docs", "__get_document_section")
 
@@ -21,10 +21,7 @@ def retrieval_calls(events):
     """Returned results per search_docs / get_document_section call of the main loop, in call order"""
     calls, by_id = [], {}
     for event in events:
-        content = event.get("message", {}).get("content")
-        if not isinstance(content, list):
-            continue
-        for block in content:
+        for block in content_blocks(event):
             if block.get("type") == "tool_use" and block["name"].endswith(RETRIEVAL_TOOLS):
                 by_id[block["id"]] = {"call": len(calls) + 1, "tool": block["name"].split("__")[-1], "results": []}
                 calls.append(by_id[block["id"]])
