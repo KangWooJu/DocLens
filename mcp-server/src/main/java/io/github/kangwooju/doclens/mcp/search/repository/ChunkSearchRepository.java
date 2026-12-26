@@ -140,6 +140,41 @@ public class ChunkSearchRepository {
         }
     }
 
+    /** 절마다 첫 청크 행, 받은 절 순서, 청크가 없는 절은 빠짐 */
+    public List<ChunkHit> findFirstChunks(
+            Connection connection,
+            List<String> sectionIds
+    ) throws SQLException {
+
+        List<Long> rowids = new ArrayList<>();
+
+        try (PreparedStatement statement = connection
+                .prepareStatement("SELECT rowid FROM chunks WHERE section_id = ? ORDER BY ordinal LIMIT 1")) {
+            for (String sectionId : sectionIds) {
+                statement
+                        .setString(
+                                1,
+                                sectionId
+                        );
+
+                try (ResultSet rows = statement
+                        .executeQuery()) {
+                    if (rows
+                            .next()) {
+                        rowids
+                                .add(rows
+                                        .getLong(1));
+                    }
+                }
+            }
+        }
+
+        return findByRowids(
+                connection,
+                rowids
+        );
+    }
+
     // 입력에 맞춘 검색 SQL과 순서대로 채운 바인딩 값
     private static String sql(
             SearchTerms terms,

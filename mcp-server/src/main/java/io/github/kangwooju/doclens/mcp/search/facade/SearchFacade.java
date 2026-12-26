@@ -11,6 +11,7 @@ import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
 import io.github.kangwooju.doclens.mcp.pack.dto.ResolvedPack;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
+import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkHit;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchPage;
@@ -55,10 +56,11 @@ public class SearchFacade {
                         request
                                 .query()
                 );
-        List<ChunkHit> hits = searchService
+        PackSnapshot snapshot = installedPackService
+                .snapshot();
+        List<ChunkHit> ranked = searchService
                 .candidates(
-                        installedPackService
-                                .snapshot(),
+                        snapshot,
                         pack,
                         request
                                 .query(),
@@ -66,37 +68,60 @@ public class SearchFacade {
                                 .documentTypes(),
                         plan
                                 .vectorQuery()
-                );
-        int count = Math
-                .min(
-                        request
-                                .topK(),
-                        hits
-                                .size()
-                );
-        List<ChunkResult> results = IntStream
-                .range(
-                        0,
-                        count
                 )
-                .mapToObj(index -> ChunkResult
-                        .from(
-                                hits
-                                        .get(index),
-                                index + 1,
-                                pack
-                        ))
+                .stream()
+                .limit(request
+                        .topK())
                 .toList();
+        List<ChunkHit> intros = searchService
+                .parentIntros(
+                        snapshot,
+                        pack,
+                        ranked
+                );
 
         return new SearchPage(
                 installedPackService
                         .readiness(),
                 ResolvedPack
                         .from(pack),
-                results,
+                results(
+                        ranked,
+                        1,
+                        pack
+                ),
+                results(
+                        intros,
+                        ranked
+                                .size() + 1,
+                        pack
+                ),
                 plan
                         .retrieval()
         );
+    }
+
+    // firstRank부터 순위를 매긴 결과 목록
+    private static List<ChunkResult> results(
+            List<ChunkHit> hits,
+            int firstRank,
+            InstalledPack pack
+    ) {
+
+        return IntStream
+                .range(
+                        0,
+                        hits
+                                .size()
+                )
+                .mapToObj(index -> ChunkResult
+                        .from(
+                                hits
+                                        .get(index),
+                                firstRank + index,
+                                pack
+                        ))
+                .toList();
     }
 
     /**

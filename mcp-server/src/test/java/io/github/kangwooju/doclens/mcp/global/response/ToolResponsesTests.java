@@ -253,6 +253,151 @@ class ToolResponsesTests {
     }
 
     @Test
+    @DisplayName("덧붙일 결과는 남은 예산에 드는 것만 추가, 앞쪽 결과 유지, 빠진 것이 있으면 truncated")
+    void fillsLeftoverBudgetWithExtras() {
+
+        Map<String, String> big = text(
+                "x",
+                400
+        );
+        Map<String, String> small = text(
+                "y",
+                30
+        );
+        ToolSuccess filled = withExtras(
+                List
+                        .of(
+                                big,
+                                big,
+                                big
+                        ),
+                List
+                        .of(
+                                big,
+                                small
+                        )
+        );
+
+        assertEquals(
+                List
+                        .of(
+                                big,
+                                big,
+                                small
+                        ),
+                filled
+                        .results()
+        );
+        assertTrue(filled
+                .truncated());
+        assertTrue(filled
+                .budget()
+                .fitsRequested());
+
+        ToolSuccess whole = withExtras(
+                List
+                        .of(big),
+                List
+                        .of(small)
+        );
+
+        assertEquals(
+                2,
+                whole
+                        .results()
+                        .size()
+        );
+        assertFalse(whole
+                .truncated());
+
+        ToolSuccess full = withExtras(
+                List
+                        .of(
+                                big,
+                                big
+                        ),
+                List
+                        .of(big)
+        );
+
+        assertEquals(
+                2,
+                full
+                        .results()
+                        .size()
+        );
+        assertTrue(full
+                .truncated());
+    }
+
+    @Test
+    @DisplayName("덧붙인 결과가 있어도 UUID 길이의 문자열 id에서 응답 유지")
+    void keepsExtrasForStringId() {
+
+        Map<String, String> first = text(
+                "x",
+                400
+        );
+
+        // 남는 자리가 다른 여러 길이로 경계 확인
+        for (int length = 600; length < 760; length++) {
+            CallToolResult result = toolResponses
+                    .success(
+                            Readiness.READY,
+                            null,
+                            List
+                                    .of(first),
+                            List
+                                    .of(text(
+                                            "y",
+                                            length
+                                    )),
+                            500,
+                            null
+                    );
+
+            assertFalse(toolResponses
+                    .finalizeFor(
+                            result,
+                            "123e4567-e89b-42d3-a456-426614174000"
+                    )
+                    .isError());
+        }
+    }
+
+    // 예산 500의 덧붙임 응답
+    private ToolSuccess withExtras(
+            List<Map<String, String>> results,
+            List<Map<String, String>> extras
+    ) {
+
+        return (ToolSuccess) toolResponses
+                .success(
+                        Readiness.READY,
+                        null,
+                        results,
+                        extras,
+                        500,
+                        null
+                )
+                .structuredContent();
+    }
+
+    // 글자 하나를 length번 반복한 결과
+    private static Map<String, String> text(
+            String letter,
+            int length
+    ) {
+
+        return Map
+                .of(
+                        "text",
+                        letter
+                                .repeat(length)
+                );
+    }
+
+    @Test
     @DisplayName("예산을 넘는 뒤쪽 결과 제외와 truncated 표시, 빈 결과의 성공")
     void dropsTrailingResultsOverBudget() {
 
