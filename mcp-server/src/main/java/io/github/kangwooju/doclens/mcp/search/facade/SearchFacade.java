@@ -37,7 +37,7 @@ public class SearchFacade {
     private final QueryEmbeddingService queryEmbeddingService;
 
     /**
-     * 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개 전이나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND
+     * 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개를 기다린 뒤에도 없거나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND
      * 검색 방식은 DOCLENS_SEARCH_MODE와 그 Pack의 벡터 상태로 정함
      */
     public SearchPage search(SearchRequest request) {
