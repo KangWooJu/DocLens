@@ -24,6 +24,7 @@ import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("Tool 응답 조립")
@@ -160,6 +161,34 @@ class ToolResponsesTests {
                                 error,
                                 exoticId
                         )
+        );
+    }
+
+    @Test
+    @DisplayName("오류 응답 content의 오류 코드와 최소 예산, 성공 응답 content의 고정 문구")
+    void putsErrorReasonInContentText() {
+
+        assertEquals(
+                "{\"schemaVersion\":1,\"status\":\"ERROR\",\"code\":\"NOT_READY\"}",
+                contentText(toolResponses
+                        .error(ToolError
+                                .of(ToolErrorCode.NOT_READY)))
+        );
+        assertTrue(contentText(toolResponses
+                .error(ToolError
+                        .budgetTooSmall(5120)))
+                .contains("\"minBudget\":5120"));
+        assertEquals(
+                ToolResponses.CONTENT_TEXT,
+                contentText(toolResponses
+                        .success(
+                                Readiness.READY,
+                                null,
+                                List
+                                        .of(),
+                                Budget.DEFAULT,
+                                false
+                        ))
         );
     }
 
@@ -606,5 +635,14 @@ class ToolResponsesTests {
                                 .build(),
                         ToolResponses.RESERVED_ID
                 );
+    }
+
+    // 첫 content 항목의 글
+    private static String contentText(CallToolResult result) {
+
+        return ((TextContent) result
+                .content()
+                .getFirst())
+                .text();
     }
 }
