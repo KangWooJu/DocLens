@@ -6,6 +6,7 @@ Reads every <run>/out/record.json with its judge-<pass>.json and retrieval.json 
 analysis.md into the runs root. Per run, judge values are the median over the graded passes. Per question and
 case, the mean over repetitions; per case, the mean over questions (each question weighs the same).
 Failed and timed out runs stay in with score 0 and completion 0 (judge status no_answer).
+A planned run (batch.json) without a usable record is left out and listed first; the result is then incomplete.
 """
 
 import argparse
@@ -15,6 +16,8 @@ import re
 import statistics
 from collections import defaultdict
 from pathlib import Path
+
+from run_batch import environment_failure
 
 PAIRS = [("3", "1"), ("3", "2"), ("2", "1"), ("4", "1"), ("4", "3"), ("Bp", "B")]
 
@@ -129,10 +132,109 @@ def load_runs(runs_root):
                 "status": record["status"],
                 "judge_passes": [judge["status"] for judge in judges],
                 "metrics": run_metrics(record, judges, retrieval, answer),
+                "tool_refusals": record.get("tool_refusals"),
+                "unknown_events": record.get("unknown_events"),
                 "judges": judges,
             }
         )
     return runs
+
+
+def missing_runs(runs_root, runs):
+    """Planned runs that are not or not fully in the result, with the reason; None without a plan"""
+    batch_path = Path(runs_root) / "batch.json"
+    if not batch_path.is_file():
+        return None
+    loaded = {run["run_id"]: run for run in runs}
+    missing = []
+    for entry in json.loads(batch_path.read_text())["order"]:
+        run_dir = Path(runs_root) / entry["run_id"]
+        if entry["run_id"] in loaded:
+            failure = environment_failure(run_dir)
+            if failure:
+                reason = f"environment failure ({failure}), counted as a failed run until it runs again"
+            elif not {"ok", "no_answer"} & set(loaded[entry["run_id"]]["judge_passes"]):
+                reason = "not graded, no scores"
+            else:
+                continue
+        elif (run_dir / "out" / "run.json").is_file():
+            reason = "recording failed, the answer is kept"
+        elif run_dir.is_dir():
+            reason = "not finished"
+        else:
+            reason = "not run"
+        missing.append({key: entry[key] for key in ("run_id", "question_id", "case")} | {"reason": reason})
+    return missing
+
+
+def refusal_counts(runs):
+    """Refused tool calls and the runs that had them, per case, tool and reason"""
+    groups = defaultdict(list)
+    for run in runs:
+        for refusal in run["tool_refusals"] or []:
+            groups[(run["case"], str(refusal["tool"]), str(refusal["reason"]))].append(run["run_id"])
+    return [
+        {"case": case, "tool": tool, "reason": reason, "calls": len(ids), "runs": len(set(ids))}
+        for (case, tool, reason), ids in sorted(groups.items())
+    ]
+
+
+def unknown_counts(runs):
+    """Skipped event shapes over all runs"""
+    counts = defaultdict(int)
+    for run in runs:
+        for difference, seen in (run["unknown_events"] or {}).items():
+            counts[difference] += seen["count"]
+    return dict(sorted(counts.items()))
+
+
+def coverage(runs_root, runs):
+    missing = missing_runs(runs_root, runs)
+    return {
+        "complete": None if missing is None else not missing,
+        "missing_runs": missing,
+        "runs_without_refusal_record": sum(run["tool_refusals"] is None for run in runs),
+        "tool_refusals": refusal_counts(runs),
+        "unknown_events": unknown_counts(runs),
+    }
+
+
+def coverage_lines(analysis):
+    """Top of analysis.md: what is missing comes before any number"""
+    missing = analysis["missing_runs"]
+    if missing is None:
+        return ["No batch.json: the plan is unknown, so missing runs cannot be listed.", ""]
+    if not missing:
+        return ["Complete: every planned run is recorded and graded.", ""]
+    return [
+        f"**INCOMPLETE RESULT: {len(missing)} planned runs are missing. Do not decide pass or fail from it.** "
+        "Missing runs are not a random part of the plan, so the averages below can be off.",
+        "",
+        "| Missing run | Question | Case | Reason |",
+        "|---|---|---|---|",
+        *(f"| {run['run_id']} | {run['question_id']} | {run['case']} | {run['reason']} |" for run in missing),
+        "",
+    ]
+
+
+def refusal_lines(analysis):
+    lines = ["## Refused tool calls", ""]
+    if analysis["runs_without_refusal_record"]:
+        lines += [f"Not recorded in {analysis['runs_without_refusal_record']} runs (older record format).", ""]
+    if not analysis["tool_refusals"]:
+        return lines + ["None recorded.", ""]
+    return lines + [
+        "Graded like every other run.",
+        "",
+        "| Case | Tool | Calls | Runs | Reason |",
+        "|---|---|---|---|---|",
+        *(
+            f"| {row['case']} | {row['tool']} | {row['calls']} | {row['runs']} | "
+            f"{' '.join(row['reason'].split()).replace('|', '/')} |"
+            for row in analysis["tool_refusals"]
+        ),
+        "",
+    ]
 
 
 def coefficient_of_variation(values):
@@ -288,6 +390,7 @@ def markdown(analysis):
     lines = [
         "# Batch analysis",
         "",
+        *coverage_lines(analysis),
         f"Runs {len(analysis['runs'])}, bootstrap {analysis['parameters']['bootstrap_resamples']} resamples, "
         f"seed {analysis['parameters']['seed']}. Case value = mean over questions of the per-question mean over "
         "repetitions (n questions); CV = median over questions of the coefficient of variation across repetitions.",
@@ -325,7 +428,15 @@ def markdown(analysis):
         f"{fmt(agreement['item_agreement'])}, mean absolute required score difference "
         f"{fmt(agreement['required_score_mean_abs_diff'])}.",
         "",
+        *refusal_lines(analysis),
     ]
+    if analysis["unknown_events"]:
+        lines += [
+            "## Skipped log shapes",
+            "",
+            *(f"- {count}x {difference}" for difference, count in analysis["unknown_events"].items()),
+            "",
+        ]
     return "\n".join(lines)
 
 
@@ -335,9 +446,12 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0, help="bootstrap seed")
     parser.add_argument("--bootstrap", type=int, default=10000, help="bootstrap resamples")
     args = parser.parse_args(argv)
-    analysis = analyze(load_runs(args.runs_root), args.seed, args.bootstrap)
+    runs = load_runs(args.runs_root)
+    analysis = analyze(runs, args.seed, args.bootstrap) | coverage(args.runs_root, runs)
     (args.runs_root / "analysis.json").write_text(json.dumps(analysis, indent=2, ensure_ascii=False) + "\n")
     (args.runs_root / "analysis.md").write_text(markdown(analysis))
+    if analysis["missing_runs"]:
+        print(f"INCOMPLETE: {len(analysis['missing_runs'])} planned runs are missing, listed in the file")
     print(args.runs_root / "analysis.md")
 
 
