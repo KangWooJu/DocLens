@@ -266,7 +266,7 @@ class CatalogFacadeTests {
                 new VersionOrderPolicy()
         ) {
 
-            /** 공개 전 조회를 기다리지 않음 */
+            // 공개 전 조회를 기다리지 않음
             @Override
             protected Duration readyWait() {
 

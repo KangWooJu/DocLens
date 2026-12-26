@@ -159,7 +159,7 @@ public class InstalledPackService implements AutoCloseable {
                 .get();
     }
 
-    /** 공개 전 조회가 기다리는 상한 */
+    // 공개 전 조회가 기다리는 상한
     protected Duration readyWait() {
 
         return DEFAULT_READY_WAIT;

@@ -282,7 +282,7 @@ class InstalledPackServiceTests {
                 new VersionOrderPolicy()
         ) {
 
-            /** 시험에서 정한 대기 상한 */
+            // 시험에서 정한 대기 상한
             @Override
             protected Duration readyWait() {
 
