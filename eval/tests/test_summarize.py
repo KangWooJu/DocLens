@@ -118,6 +118,85 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(record["null_reasons"]["total_cost_usd_estimate"], "no result event")
         self.assertIsNone(record["answer_path"])
 
+    def insert(self, *events):
+        """Events (or raw lines) written before the result event"""
+        lines = self.stream.read_text().splitlines()
+        new = [event if isinstance(event, str) else json.dumps(event) for event in events]
+        self.stream.write_text("\n".join(lines[:-1] + new + lines[-1:]) + "\n")
+
+    def test_refused_tool_calls_keep_tool_input_and_reason(self):
+        use = {"type": "tool_use", "id": "g1", "name": "Glob", "input": {"pattern": "**/*.md"}}
+        refused = {
+            "type": "system",
+            "subtype": "permission_denied",
+            "tool_name": "Glob",
+            "tool_use_id": "g1",
+            "decision_reason_type": "mode",
+            "message": "Permission to use Glob has been denied. IMPORTANT: You may use other tools.",
+        }
+        self.insert({"type": "assistant", "message": {"id": "m9", "content": [use]}}, refused)
+        lines = self.stream.read_text().splitlines()
+        result = json.loads(lines[-1])
+        result["permission_denials"].append({"tool_name": "Glob", "tool_use_id": "g1", "tool_input": use["input"]})
+        self.stream.write_text("\n".join(lines[:-1] + [json.dumps(result)]) + "\n")
+
+        record = summarize(self.stream, CASES["2"])
+
+        self.assertEqual(record["status"], "success")
+        self.assertEqual(record["recording_errors"], [])
+        self.assertEqual(record["unknown_events"], {})
+        by_tool = {refusal["tool"]: refusal for refusal in record["tool_refusals"]}
+        self.assertEqual(by_tool["Glob"]["reason"], "Permission to use Glob has been denied.")
+        self.assertEqual(by_tool["Glob"]["reason_type"], "mode")
+        self.assertEqual(by_tool["Glob"]["input"], {"pattern": "**/*.md"})
+        self.assertIn("Call cap reached", by_tool["WebFetch"]["reason"])
+
+    def test_unknown_shapes_are_skipped_and_counted(self):
+        self.insert({"type": "system", "subtype": "new_kind", "message": "text"}, {"type": "new_event"}, '{"type": "ass')
+
+        record = summarize(self.stream, CASES["2"])
+
+        self.assertEqual(record["status"], "success")
+        self.assertEqual(record["recording_errors"], [])
+        self.assertEqual(
+            {difference: seen["count"] for difference, seen in record["unknown_events"].items()},
+            {
+                "unknown event system/new_kind with keys message, subtype, type": 1,
+                "unknown event new_event with keys type": 1,
+                "line is not a JSON object": 1,
+            },
+        )
+
+    def test_unicode_line_separators_do_not_split_an_event(self):
+        text = "first\u2028second\u0085third"
+        event = {"type": "assistant", "message": {"id": "m9", "content": [{"type": "text", "text": text}]}}
+        self.insert(json.dumps(event, ensure_ascii=False))
+
+        self.assertEqual(summarize(self.stream, CASES["2"])["unknown_events"], {})
+
+    def test_unreadable_answer_tokens_or_tool_calls_are_recording_errors(self):
+        original = self.stream.read_text()
+
+        def change_result(change):
+            lines = original.splitlines()
+            result = json.loads(lines[-1])
+            change(result)
+            self.stream.write_text("\n".join(lines[:-1] + [json.dumps(result)]) + "\n")
+            return summarize(self.stream, CASES["2"])["recording_errors"]
+
+        self.assertEqual(change_result(lambda result: None), [])
+        self.assertEqual(change_result(lambda result: result.pop("result")), ["result event has no answer field"])
+        self.assertEqual(change_result(lambda result: result.pop("usage")), ["main_loop_usage not read"])
+        self.assertEqual(change_result(lambda result: result.pop("modelUsage")), ["model_usage_total not read"])
+        lost = change_result(lambda result: result["permission_denials"][0].update(tool_use_id="t99"))
+        self.assertEqual(lost, ["refused tool call t99 is not in the stream"])
+
+        self.stream.write_text(original)
+        self.insert({"type": "assistant", "message": "text"})
+        errors = summarize(self.stream, CASES["2"])["recording_errors"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("message is str, not an object", errors[0])
+
 
 if __name__ == "__main__":
     unittest.main()

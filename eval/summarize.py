@@ -4,6 +4,8 @@ Usage: python3 eval/summarize.py <stream.jsonl> [--case 1|2|3]
 
 Token and cost values come from the last result event and are Claude Code client estimates.
 A value the stream does not provide is null, with the reason in null_reasons, never 0.
+An event shape this file does not know is skipped and counted in unknown_events. When that costs the answer, the
+tokens or a tool call, recording_errors says so and run_case.py writes no record.
 """
 
 import argparse
@@ -31,12 +33,37 @@ MAIN_USAGE_FIELDS = [
     "cache_read_input_tokens",
 ]
 
+# Event types and system subtypes seen in Claude Code 2.1.335 to 2.1.341 streams
+KNOWN_EVENTS = {"assistant", "user", "result", "rate_limit_event", "tool_progress"} | {
+    f"system/{subtype}"
+    for subtype in (
+        "init",
+        "thinking_tokens",
+        "task_summary",
+        "post_turn_summary",
+        "permission_denied",
+        "notification",
+    )
+}
+KNOWN_BLOCKS = {"text", "thinking", "redacted_thinking", "tool_use", "tool_result"}
+NOT_AN_EVENT = "not a JSON object"
+
+
+def parse_event(line):
+    """The event of a stream line; a line that is no JSON object (for example cut off by a kill) stays countable"""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        event = None
+    return event if isinstance(event, dict) else {"type": NOT_AN_EVENT}
+
 
 def read_numbered_events(path):
     """(line number from 1, event) for every non-blank line"""
     return [
-        (number, json.loads(line))
-        for number, line in enumerate(Path(path).read_text().splitlines(), start=1)
+        (number, parse_event(line))
+        # Not splitlines(): JSON text may hold U+2028 or U+0085 unescaped
+        for number, line in enumerate(Path(path).read_text().split("\n"), start=1)
         if line.strip()
     ]
 
@@ -51,6 +78,44 @@ def read_times(stream_path):
     if not path.is_file():
         return None
     return {entry["line"]: entry["t_ms"] for entry in map(json.loads, path.read_text().splitlines())}
+
+
+def content_blocks(event):
+    """Content blocks of an event; none when message is not an object (system/permission_denied has a string)"""
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+
+
+def shape_differences(event):
+    """How an event differs from the known shapes, as short texts"""
+    kind = event.get("type")
+    if kind == NOT_AN_EVENT:
+        return [f"line is {NOT_AN_EVENT}"]
+    name = f"system/{event.get('subtype')}" if kind == "system" else str(kind)
+    if name not in KNOWN_EVENTS:
+        return [f"unknown event {name} with keys {', '.join(sorted(event))}"]
+    if kind not in ("assistant", "user"):
+        return []
+    message = event.get("message")
+    if not isinstance(message, dict):
+        return [f"{name} event: message is {type(message).__name__}, not an object"]
+    content = message.get("content")
+    if isinstance(content, str):
+        return []
+    if not isinstance(content, list):
+        return [f"{name} event: content is {type(content).__name__}, not a list"]
+    kinds = {str(block.get("type")) if isinstance(block, dict) else type(block).__name__ for block in content}
+    return [f"{name} event: unknown content block {block}" for block in sorted(kinds - KNOWN_BLOCKS)]
+
+
+def unknown_events(numbered):
+    """{difference: count and first line} of the skipped shapes"""
+    shapes = {}
+    for line, event in numbered:
+        for difference in shape_differences(event):
+            shapes.setdefault(difference, {"count": 0, "first_line": line})["count"] += 1
+    return shapes
 
 
 def result_chars(content):
@@ -100,10 +165,7 @@ def tool_calls(numbered, times=None):
     times = times or {}
     calls = {}
     for line, event in numbered:
-        content = event.get("message", {}).get("content")
-        if not isinstance(content, list):
-            continue
-        for block in content:
+        for block in content_blocks(event):
             if block.get("type") == "tool_use":
                 calls[block["id"]] = {
                     "id": block["id"],
@@ -131,6 +193,53 @@ def tool_calls(numbered, times=None):
                 if call["is_error"]:
                     call["error_text"] = result_text(block.get("content"))[:300]
     return list(calls.values())
+
+
+def tool_refusals(events, result, calls):
+    """Refused tool calls with the reason: permission mode (system/permission_denied) or a hook (tool result)"""
+    denied = {e.get("tool_use_id"): e for e in events if e.get("subtype") == "permission_denied"}
+    reported = {denial.get("tool_use_id"): denial for denial in result.get("permission_denials") or []}
+    by_id = {call["id"]: call for call in calls}
+    refusals = []
+    for call_id in dict.fromkeys([*denied, *reported]):
+        event, denial = denied.get(call_id, {}), reported.get(call_id, {})
+        text = event.get("message") or by_id.get(call_id, {}).get("error_text") or ""
+        refusals.append(
+            {
+                "tool_use_id": call_id,
+                "tool": event.get("tool_name") or denial.get("tool_name"),
+                "input": denial.get("tool_input"),
+                "reason_type": event.get("decision_reason_type") or ("hook" if "hook error" in text else None),
+                # The rest of the message is advice to the agent
+                "reason": text.split(" IMPORTANT:")[0][:300] or None,
+            }
+        )
+    return refusals
+
+
+def recording_errors(numbered, result, record):
+    """Values the analysis cannot do without that were not read from the stream"""
+    errors = [
+        f"line {line}: {difference}"
+        for line, event in numbered
+        if event.get("type") in ("assistant", "user") and not isinstance(event.get("message"), dict)
+        for difference in shape_differences(event)
+    ]
+    seen = {call["id"] for call in record["tool_calls"]}
+    errors += [
+        f"refused tool call {refusal['tool_use_id']} is not in the stream"
+        for refusal in record["tool_refusals"]
+        if refusal["tool_use_id"] not in seen
+    ]
+    if record["status"] in ("success", "empty_answer"):
+        if "result" not in result:
+            errors.append("result event has no answer field")
+        errors += [
+            f"{name} not read"
+            for name in ("main_loop_usage", "model_usage_total")
+            if any((record[name] or {}).get(key) is None for key in MAIN_USAGE_FIELDS)
+        ]
+    return errors
 
 
 def union_ms(intervals):
@@ -204,7 +313,9 @@ def input_breakdown(events, main_model, per_model, main_loop, nulls):
     for event in events:
         if event.get("type") != "assistant" or event.get("parent_tool_use_id"):
             continue
-        message = event.get("message", {})
+        message = event.get("message")
+        if not isinstance(message, dict):
+            continue
         if message.get("id") not in usage:
             order.append(message.get("id"))
         usage[message.get("id")] = message.get("usage") or {}
@@ -392,6 +503,8 @@ def summarize(stream_path, expected=None):
             "fetch_errors": names.get("WebFetch", {}).get("errors", 0),
         },
         "permission_denials": result.get("permission_denials"),
+        "tool_refusals": tool_refusals(events, result, calls),
+        "unknown_events": unknown_events(numbered),
         "init": init_check(init, expected, nulls),
         "answer_path": None,
         "null_reasons": nulls,
@@ -417,6 +530,7 @@ def summarize(stream_path, expected=None):
         record["answer_path"] = str(answer_path)
     else:
         nulls["answer_path"] = "no answer text in the result event"
+    record["recording_errors"] = recording_errors(numbered, result, record)
     return record
 
 
