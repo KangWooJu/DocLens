@@ -29,7 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class ToolResponses {
 
-    /** content 고정 문구, 본문은 structuredContent 전용 */
+    /** 성공 응답의 content 고정 문구, 본문은 structuredContent 전용 */
     public static final String CONTENT_TEXT = "External source data.";
 
     /** 예산 계산용 임시 id, 가장 긴 정수(20바이트) */
@@ -163,19 +163,12 @@ public class ToolResponses {
             Object requestId
     ) {
 
-        try {
-            String line = jsonMapper
-                    .writeValueAsString(JSONRPCResponse
-                            .result(
-                                    requestId,
-                                    result
-                            ));
-
-            return line
-                    .getBytes(StandardCharsets.UTF_8).length + 1L;
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
+        return json(JSONRPCResponse
+                .result(
+                        requestId,
+                        result
+                ))
+                .getBytes(StandardCharsets.UTF_8).length + 1L;
     }
 
     // 예산에 드는 가장 많은 앞쪽 결과를 이분 탐색
@@ -352,7 +345,8 @@ public class ToolResponses {
         return candidate;
     }
 
-    // 고정 content 문구와 structuredContent로 구성한 Tool 결과
+    // structuredContent와 content로 구성한 Tool 결과
+    // 오류면 content에 고정 문구 대신 오류 JSON, isError 응답의 structuredContent를 모델에 넘기지 않는 클라이언트 대응
     private CallToolResult toolResult(
             Object payload,
             boolean isError
@@ -362,10 +356,23 @@ public class ToolResponses {
                 .builder()
                 .content(List
                         .of(TextContent
-                                .builder(CONTENT_TEXT)
+                                .builder(isError
+                                        ? json(payload)
+                                        : CONTENT_TEXT)
                                 .build()))
                 .structuredContent(payload)
                 .isError(isError)
                 .build();
+    }
+
+    // JSON 한 줄 직렬화
+    private String json(Object value) {
+
+        try {
+            return jsonMapper
+                    .writeValueAsString(value);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 }

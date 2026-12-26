@@ -258,7 +258,7 @@ The skill text is [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKI
 - **Check the version.** Pick Spring Boot or Spring Framework by what you ask, read that project's version from your Gradle or Maven build, and confirm that exact version is installed. It never switches to another version.
 - **Search.** Find hits with `search_docs` and widen them with `get_document_section`. Per question it stops at 6 calls of the two tools combined or 24,000 estimated tokens in total.
 - **Cite.** Give the URL, heading path and version for each claim.
-- **Handle what the docs do not confirm.** Drop it if the answer does not need it. If the conclusion depends on it, check official sources on the web (at most 1 `WebSearch` and 2 `WebFetch` per question). List whatever is still open under "Further lookups" at the end of the answer.
+- **Handle what the docs do not confirm.** Drop it if the answer does not need it. If the conclusion depends on it or you asked for it, check official sources on the web (at most 1 `WebSearch` and 2 `WebFetch` per question). List whatever is still open under "Further lookups" at the end of the answer.
 - **Report usage.** End with two lines that count the DocLens and web calls.
 
 These caps are instructions in the prompt. To enforce them, add a Claude Code hook.
