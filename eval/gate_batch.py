@@ -18,7 +18,6 @@ sealed folder; this process prints and logs only the run id and the exit codes.
 import argparse
 import json
 import random
-import re
 import shlex
 import shutil
 import subprocess
@@ -26,7 +25,7 @@ import sys
 from pathlib import Path
 
 import seal
-from run_case import GATE_ROOT, USAGE_LIMIT, USAGE_LIMIT_EXIT, child_env
+from run_case import GATE_ROOT, USAGE_LIMIT_EXIT, answer_limited, child_env
 from run_batch import load_questions, run_case_args
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +33,6 @@ RUN_CASE = HERE / "run_case.py"
 JUDGE = HERE / "judge.py"
 # In harness/<run_id> while the run's answer is kept and its grading waits for the usage limit to reset
 JUDGE_PENDING = "JUDGE-PENDING"
-LIMIT_NOTICE = re.compile(r"hit your (?:\w+ )*limit|usage limit reached|API Error: 429", re.IGNORECASE)
 
 STAGES = {
     # stage: (question halves allowed, sealed stage folder for confirm runs, dev folder)
@@ -80,20 +78,6 @@ def check_stage(stage, order, questions, confirm_families, gate_root, confirm_ru
             index = seal.sealed_path(Path(gate_root) / "sealed", sealed_stage, entry["run_id"]).parent / seal.INDEX
             if index.exists():
                 sys.exit(f"{index} exists: {entry['run_id']} belongs to a closed folder; refused")
-
-
-def answer_limited(run_dir):
-    """True when the answer run failed on a usage limit, 429 or rate limit (result text, stderr or a short answer)"""
-    out = run_dir / "out"
-    record = json.loads((out / "record.json").read_text()) if (out / "record.json").exists() else {}
-    if record.get("status") == "success":
-        # Only the CLI's own limit notice returned as the answer: short, no link, never in a real answer
-        answer = (out / "answer.md").read_text() if (out / "answer.md").exists() else ""
-        return len(answer) < 400 and "http" not in answer and bool(LIMIT_NOTICE.search(answer))
-    texts = [record.get("error_text") or ""]
-    if (out / "stderr.txt").exists():
-        texts.append((out / "stderr.txt").read_text(errors="replace"))
-    return any(USAGE_LIMIT.search(text) for text in texts)
 
 
 def stop_on_limit(entry, log, text):

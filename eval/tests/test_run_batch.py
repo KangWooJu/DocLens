@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import run_batch  # noqa: E402
 
+FIXTURE = Path(__file__).parent / "fixtures" / "case2-stream.jsonl"
+
 QUESTIONS = [
     {"question_id": "T01", "user_input": "q1", "project_version": "4.1.2", "project_dependencies": []},
     {"question_id": "T22", "user_input": "q22", "project_version": None, "project_dependencies": []},
@@ -112,6 +114,58 @@ class RunBatchTests(unittest.TestCase):
 
         self.assertEqual(started[0], order[0])
         self.assertEqual(len(list(self.root.glob(f"{order[0]}.incomplete-*"))), 1)
+
+    def finished_run(self, run_id, stream):
+        """A run dir of a finished claude process whose record was not written"""
+        out = self.root / run_id / "out"
+        out.mkdir(parents=True)
+        (out / "stream.jsonl").write_text(stream)
+        base = {"run_id": run_id, "case": "2", "timed_out": False, "exit_code": 0, "wall_ms": 21000}
+        (out / "run.json").write_text(json.dumps(base | {"configuration": {"final_answer_guard": None}}))
+        return out
+
+    def test_finished_run_gets_its_record_from_the_stream_without_a_new_answer(self):
+        order = [entry["run_id"] for entry in run_batch.plan(QUESTIONS[:2], ["1", "2"], 2, seed=3)]
+        out = self.finished_run(order[0], FIXTURE.read_text())
+
+        started = self.run_main([])
+
+        self.assertEqual(started, order[1:])
+        record = json.loads((out / "record.json").read_text())
+        self.assertEqual((record["status"], record["wall_ms"]), ("success", 21000))
+        self.assertTrue((out / "answer.md").read_text())
+
+    def test_failed_recording_keeps_the_answer_and_the_batch_goes_on(self):
+        order = [entry["run_id"] for entry in run_batch.plan(QUESTIONS[:2], ["1", "2"], 2, seed=3)]
+        out = self.finished_run(order[0], FIXTURE.read_text().replace('"modelUsage"', '"renamedUsage"'))
+
+        started = self.run_main([])
+
+        self.assertEqual(started, order[1:])
+        self.assertFalse((out / "record.json").exists())
+        self.assertTrue((out / "stream.jsonl").exists())
+        self.assertIn("model_usage_total not read", (self.root / "batch.log").read_text())
+
+    def test_only_environment_failures_run_again(self):
+        order = [entry["run_id"] for entry in run_batch.plan(QUESTIONS[:2], ["1", "2"], 2, seed=3)]
+        records = [
+            {"status": "error", "error_text": "API Error: 529 Overloaded"},
+            {"status": "error", "error_text": "You've hit your session limit"},
+            {"status": "success", "configuration": {"mcp": {"mcpServers": {"doclens": {}}}}},
+            {"status": "timeout"},
+            {"status": "empty_answer"},
+            {"status": "success", "tool_calls": [{"name": "Glob", "is_error": True, "error_text": "Permission denied"}]},
+        ]
+        for run_id, record in zip(order, records):
+            out = self.root / run_id / "out"
+            out.mkdir(parents=True)
+            (out / "record.json").write_text(json.dumps(record))
+
+        started = self.run_main([])
+
+        self.assertEqual(started, order[:3] + order[6:])
+        self.assertEqual(len(list((self.root / ".environment-failures").iterdir())), 3)
+        self.assertEqual(len(list(self.root.glob("*/out/record.json"))), len(order))
 
 
 if __name__ == "__main__":
