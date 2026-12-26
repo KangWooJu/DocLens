@@ -1,6 +1,7 @@
 package io.github.kangwooju.doclens.mcp.search;
 
 import java.nio.file.Path;
+import java.time.Duration;
 
 import io.github.kangwooju.doclens.embedding.onnx.fixture.TinyE5Fixture;
 import io.github.kangwooju.doclens.mcp.global.cache.CacheDirectory;
@@ -112,7 +113,15 @@ public record SearchFixtures(
                         PackInstalls.DEV
                 ),
                 new VersionOrderPolicy()
-        );
+        ) {
+
+            /** 공개 전 조회를 기다리지 않음 */
+            @Override
+            protected Duration readyWait() {
+
+                return Duration.ZERO;
+            }
+        };
         PackVectorStore packVectorStore = new PackVectorStore(properties);
         QueryEmbeddingService queryEmbeddingService = new QueryEmbeddingService(
                 properties,
