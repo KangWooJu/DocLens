@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.kangwooju.doclens.core.pack.dto.PackSection;
 import io.github.kangwooju.doclens.core.pack.fixture.TestPacks;
 import io.github.kangwooju.doclens.mcp.global.response.ToolResponses;
 import io.github.kangwooju.doclens.mcp.global.response.dto.ToolError;
@@ -22,6 +23,7 @@ import io.github.kangwooju.doclens.mcp.global.response.dto.ToolSuccess;
 import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.pack.PackInstalls;
 import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
+import io.github.kangwooju.doclens.mcp.search.SectionPacks;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchRequest;
 import io.github.kangwooju.doclens.mcp.search.dto.SourcePointer;
@@ -102,6 +104,104 @@ class SearchDocsToolTests {
                             .blockIds()
             );
         }
+    }
+
+    @Test
+    @DisplayName("하위 절이 둘 이상 나온 부모의 도입부가 응답 마지막에 오고, 출처 상세 요청에도 유지")
+    void appendsParentIntro() {
+
+        Path sections = cacheRoot
+                .resolve("sections");
+        SectionPacks
+                .install(
+                        sections,
+                        List
+                                .of(SectionPacks
+                                        .document(
+                                                "install",
+                                                List
+                                                        .of(
+                                                                section(
+                                                                        "install",
+                                                                        null,
+                                                                        0,
+                                                                        "Requirements first"
+                                                                ),
+                                                                section(
+                                                                        "gradle",
+                                                                        "install",
+                                                                        1,
+                                                                        "Tool one"
+                                                                ),
+                                                                section(
+                                                                        "maven",
+                                                                        "install",
+                                                                        2,
+                                                                        "Tool two"
+                                                                )
+                                                        )
+                                        ))
+                );
+
+        try (SearchFixtures search = SearchFixtures
+                .over(sections)) {
+            for (boolean provenance : new boolean[] {false, true}) {
+                Map<String, Object> arguments = provenanceArguments(provenance);
+                arguments
+                        .put(
+                                "query",
+                                "tool"
+                        );
+                JsonNode results = json(success(call(
+                        tool(search),
+                        arguments
+                )))
+                        .get("results");
+
+                assertEquals(
+                        3,
+                        results
+                                .size()
+                );
+                assertEquals(
+                        "Requirements first",
+                        results
+                                .get(2)
+                                .get("text")
+                                .asString()
+                );
+                assertEquals(
+                        provenance,
+                        results
+                                .get(2)
+                                .get("attributes")
+                                .has("retrievalMode")
+                );
+            }
+        }
+    }
+
+    // 청크 하나인 절
+    private static PackSection section(
+            String key,
+            String parentKey,
+            int ordinal,
+            String content
+    ) {
+
+        return SectionPacks
+                .section(
+                        key,
+                        parentKey,
+                        ordinal,
+                        List
+                                .of(SectionPacks
+                                        .chunk(
+                                                key,
+                                                0,
+                                                content
+                                        ))
+                );
     }
 
     @Test

@@ -23,10 +23,12 @@ import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.search.SearchFixtures;
 import io.github.kangwooju.doclens.mcp.search.SectionPacks;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
+import io.github.kangwooju.doclens.mcp.search.dto.SearchPage;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchRequest;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionChunk;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionRequest;
 import io.github.kangwooju.doclens.mcp.search.dto.SectionResult;
+import io.github.kangwooju.doclens.mcp.search.service.SearchService;
 
 @DisplayName("문서 절 트리 조회 Facade")
 class SearchFacadeSectionTests {
@@ -59,12 +61,20 @@ class SearchFacadeSectionTests {
                         "guide",
                         1,
                         List
-                                .of(SectionPacks
-                                        .chunk(
-                                                "install",
-                                                0,
-                                                "Install steps"
-                                        ))
+                                .of(
+                                        SectionPacks
+                                                .chunk(
+                                                        "install",
+                                                        0,
+                                                        "Install steps"
+                                                ),
+                                        SectionPacks
+                                                .chunk(
+                                                        "install",
+                                                        1,
+                                                        "Afterwards"
+                                                )
+                                )
                 );
         PackSection gradle = SectionPacks
                 .section(
@@ -345,6 +355,81 @@ class SearchFacadeSectionTests {
     }
 
     @Test
+    @DisplayName("하위 절이 둘 이상 나온 부모의 도입부와 이어지는 순위, 이미 결과에 있거나 하위 절이 하나면 없음")
+    void findsIntroOfParentWithSeveralHits() {
+
+        try (SearchFixtures search = SearchFixtures
+                .over(cacheRoot)) {
+            SearchPage page = page(
+                    search,
+                    "gradle maven",
+                    5
+            );
+            ChunkResult intro = page
+                    .intros()
+                    .getFirst();
+
+            assertEquals(
+                    3,
+                    page
+                            .results()
+                            .size()
+            );
+            assertEquals(
+                    1,
+                    page
+                            .intros()
+                            .size()
+            );
+            assertEquals(
+                    "Install steps",
+                    intro
+                            .text()
+            );
+            assertEquals(
+                    4,
+                    intro
+                            .attributes()
+                            .rank()
+            );
+            assertEquals(
+                    SearchService.PARENT_INTRO,
+                    intro
+                            .attributes()
+                            .retrievalMode()
+            );
+
+            // 부모도 질의에 맞지만 topK 밖
+            assertEquals(
+                    "Install steps",
+                    page(
+                            search,
+                            "gradle java maven part afterwards",
+                            3
+                    )
+                            .intros()
+                            .getFirst()
+                            .text()
+            );
+
+            // 부모 도입부가 이미 결과에 있는 질의, 같은 하위 절의 청크 둘만 나오는 질의
+            for (String query : List
+                    .of(
+                            "gradle maven steps",
+                            "maven"
+                    )) {
+                assertTrue(page(
+                        search,
+                        query,
+                        5
+                )
+                        .intros()
+                        .isEmpty());
+            }
+        }
+    }
+
+    @Test
     @DisplayName("청크 본문 그대로, 기본 변형만 담긴 본문")
     void servesDefaultVariantOnly() {
 
@@ -464,6 +549,22 @@ class SearchFacadeSectionTests {
             String query
     ) {
 
+        return page(
+                search,
+                query,
+                1
+        )
+                .results()
+                .getFirst();
+    }
+
+    // 기본 프로젝트와 버전의 검색 응답
+    private static SearchPage page(
+            SearchFixtures search,
+            String query,
+            int topK
+    ) {
+
         return search
                 .searchFacade()
                 .search(new SearchRequest(
@@ -471,12 +572,10 @@ class SearchFacadeSectionTests {
                         TestPacks.PROJECT,
                         TestPacks.VERSION,
                         null,
-                        1,
+                        topK,
                         List
                                 .of()
-                ))
-                .results()
-                .getFirst();
+                ));
     }
 
     // 기본 프로젝트와 버전의 절 조회 요청

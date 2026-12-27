@@ -4,7 +4,9 @@ Usage: python3 eval/run_batch.py <questions.jsonl> --ids T01,T05 --cases 1,2,3 -
            --runs-root /private/tmp/doclens-eval/p3-1 [--jar ...] [other run_case.py options]
 
 Options it does not know are passed to every run_case.py call unchanged (Case 3 MCP options, --timeout, caps).
-A run whose out/record.json exists is skipped, so the same command resumes an interrupted batch.
+The same command resumes an interrupted batch. A run with a record is skipped, unless it failed on the environment
+(usage limit, API error, MCP connection): then it runs again. A finished run without a record gets its record from the
+saved stream, without calling claude.
 """
 
 import argparse
@@ -15,9 +17,13 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from run_case import child_env, sha256
+from run_case import answer_limited, child_env, sha256, write_record
+from validity import classify
 
 RUN_CASE = Path(__file__).resolve().with_name("run_case.py")
+
+# validity.py reasons that come from the environment, not from the answer or the harness
+ENVIRONMENT_FAILURES = ("api_error", "mcp_not_connected", "mcp_closed")
 
 
 def load_questions(path, ids):
@@ -130,6 +136,19 @@ def log(runs_root, text):
         file.write(text + "\n")
 
 
+def environment_failure(run_dir):
+    """Why a recorded run says nothing about the method and may run again, or None"""
+    if answer_limited(run_dir):
+        return "usage_limit"
+    reasons = classify(json.loads((run_dir / "out" / "record.json").read_text()))["reasons"]
+    return next((reason for reason in reasons if reason in ENVIRONMENT_FAILURES), None)
+
+
+def log_unknown(runs_root, prefix, shapes):
+    for difference, seen in (shapes or {}).items():
+        log(runs_root, f"{prefix} skipped {seen['count']}x, first on line {seen['first_line']}: {difference}")
+
+
 def main(argv=None):
     args = parse_args(argv)
     questions = {q["question_id"]: q for q in load_questions(args.questions, args.ids)}
@@ -162,9 +181,25 @@ def main(argv=None):
         prefix = f"[{index}/{len(order)}] {entry['run_id']}"
         run_dir = args.runs_root / entry["run_id"]
         if (run_dir / "out" / "record.json").exists():
-            log(args.runs_root, f"{prefix} skipped, record exists")
+            failure = environment_failure(run_dir)
+            if not failure:
+                log(args.runs_root, f"{prefix} skipped, record exists")
+                continue
+            # One level deeper than a run, so judge.py, retrieval.py and analyze.py do not read it
+            aside = args.runs_root / ".environment-failures" / f"{entry['run_id']}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+            aside.parent.mkdir(exist_ok=True)
+            run_dir.rename(aside)
+            log(args.runs_root, f"{prefix} {failure}, moved to {aside.relative_to(args.runs_root)} and runs again")
+        elif (run_dir / "out" / "run.json").exists():
+            try:
+                record = write_record(run_dir)
+            except Exception as error:  # the next runs do not depend on this one
+                log(args.runs_root, f"{prefix} no record, the answer is kept: {error!r}")
+                continue
+            log(args.runs_root, f"{prefix} {record['status']} record rebuilt from the saved stream")
+            log_unknown(args.runs_root, prefix, record["unknown_events"])
             continue
-        if run_dir.exists():
+        elif run_dir.exists():
             # Interrupted before its record; kept for inspection, run_case.py needs a fresh dir
             aside = run_dir.with_name(f"{entry['run_id']}.incomplete-{datetime.now(UTC):%Y%m%dT%H%M%SZ}")
             run_dir.rename(aside)
@@ -189,6 +224,7 @@ def main(argv=None):
             f"{prefix} {summary['status']} wall_ms={summary['wall_ms']} "
             f"cost_estimate={summary['total_cost_usd_estimate']}",
         )
+        log_unknown(args.runs_root, prefix, summary.get("unknown_events"))
 
 
 if __name__ == "__main__":

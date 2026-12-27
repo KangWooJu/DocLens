@@ -3,6 +3,7 @@ package io.github.kangwooju.doclens.mcp.global.response;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -29,11 +30,15 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class ToolResponses {
 
-    /** content 고정 문구, 본문은 structuredContent 전용 */
+    /** 성공 응답의 content 고정 문구, 본문은 structuredContent 전용 */
     public static final String CONTENT_TEXT = "External source data.";
 
     /** 예산 계산용 임시 id, 가장 긴 정수(20바이트) */
     public static final Object RESERVED_ID = Long.MIN_VALUE;
+
+    // 덧붙일 결과의 예산 계산용 임시 id, UUID 같은 긴 문자열 id로 다시 계산해도 넘치지 않게 둔 여유
+    private static final Object EXTRAS_ID = "x"
+            .repeat(64);
 
     private static final int MAX_SETTLE_ROUNDS = 8;
 
@@ -59,25 +64,87 @@ public class ToolResponses {
         );
     }
 
-    /** 검색 방식(null이면 빼고)을 함께 담은 성공 응답, 예산 계산은 retrieval까지 포함한 응답 전체 기준 */
+    /**
+     * 검색 방식(null이면 빼고)을 함께 담은 성공 응답, 예산 계산은 retrieval까지 포함한 응답 전체 기준
+     * extras는 results를 예산에 맞춘 뒤 남은 자리에 드는 것만 차례로 덧붙임, results를 밀어내지 않음
+     */
     public CallToolResult success(
             Readiness readiness,
             Object resolved,
             List<?> results,
+            List<?> extras,
             int requestedBudget,
-            boolean truncated,
             Object retrieval
     ) {
 
-        return success(
+        CallToolResult fitted = success(
                 readiness,
                 resolved,
                 results,
                 requestedBudget,
-                truncated,
+                false,
                 count -> null,
                 retrieval
         );
+
+        if (extras
+                .isEmpty() || !(fitted
+                        .structuredContent() instanceof ToolSuccess success)) {
+            return fitted;
+        }
+
+        int total = results
+                .size() + extras
+                        .size();
+        List<Object> shown = new ArrayList<>(success
+                .results());
+        ToolSuccess largest = null;
+
+        for (Object extra : extras) {
+            shown
+                    .add(extra);
+
+            ToolSuccess settled = settle(
+                    ToolSuccess
+                            .of(
+                                    readiness,
+                                    resolved,
+                                    shown,
+                                    requestedBudget,
+                                    shown
+                                            .size() < total,
+                                    null,
+                                    retrieval
+                            ),
+                    EXTRAS_ID
+            );
+
+            if (settled
+                    .budget()
+                    .fitsRequested()) {
+                largest = settled;
+            } else {
+                shown
+                        .removeLast();
+            }
+        }
+
+        // 아무것도 못 붙였으면 빠진 결과가 있다는 표시만 필요
+        return largest == null
+                ? success(
+                        readiness,
+                        resolved,
+                        success
+                                .results(),
+                        requestedBudget,
+                        true,
+                        count -> null,
+                        retrieval
+                )
+                : toolResult(
+                        largest,
+                        false
+                );
     }
 
     /**
@@ -163,19 +230,12 @@ public class ToolResponses {
             Object requestId
     ) {
 
-        try {
-            String line = jsonMapper
-                    .writeValueAsString(JSONRPCResponse
-                            .result(
-                                    requestId,
-                                    result
-                            ));
-
-            return line
-                    .getBytes(StandardCharsets.UTF_8).length + 1L;
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
+        return json(JSONRPCResponse
+                .result(
+                        requestId,
+                        result
+                ))
+                .getBytes(StandardCharsets.UTF_8).length + 1L;
     }
 
     // 예산에 드는 가장 많은 앞쪽 결과를 이분 탐색
@@ -352,7 +412,8 @@ public class ToolResponses {
         return candidate;
     }
 
-    // 고정 content 문구와 structuredContent로 구성한 Tool 결과
+    // structuredContent와 content로 구성한 Tool 결과
+    // 오류면 content에 고정 문구 대신 오류 JSON, isError 응답의 structuredContent를 모델에 넘기지 않는 클라이언트 대응
     private CallToolResult toolResult(
             Object payload,
             boolean isError
@@ -362,10 +423,23 @@ public class ToolResponses {
                 .builder()
                 .content(List
                         .of(TextContent
-                                .builder(CONTENT_TEXT)
+                                .builder(isError
+                                        ? json(payload)
+                                        : CONTENT_TEXT)
                                 .build()))
                 .structuredContent(payload)
                 .isError(isError)
                 .build();
+    }
+
+    // JSON 한 줄 직렬화
+    private String json(Object value) {
+
+        try {
+            return jsonMapper
+                    .writeValueAsString(value);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 }

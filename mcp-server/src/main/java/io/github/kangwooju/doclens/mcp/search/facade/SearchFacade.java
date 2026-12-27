@@ -11,6 +11,7 @@ import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.github.kangwooju.doclens.mcp.pack.dto.InstalledPack;
 import io.github.kangwooju.doclens.mcp.pack.dto.ResolvedPack;
 import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
+import io.github.kangwooju.doclens.mcp.pack.store.InstalledPackStore.PackSnapshot;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkHit;
 import io.github.kangwooju.doclens.mcp.search.dto.ChunkResult;
 import io.github.kangwooju.doclens.mcp.search.dto.SearchPage;
@@ -36,7 +37,7 @@ public class SearchFacade {
     private final QueryEmbeddingService queryEmbeddingService;
 
     /**
-     * 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개 전이나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND
+     * 요청한 프로젝트와 버전의 Pack 검색, 스냅숏 공개를 기다린 뒤에도 없거나 설치 Pack이 없으면 NOT_READY, 맞는 Pack이 없으면 NOT_FOUND
      * 검색 방식은 DOCLENS_SEARCH_MODE와 그 Pack의 벡터 상태로 정함
      */
     public SearchPage search(SearchRequest request) {
@@ -55,10 +56,11 @@ public class SearchFacade {
                         request
                                 .query()
                 );
-        List<ChunkHit> hits = searchService
+        PackSnapshot snapshot = installedPackService
+                .snapshot();
+        List<ChunkHit> ranked = searchService
                 .candidates(
-                        installedPackService
-                                .snapshot(),
+                        snapshot,
                         pack,
                         request
                                 .query(),
@@ -66,37 +68,60 @@ public class SearchFacade {
                                 .documentTypes(),
                         plan
                                 .vectorQuery()
-                );
-        int count = Math
-                .min(
-                        request
-                                .topK(),
-                        hits
-                                .size()
-                );
-        List<ChunkResult> results = IntStream
-                .range(
-                        0,
-                        count
                 )
-                .mapToObj(index -> ChunkResult
-                        .from(
-                                hits
-                                        .get(index),
-                                index + 1,
-                                pack
-                        ))
+                .stream()
+                .limit(request
+                        .topK())
                 .toList();
+        List<ChunkHit> intros = searchService
+                .parentIntros(
+                        snapshot,
+                        pack,
+                        ranked
+                );
 
         return new SearchPage(
                 installedPackService
                         .readiness(),
                 ResolvedPack
                         .from(pack),
-                results,
+                results(
+                        ranked,
+                        1,
+                        pack
+                ),
+                results(
+                        intros,
+                        ranked
+                                .size() + 1,
+                        pack
+                ),
                 plan
                         .retrieval()
         );
+    }
+
+    // firstRank부터 순위를 매긴 결과 목록
+    private static List<ChunkResult> results(
+            List<ChunkHit> hits,
+            int firstRank,
+            InstalledPack pack
+    ) {
+
+        return IntStream
+                .range(
+                        0,
+                        hits
+                                .size()
+                )
+                .mapToObj(index -> ChunkResult
+                        .from(
+                                hits
+                                        .get(index),
+                                firstRank + index,
+                                pack
+                        ))
+                .toList();
     }
 
     /**

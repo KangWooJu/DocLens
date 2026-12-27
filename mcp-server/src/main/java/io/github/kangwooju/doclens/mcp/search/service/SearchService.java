@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,12 @@ public class SearchService {
 
     /** 후보 최대 개수 */
     public static final int CANDIDATE_CAP = 50;
+
+    /** 검색 순위가 아니라 부모 도입부로 붙인 행의 검색 방식 */
+    public static final String PARENT_INTRO = "PARENT_INTRO";
+
+    // 부모 도입부를 붙이는 최소 하위 절 수
+    private static final int MIN_SIBLINGS = 2;
 
     // RRF 순위 상수
     private static final int RRF_K = 60;
@@ -102,6 +109,78 @@ public class SearchService {
         } catch (SQLException exception) {
             throw new IllegalStateException(
                     "search failed in pack " + pack
+                            .packId(),
+                    exception
+            );
+        }
+    }
+
+    /**
+     * 하위 절이 MIN_SIBLINGS개 이상 나왔고 자신은 결과에 없는 부모 절의 첫 청크, 그 하위 절이 처음 나온 순서
+     * 순위를 매기지 않은 행이라 점수는 null, 식별자 일치는 false
+     * 하위 절끼리 자리를 채워 전제 조건이 적힌 도입부가 결과에서 밀리는 경우 대응
+     */
+    public List<ChunkHit> parentIntros(
+            PackSnapshot snapshot,
+            InstalledPack pack,
+            List<ChunkHit> shown
+    ) {
+
+        Map<String, Set<String>> children = new LinkedHashMap<>();
+
+        shown
+                .stream()
+                .filter(hit -> hit
+                        .parentSectionId() != null)
+                .forEach(hit -> children
+                        .computeIfAbsent(
+                                hit
+                                        .parentSectionId(),
+                                parent -> new HashSet<>()
+                        )
+                        .add(hit
+                                .sectionId()));
+        shown
+                .forEach(hit -> children
+                        .remove(hit
+                                .sectionId()));
+
+        List<String> parents = children
+                .entrySet()
+                .stream()
+                .filter(entry -> entry
+                        .getValue()
+                        .size() >= MIN_SIBLINGS)
+                .map(Map.Entry::getKey)
+                .toList();
+
+        if (parents
+                .isEmpty()) {
+            return List
+                    .of();
+        }
+
+        try {
+            return snapshot
+                    .read(
+                            pack,
+                            connection -> chunkSearchRepository
+                                    .findFirstChunks(
+                                            connection,
+                                            parents
+                                    )
+                    )
+                    .stream()
+                    .map(hit -> hit
+                            .ranked(
+                                    null,
+                                    null,
+                                    PARENT_INTRO
+                            ))
+                    .toList();
+        } catch (SQLException exception) {
+            throw new IllegalStateException(
+                    "parent section read failed in pack " + pack
                             .packId(),
                     exception
             );

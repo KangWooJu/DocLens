@@ -36,22 +36,23 @@ DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 Reference 문서�
 
 | 같은 질문, 같은 모델 | 웹 조사 | DocLens | 차이 |
 |---|---:|---:|---:|
-| 답변당 시간 | 29.3초 | **21.0초** | −28% |
-| 답변당 입력 토큰 | 106,258 | **95,275** | −10% |
-| 답변당 API 환산 비용 | **$0.082** | $0.108 | +31% |
-| 답변 점수(0~1) | 0.975 | 0.960 | −0.015 |
+| 답변당 시간 | 29.5초 | **21.1초** | −29% |
+| 답변당 입력 토큰 | 110,630 | **75,011** | −32% |
+| 답변당 API 환산 비용 | **$0.083** | $0.112 | +35% |
+| 답변 점수(0~1) | 0.978 | 0.983 | +0.005 |
 
-<sub>질문 16개를 양쪽에서 5번씩 실행한 평균. DocLens v1.3.0, Claude Code와 Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-25 측정.</sub>
+<sub>질문 16개를 양쪽에서 5번씩 실행한 평균. DocLens v1.4.0, Claude Code와 Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-27 측정.</sub>
 
 <details>
 <summary><b>측정 방법과 이 결과로 알 수 없는 것</b></summary>
 
 - **구성.** 웹 조사는 `WebSearch`와 `WebFetch`를 썼습니다. DocLens는 Agent Skill을 썼고, 이 Skill은 질문당 웹 검색 1회와 공식 웹 페이지 2회까지 쓸 수 있습니다. 실행 순서는 무작위입니다. 입력 토큰에는 `WebFetch`가 다른 모델에 넘기는 페이지도 들어갑니다.
 - **채점.** LLM 채점자(Claude Opus 5.5, 2회)가 어느 쪽 답인지 모르는 상태에서 정해 둔 항목으로 채점했습니다.
-- **95% 신뢰구간**(질문 단위 bootstrap): 시간 −10.1~−6.2초, 입력 토큰 −20,403~−1,664, 비용 +$0.022~+$0.030, 점수 −0.065~0.022.
-- **더 빠르지만 더 싸지는 않습니다.** 줄어든 토큰은 `WebFetch`가 더 저렴한 다른 모델에 넘기는 페이지입니다. 답변하는 모델이 직접 읽은 입력은 DocLens가 답변당 93,576토큰으로 웹 조사의 48,075토큰보다 많습니다.
-- **답이 더 좋아진 것은 아닙니다.** 평균 점수는 비슷했지만, DocLens 답변 80개 중 4개에 심각한 오류가 표시됐고(3개는 채점 2회 모두) 5개는 버전을 섞었습니다. 웹 조사에는 둘 다 없었습니다. 확인되지 않은 것으로 표시된 문장은 DocLens가 답변당 1.4개로 웹 조사의 3.6개보다 적었습니다.
-- **이전보다 절감 폭이 줄었습니다.** 2026-12-08에 BM25 검색과 이전 Claude Code로 같은 비교를 했을 때는 시간이 40%, 입력 토큰이 46% 적었고 비용은 같았습니다. 그 뒤 웹 조사가 질문당 여는 페이지가 5.5개에서 2.0개로 줄었고 시간도 절반 이하가 됐습니다. 원인은 확인하지 못했습니다.
+- **95% 신뢰구간**(질문 단위 bootstrap): 시간 −10.6~−6.3초, 입력 토큰 −49,520~−21,003, 비용 +$0.023~+$0.035, 점수 −0.025~0.039.
+- **더 빠르지만 더 싸지는 않습니다.** 줄어든 토큰은 `WebFetch`가 더 저렴한 다른 모델에 넘기는 페이지입니다. 답변하는 모델이 직접 읽은 입력은 DocLens가 답변당 69,395토큰으로 웹 조사의 50,763토큰보다 많습니다.
+- **답이 더 좋아진 것은 아닙니다.** 평균 점수는 비슷했고, 심각한 오류가 표시된 답변은 양쪽 모두 없었습니다. DocLens는 질문 16개 중 2개에서 점수가 더 높았고 1개에서 더 낮았습니다(0.725, 웹 조사 0.875). 확인되지 않은 것으로 표시된 문장은 DocLens가 답변당 1.5개로 웹 조사의 3.6개보다 적었습니다.
+- **처음 보는 질문으로 잰 것이 아닙니다.** 같은 질문 16개를 먼저 돌려 찾은 문제를 이 버전에서 고쳤으므로, 다른 질문에서는 결과가 더 나쁠 수 있습니다. v1.3.0에서는 DocLens 답변 80개 중 4개에 심각한 오류가 있었고, 시간은 28%, 입력 토큰은 10% 적었습니다.
+- **이전보다 절감 폭이 줄었습니다.** 2026-12-08에 BM25 검색과 이전 Claude Code로 같은 비교를 했을 때는 시간이 40%, 입력 토큰이 46% 적었고 비용은 같았습니다. 그 뒤 웹 조사가 질문당 여는 페이지가 5.5개에서 2.1개로 줄었고 시간도 절반 이하가 됐습니다. 원인은 확인하지 못했습니다.
 - **범위가 좁습니다.** 에이전트 하나, 모델 하나, 버전 하나입니다. 측정 도구는 [`eval/`](eval/README.md)에 있고, 최종 질문과 실행 원자료는 공개하지 않았습니다.
 
 </details>
@@ -253,10 +254,10 @@ source: https://github.com/spring-projects/spring-boot/blob/634e6fd…/actuator/
 
 Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md)이며, 에이전트에게 다음을 지시합니다.
 
-- **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전이 설치됐는지 확인합니다. 다른 버전으로 바꾸지 않습니다.
-- **검색.** `search_docs`로 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
+- **버전 확인.** 질문 내용에 따라 Spring Boot와 Spring Framework 중 하나를 고르고, Gradle이나 Maven 빌드에서 그 프로젝트의 버전을 읽어 그 정확한 버전만 검색합니다. 설치돼 있지 않으면 그렇다고 알립니다. 다른 버전으로 바꾸지 않습니다.
+- **검색.** 질문을 확인할 점으로 나눠 `search_docs`로 한꺼번에 찾고 `get_document_section`으로 넓혀 읽습니다. 질문 하나에 두 Tool을 합쳐 6회, 추정 토큰 합 24,000에서 멈춥니다.
 - **인용.** 주장마다 URL, 제목 경로, 버전을 적습니다.
-- **확인되지 않은 내용.** 답에 필요 없으면 빼고, 결론이 기대면 공식 출처에서만 웹으로 확인합니다(질문당 `WebSearch` 1회, `WebFetch` 2회). 그래도 남으면 답 끝의 "Further lookups" 목록에 적습니다.
+- **확인되지 않은 내용.** 답에 필요 없으면 빼고, 결론이 기대거나 직접 물어본 내용이면 공식 출처에서만 웹으로 확인합니다(질문당 `WebSearch` 1회, `WebFetch` 2회). 그래도 남으면 답 끝의 "Further lookups" 목록에 적습니다.
 - **사용량.** 답의 마지막 두 줄에 DocLens와 웹 호출 수를 적습니다.
 
 이 상한은 프롬프트의 지시입니다. 강제하려면 Claude Code hook을 따로 둡니다.
@@ -271,7 +272,7 @@ Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.3.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.4.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -294,7 +295,8 @@ plugin으로 설치했다면 따로 설정할 것이 없습니다. 서버가 제
 - `get_document_section`은 절과 그 하위 절 전체를 문서 순서로 돌려주고, 예산을 넘으면 뒤에서부터 절 단위로 빼고 `nextFromOrdinal`을 줍니다. 이 값을 `fromOrdinal`로 넘기면 이어 읽습니다. `search_docs` 결과마다 `parentSectionId`(최상위 절이면 null)가 있어, 하위 절이 없는 절에서 찾은 결과를 부모 절 트리로 넓힐 수 있습니다.
 - 두 Tool 모두 `includeSourcePointer`(boolean, 기본 `false`)를 받습니다. `true`가 아니면 `citation.sourcePointer`(블록별 DOM 경로와 문자 위치)는 빈 목록입니다.
 - 두 Tool 모두 `includeProvenance`(boolean, 기본 `false`)도 받습니다. `true`가 아니면 결과마다 `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId`, `checksum` 필드를 뺍니다(null이 아니라 필드 없음). `search_docs` 결과는 `attributes.chunkId`(결과 `id`와 같음), `lexicalScore`, `vectorScore`, `rrfScore`, `retrievalMode`도 빼고, `get_document_section` 청크는 `chunkId`를 뺍니다. 최상위 `resolved`에는 Pack, Build, checksum이 그대로 있습니다.
-- `budget.estimatedTokens`와 `truncated`는 인용을 포함한 JSON-RPC 응답 한 줄 전체 기준입니다. `search_docs`의 `truncated: true`는 `topK` 결과 일부가 예산에 들어가지 않았다는 뜻입니다.
+- `search_docs`의 `topK` 결과에 같은 절의 하위 절이 둘 이상 있고 그 절 자신은 없으면, 그 절의 첫 청크를 뒤에 덧붙입니다. 그래서 응답이 `topK`개를 넘을 수 있습니다. `includeProvenance`를 켜면 이런 결과의 `retrievalMode`는 `PARENT_INTRO`이고 점수는 없습니다. 다른 결과를 담고 남은 예산에 들어갈 때만 붙습니다.
+- `budget.estimatedTokens`와 `truncated`는 인용을 포함한 JSON-RPC 응답 한 줄 전체 기준입니다. `search_docs`의 `truncated: true`는 결과 일부가 예산에 들어가지 않았다는 뜻입니다.
 - Pack은 시작할 때 한 번 읽으므로 새 발행을 쓰려면 서버를 다시 시작합니다.
 
 </details>
@@ -307,7 +309,7 @@ plugin으로 설치했다면 따로 설정할 것이 없습니다. 서버가 제
 공개 Pack은 이 저장소의 GitHub Release로 배포합니다(아래 공개 채널, 자격 증명 없음). 서버는 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치할 수도 있고, 직접 설치해도 됩니다. 서버 jar는 [최신 릴리스](https://github.com/KangWooJu/DocLens/releases/latest)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.3.0
+version=1.4.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS
@@ -357,7 +359,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    서버는 시작할 때 두 hash를 확인합니다. 모델이 없거나 파일이 다르거나 벡터 없이 만든 Pack이면 그 Pack은 BM25로 답하고 서버는 그대로 `READY`가 됩니다. `get_status`는 `search.modeRequested`와 Build별 `modeEffective`, `reason`(`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`)을 보여 주고, 요청과 다르게 답한 `search_docs` 응답에는 같은 사유의 `retrieval`이 붙습니다. BM25만 쓰려면 `DOCLENS_SEARCH_MODE=bm25`를 지정합니다. 서버는 ONNX Runtime을 올리기 전에 `ORT_DISABLE_TELEMETRY=1`을 스스로 설정합니다. 벡터가 있는 `spring-boot` `4.1.2` Pack에서(macOS, 2026-12-09 측정) `hybrid`는 상주 메모리를 약 680 MiB 늘렸고 `READY`를 1.9초에서 4.2초로 늦췄습니다.
 
-   이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고 나머지 Tool은 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다. 시작할 때 packId가 다른 설치 Pack은 병렬로 확인합니다. 전체 확인을 통과한 Pack 옆에는 출시 빌드가 `validated.json`(파일 sha256과 서버 버전)을 씁니다. 같은 출시 버전의 다음 시작은 sha256과 파일 이름 대조는 그대로 하고, 기록이 맞으면 내용 확인을 건너뜁니다. 새 출시 버전, 바뀐 파일, 없거나 깨진 기록이면 다시 전체 확인을 합니다.
+   이 설정은 서버의 환경 변수에서만 읽습니다. 에이전트가 서버를 띄우는 디렉터리의 `application.*`, `config/`, `.env` 파일은 읽지 않습니다. 서버는 `initialize`에 바로 응답합니다. 갱신이 끝날 때까지 `get_status`는 `CHECKING`, `DOWNLOADING`, `VERIFYING`을 보여 주고, 나머지 Tool은 최대 30초까지 응답을 미루다가 그래도 준비되지 않으면 `NOT_READY`를 돌려줍니다. 설치된 번호부터 위로 불변 publication manifest를 처음 없는 번호까지 읽고, 가장 새 Pack 하나만 `<cache>/tmp`로 받아 크기, sha256, 내용을 확인한 뒤 `packs/<packId>/<buildId>/`로 옮기고 마지막에 `publication.json`을 씁니다. 그러면 `get_status`가 `READY`, `CURRENT`가 됩니다. 시작할 때 packId가 다른 설치 Pack은 병렬로 확인합니다. 전체 확인을 통과한 Pack 옆에는 출시 빌드가 `validated.json`(파일 sha256과 서버 버전)을 씁니다. 같은 출시 버전의 다음 시작은 sha256과 파일 이름 대조는 그대로 하고, 기록이 맞으면 내용 확인을 건너뜁니다. 새 출시 버전, 바뀐 파일, 없거나 깨진 기록이면 다시 전체 확인을 합니다.
 
    실패하면(망, 권한, 잘못된 manifest나 Pack, 시간 상한) 설치된 것을 바꾸지 않고 있는 Pack으로 시작합니다. 결과는 `READY_STALE`과 `UPDATE_FAILED`, 캐시가 비어 있으면 `NOT_READY`와 `UPDATE_FAILED`입니다. 이유는 `<cache>/update-state.json`(`errorCode`)과 `<cache>/logs/server.log`에 있습니다. 다른 서버 프로세스가 상한을 넘겨 `<cache>/install.lock`을 쥐고 있으면 이번 시작은 갱신을 건너뜁니다(`STALE_SOURCE`). 옛 Build는 디스크에 남습니다.
 

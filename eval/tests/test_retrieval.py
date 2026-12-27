@@ -59,6 +59,11 @@ class RetrievalTests(unittest.TestCase):
             ("get_document_section", 1),
         ])
 
+    def test_event_with_a_string_message_is_skipped(self):
+        refused = {"type": "system", "subtype": "permission_denied", "message": "Permission to use Glob has been denied."}
+
+        self.assertEqual(diagnose([refused, *EVENTS], RUBRIC), diagnose(EVENTS, RUBRIC))
+
     def test_no_pack_fact_gives_null_with_reason(self):
         report = diagnose(EVENTS, {"question_id": "X02", "facts": RUBRIC["facts"][3:], "mandatory": []})
 

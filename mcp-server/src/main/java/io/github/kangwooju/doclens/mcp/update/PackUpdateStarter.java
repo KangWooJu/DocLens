@@ -9,6 +9,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import io.github.kangwooju.doclens.mcp.notice.resource.NoticesResource;
+import io.github.kangwooju.doclens.mcp.pack.service.InstalledPackService;
 import io.github.kangwooju.doclens.mcp.update.facade.PackUpdateFacade;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncResourceSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -27,6 +28,8 @@ public class PackUpdateStarter implements AutoCloseable {
     private static final long SHUTDOWN_WAIT_SECONDS = 10;
 
     private final PackUpdateFacade packUpdateFacade;
+
+    private final InstalledPackService installedPackService;
 
     private final NoticesResource noticesResource;
 
@@ -57,6 +60,10 @@ public class PackUpdateStarter implements AutoCloseable {
                                         "pack update failed",
                                         exception
                                 );
+                    } finally {
+                        // 공개를 마쳤으면 바뀌는 것 없음
+                        installedPackService
+                                .abandon();
                     }
                 });
     }

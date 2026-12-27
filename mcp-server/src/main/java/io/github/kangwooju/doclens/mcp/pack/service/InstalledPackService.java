@@ -1,11 +1,14 @@
 package io.github.kangwooju.doclens.mcp.pack.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.stereotype.Service;
@@ -24,7 +27,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * 설치 Pack 스냅숏 공개와 조회, 준비 상태 판정
- * 공개 전 조회는 NOT_READY, 갱신 대상 packId별 결과를 합쳐 READY, READY_STALE, NOT_READY
+ * 공개 전 조회는 공개를 기다리고 상한을 넘으면 NOT_READY, 갱신 대상 packId별 결과를 합쳐 READY, READY_STALE, NOT_READY
  */
 @Service
 @RequiredArgsConstructor
@@ -35,9 +38,16 @@ public class InstalledPackService implements AutoCloseable {
             .of(PackCapability.BM25
                     .name());
 
+    /** 공개 전 조회가 기다리는 상한, MCP 클라이언트의 흔한 요청 제한 60초보다 짧게 둔 값 */
+    public static final Duration DEFAULT_READY_WAIT = Duration
+            .ofSeconds(30);
+
     private final InstalledPackStore installedPackStore;
 
     private final VersionOrderPolicy versionOrderPolicy;
+
+    // 공개, 준비 실패, 닫기 중 먼저 온 것에 열리는 문
+    private final CountDownLatch settled = new CountDownLatch(1);
 
     // 닫은 뒤의 빈 표시 스냅숏, 공개를 막고 NOT_READY로 응답
     private static final PackSnapshot CLOSED = PackSnapshot
@@ -131,6 +141,9 @@ public class InstalledPackService implements AutoCloseable {
                             ? "pack service is closed"
                             : "pack snapshot is already published");
         }
+
+        settled
+                .countDown();
     }
 
     /** 스냅숏 공개 여부 */
@@ -146,8 +159,24 @@ public class InstalledPackService implements AutoCloseable {
                 .get();
     }
 
-    /** 공개한 스냅숏, 공개 전이면 NOT_READY */
+    // 공개 전 조회가 기다리는 상한
+    protected Duration readyWait() {
+
+        return DEFAULT_READY_WAIT;
+    }
+
+    /** 스냅숏을 공개하지 못한 채 준비가 끝남, 기다리는 조회를 바로 NOT_READY로 끝냄 */
+    public void abandon() {
+
+        progress(Readiness.NOT_READY);
+        settled
+                .countDown();
+    }
+
+    /** 공개한 스냅숏, 공개 전이면 상한까지 기다리고 그래도 없으면 NOT_READY */
     public PackSnapshot snapshot() {
+
+        awaitSettled();
 
         PackSnapshot snapshot = current();
 
@@ -427,12 +456,32 @@ public class InstalledPackService implements AutoCloseable {
                 .orElse(null);
     }
 
+    // 공개나 준비 실패까지 상한 안에서 대기, 중단되면 중단 표시만 되돌림
+    private void awaitSettled() {
+
+        try {
+            settled
+                    .await(
+                            readyWait()
+                                    .toMillis(),
+                            TimeUnit.MILLISECONDS
+                    );
+        } catch (InterruptedException exception) {
+            Thread
+                    .currentThread()
+                    .interrupt();
+        }
+    }
+
     /** 빈 표시 스냅숏으로 바꿔 새 조회와 공개를 막은 뒤 공개한 스냅숏의 Reader 닫기 */
     @Override
     public void close() {
 
         PackSnapshot snapshot = published
                 .getAndSet(CLOSED);
+
+        settled
+                .countDown();
 
         if (snapshot != null) {
             snapshot

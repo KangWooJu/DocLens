@@ -48,6 +48,7 @@ USAGE_LIMIT = re.compile(
     re.IGNORECASE,
 )
 USAGE_LIMIT_EXIT = 75
+LIMIT_NOTICE = re.compile(r"hit your (?:\w+ )*limit|usage limit reached|API Error: 429", re.IGNORECASE)
 
 # Project file the skills read the Spring Boot version from
 BUILD_FILE = 'plugins {{\n    id("org.springframework.boot") version "{version}"\n}}\n'
@@ -404,6 +405,41 @@ def run(cmd, cwd, env, out, timeout):
     return round((time.monotonic() - started) * 1000), timed_out, code
 
 
+def answer_limited(run_dir):
+    """True when the answer run failed on a usage limit, 429 or rate limit (result text, stderr or a short answer)"""
+    out = run_dir / "out"
+    record = json.loads((out / "record.json").read_text()) if (out / "record.json").exists() else {}
+    if record.get("status") == "success":
+        # Only the CLI's own limit notice returned as the answer: short, no link, never in a real answer
+        answer = (out / "answer.md").read_text() if (out / "answer.md").exists() else ""
+        return len(answer) < 400 and "http" not in answer and bool(LIMIT_NOTICE.search(answer))
+    texts = [record.get("error_text") or ""]
+    if (out / "stderr.txt").exists():
+        texts.append((out / "stderr.txt").read_text(errors="replace"))
+    return any(USAGE_LIMIT.search(text) for text in texts)
+
+
+def write_record(run_dir):
+    """out/record.json from out/run.json and the saved stream; never calls claude, so a failed recording can be redone"""
+    out = Path(run_dir) / "out"
+    base = json.loads((out / "run.json").read_text())
+    summary = summarize(out / "stream.jsonl", CASES[base["case"]])
+    if summary["recording_errors"]:
+        raise ValueError(f"recording failed, the stream is kept: {'; '.join(summary['recording_errors'][:3])}")
+    if base["timed_out"]:
+        summary["status"] = "timeout"
+    elif summary["status"] == "instrumentation_error":
+        summary["status_detail"] = f"claude exit code {base['exit_code']}"
+    record = {
+        **base,
+        **summary,
+        "final_answer_guard": guard_state(out) if base["configuration"]["final_answer_guard"] else None,
+        "hook_state": hook_state(out) if base["case"] in ARMS else None,
+    }
+    (out / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    return record
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--case", choices=CASES, required=True)
@@ -501,11 +537,6 @@ def main(argv=None):
     wall_ms, timed_out, code = run(cmd, run_dir / "project", env, out, args.timeout)
 
     spec = CASES[args.case]
-    summary = summarize(out / "stream.jsonl", spec)
-    if timed_out:
-        summary["status"] = "timeout"
-    elif summary["status"] == "instrumentation_error":
-        summary["status_detail"] = f"claude exit code {code}"
     configuration = {
         "model": args.model,
         "claude_version": version.stdout.strip() or None,
@@ -532,7 +563,7 @@ def main(argv=None):
         "timeout_s": args.timeout,
         "config_dir": env["CLAUDE_CONFIG_DIR"],
     }
-    record = {
+    base = {
         "run_id": run_id,
         "question_id": args.question_id,
         "case": args.case,
@@ -552,12 +583,12 @@ def main(argv=None):
             "stream_times": str(out / "stream-times.jsonl"),
             "stderr": str(out / "stderr.txt"),
         },
-        **summary,
-        "final_answer_guard": guard_state(out) if args.final_answer_guard else None,
-        "hook_state": hook_state(out) if args.case in ARMS else None,
     }
-    (out / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
-    print(json.dumps({key: record[key] for key in ("run_id", "status", "wall_ms", "total_cost_usd_estimate")}))
+    # Written before the stream is read: the answer is not asked for again when only the recording fails
+    (out / "run.json").write_text(json.dumps(base, indent=2, ensure_ascii=False) + "\n")
+    record = write_record(run_dir)
+    keys = ("run_id", "status", "wall_ms", "total_cost_usd_estimate", "unknown_events")
+    print(json.dumps({key: record[key] for key in keys}))
     print(out / "record.json")
 
 

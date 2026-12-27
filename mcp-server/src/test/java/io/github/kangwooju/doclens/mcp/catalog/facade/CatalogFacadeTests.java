@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -263,7 +264,15 @@ class CatalogFacadeTests {
                         PackInstalls.DEV
                 ),
                 new VersionOrderPolicy()
-        );
+        ) {
+
+            // 공개 전 조회를 기다리지 않음
+            @Override
+            protected Duration readyWait() {
+
+                return Duration.ZERO;
+            }
+        };
     }
 
     // 프로젝트, 버전, buildId를 지정한 Pack 설치

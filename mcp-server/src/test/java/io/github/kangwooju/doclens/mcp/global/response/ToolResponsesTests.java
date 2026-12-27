@@ -24,6 +24,7 @@ import io.github.kangwooju.doclens.mcp.global.response.type.ToolErrorCode;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import tools.jackson.databind.json.JsonMapper;
 
 @DisplayName("Tool 응답 조립")
@@ -164,6 +165,34 @@ class ToolResponsesTests {
     }
 
     @Test
+    @DisplayName("오류 응답 content의 오류 코드와 최소 예산, 성공 응답 content의 고정 문구")
+    void putsErrorReasonInContentText() {
+
+        assertEquals(
+                "{\"schemaVersion\":1,\"status\":\"ERROR\",\"code\":\"NOT_READY\"}",
+                contentText(toolResponses
+                        .error(ToolError
+                                .of(ToolErrorCode.NOT_READY)))
+        );
+        assertTrue(contentText(toolResponses
+                .error(ToolError
+                        .budgetTooSmall(5120)))
+                .contains("\"minBudget\":5120"));
+        assertEquals(
+                ToolResponses.CONTENT_TEXT,
+                contentText(toolResponses
+                        .success(
+                                Readiness.READY,
+                                null,
+                                List
+                                        .of(),
+                                Budget.DEFAULT,
+                                false
+                        ))
+        );
+    }
+
+    @Test
     @DisplayName("첫 결과도 넘치는 응답의 BUDGET_TOO_SMALL과 최소 예산")
     void rejectsOversizedResultWithMinimumBudget() {
 
@@ -221,6 +250,151 @@ class ToolResponsesTests {
                 .isError());
         assertTrue(justBelow
                 .isError());
+    }
+
+    @Test
+    @DisplayName("덧붙일 결과는 남은 예산에 드는 것만 추가, 앞쪽 결과 유지, 빠진 것이 있으면 truncated")
+    void fillsLeftoverBudgetWithExtras() {
+
+        Map<String, String> big = text(
+                "x",
+                400
+        );
+        Map<String, String> small = text(
+                "y",
+                30
+        );
+        ToolSuccess filled = withExtras(
+                List
+                        .of(
+                                big,
+                                big,
+                                big
+                        ),
+                List
+                        .of(
+                                big,
+                                small
+                        )
+        );
+
+        assertEquals(
+                List
+                        .of(
+                                big,
+                                big,
+                                small
+                        ),
+                filled
+                        .results()
+        );
+        assertTrue(filled
+                .truncated());
+        assertTrue(filled
+                .budget()
+                .fitsRequested());
+
+        ToolSuccess whole = withExtras(
+                List
+                        .of(big),
+                List
+                        .of(small)
+        );
+
+        assertEquals(
+                2,
+                whole
+                        .results()
+                        .size()
+        );
+        assertFalse(whole
+                .truncated());
+
+        ToolSuccess full = withExtras(
+                List
+                        .of(
+                                big,
+                                big
+                        ),
+                List
+                        .of(big)
+        );
+
+        assertEquals(
+                2,
+                full
+                        .results()
+                        .size()
+        );
+        assertTrue(full
+                .truncated());
+    }
+
+    @Test
+    @DisplayName("덧붙인 결과가 있어도 UUID 길이의 문자열 id에서 응답 유지")
+    void keepsExtrasForStringId() {
+
+        Map<String, String> first = text(
+                "x",
+                400
+        );
+
+        // 남는 자리가 다른 여러 길이로 경계 확인
+        for (int length = 600; length < 760; length++) {
+            CallToolResult result = toolResponses
+                    .success(
+                            Readiness.READY,
+                            null,
+                            List
+                                    .of(first),
+                            List
+                                    .of(text(
+                                            "y",
+                                            length
+                                    )),
+                            500,
+                            null
+                    );
+
+            assertFalse(toolResponses
+                    .finalizeFor(
+                            result,
+                            "123e4567-e89b-42d3-a456-426614174000"
+                    )
+                    .isError());
+        }
+    }
+
+    // 예산 500의 덧붙임 응답
+    private ToolSuccess withExtras(
+            List<Map<String, String>> results,
+            List<Map<String, String>> extras
+    ) {
+
+        return (ToolSuccess) toolResponses
+                .success(
+                        Readiness.READY,
+                        null,
+                        results,
+                        extras,
+                        500,
+                        null
+                )
+                .structuredContent();
+    }
+
+    // 글자 하나를 length번 반복한 결과
+    private static Map<String, String> text(
+            String letter,
+            int length
+    ) {
+
+        return Map
+                .of(
+                        "text",
+                        letter
+                                .repeat(length)
+                );
     }
 
     @Test
@@ -606,5 +780,14 @@ class ToolResponsesTests {
                                 .build(),
                         ToolResponses.RESERVED_ID
                 );
+    }
+
+    // 첫 content 항목의 글
+    private static String contentText(CallToolResult result) {
+
+        return ((TextContent) result
+                .content()
+                .getFirst())
+                .text();
     }
 }

@@ -10,9 +10,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -1235,6 +1237,109 @@ class McpStdioProcessTests {
                         .resolve("native")));
     }
 
+    @ParameterizedTest(name = "대기 중 stdin 닫기 {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("준비 중에 보낸 검색은 응답을 미루고 get_status는 바로 응답, 준비 뒤 검색 결과 응답, 대기 중 stdin이 닫혀도 정상 종료")
+    void searchWaitsForStartup(boolean closeWhileWaiting) throws Exception {
+
+        Publications.Published published = Publications
+                .build(1);
+
+        try (FakeS3 s3 = new FakeS3();
+                FileChannel lock = FileChannel
+                        .open(
+                                cacheRoot
+                                        .resolve("install.lock"),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.WRITE
+                        )) {
+            Publications
+                    .serve(
+                            s3,
+                            published
+                    );
+            // 다른 서버 프로세스 대역, 잠금을 쥔 동안 갱신이 끝나지 않음
+            lock
+                    .lock();
+            process = start(
+                    updateEnvironment(s3),
+                    List
+                            .of(),
+                    null
+            );
+            BufferedReader stdout = reader(process);
+            OutputStream stdin = process
+                    .getOutputStream();
+
+            initialize(
+                    stdin,
+                    stdout
+            );
+            send(
+                    stdin,
+                    "{\"jsonrpc\":\"2.0\",\"id\":\"early\",\"method\":\"tools/call\",\"params\":"
+                            + "{\"name\":\"search_docs\",\"arguments\":{\"query\":\"publication\","
+                            + "\"project\":\"spring-boot\",\"exactVersion\":\"4.0.0\","
+                            + "\"includeProvenance\":true}}}"
+            );
+            Thread
+                    .sleep(500);
+
+            JsonNode status = request(
+                    stdin,
+                    stdout,
+                    "{\"jsonrpc\":\"2.0\",\"id\":\"status\",\"method\":\"tools/call\",\"params\":"
+                            + "{\"name\":\"get_status\",\"arguments\":{}}}"
+            );
+
+            assertEquals(
+                    "status",
+                    status
+                            .at("/id")
+                            .asString(),
+                    "the search must still wait"
+            );
+            assertTrue(PROGRESS
+                    .contains(status
+                            .at("/result/structuredContent/readiness")
+                            .asString()));
+
+            if (!closeWhileWaiting) {
+                lock
+                        .close();
+                JsonNode early = response(stdout);
+
+                assertEquals(
+                        "early",
+                        early
+                                .at("/id")
+                                .asString()
+                );
+                assertSearch(
+                        early
+                                .at("/result/structuredContent"),
+                        published
+                );
+            }
+
+            stdin
+                    .close();
+            assertTrue(
+                    process
+                            .waitFor(
+                                    RESPONSE_TIMEOUT_SECONDS,
+                                    TimeUnit.SECONDS
+                            ),
+                    "server must exit after stdin closes"
+            );
+            assertEquals(
+                    0,
+                    process
+                            .exitValue()
+            );
+        }
+    }
+
     @Test
     @DisplayName("G5 두 프로세스 갱신: A가 n 응답 중 B가 자기 프로세스에서 n+1 설치, A는 계속 n, A 재시작 뒤 기본 검색은 n+1만, buildId=n 지정은 n")
     void servesTheOldBuildWhileAnotherProcessInstalls() throws Exception {
@@ -1687,7 +1792,7 @@ class McpStdioProcessTests {
                 .start();
     }
 
-    // 요청 한 줄 전송 뒤 같은 id의 응답 한 줄, 사이에 온 알림 줄은 기록만 하고 건너뜀
+    // 요청 한 줄 전송 뒤 다음 응답 한 줄
     private JsonNode request(
             OutputStream stdin,
             BufferedReader stdout,
@@ -1698,6 +1803,12 @@ class McpStdioProcessTests {
                 stdin,
                 message
         );
+
+        return response(stdout);
+    }
+
+    // 다음 응답 한 줄, 사이에 온 알림 줄은 기록만 하고 건너뜀
+    private JsonNode response(BufferedReader stdout) throws Exception {
 
         while (true) {
             String line = CompletableFuture

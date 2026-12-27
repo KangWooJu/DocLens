@@ -1,11 +1,22 @@
+import json
 import random
+import shutil
 import sys
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from analyze import analyze, bootstrap_ci, hedge_counts, judge_agreement, wilcoxon_signed_rank  # noqa: E402
+import analyze as analyze_module  # noqa: E402
+from analyze import (  # noqa: E402
+    analyze,
+    bootstrap_ci,
+    hedge_counts,
+    judge_agreement,
+    wilcoxon_signed_rank,
+)
 
 
 def run(question, case, repetition, required, wall_s):
@@ -79,6 +90,84 @@ class AnalyzeTests(unittest.TestCase):
 
         self.assertEqual(agreement["item_agreement"], 0.5)
         self.assertEqual(agreement["required_score_mean_abs_diff"], 0.25)
+
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.ids = [f"Q1-c1-r{repetition}" for repetition in range(1, 6)]
+        order = [{"run_id": run_id, "question_id": "Q1", "case": "1", "repetition": 1} for run_id in self.ids]
+        (self.root / "batch.json").write_text(json.dumps({"order": order}))
+        for run_id in self.ids:
+            self.write_run(run_id)
+
+    def write_run(self, run_id, graded=True, **change):
+        out = self.root / run_id / "out"
+        out.mkdir(parents=True, exist_ok=True)
+        record = {"run_id": run_id, "question_id": "Q1", "case": "1", "status": "success", "wall_ms": 1000} | change
+        (out / "record.json").write_text(json.dumps(record))
+        if graded:
+            judge = {"pass": 1, "status": "ok", "required_score": 1.0, "items": [], "completion": "answered"}
+            (out / "judge-1.json").write_text(json.dumps(judge))
+
+    def analyzed(self):
+        with unittest.mock.patch("builtins.print"):
+            analyze_module.main([str(self.root), "--bootstrap", "10"])
+        return json.loads((self.root / "analysis.json").read_text()), (self.root / "analysis.md").read_text()
+
+    def test_every_run_there_is_complete(self):
+        analysis, text = self.analyzed()
+
+        self.assertTrue(analysis["complete"])
+        self.assertIn("Complete: every planned run", text)
+
+    def test_missing_runs_are_listed_first_and_the_rest_is_analyzed(self):
+        shutil.rmtree(self.root / self.ids[0])
+        (self.root / self.ids[1] / "out" / "record.json").unlink()
+        (self.root / self.ids[2] / "out" / "record.json").rename(self.root / self.ids[2] / "out" / "run.json")
+        shutil.rmtree(self.root / self.ids[3])
+        self.write_run(self.ids[3], graded=False)
+
+        analysis, text = self.analyzed()
+
+        self.assertFalse(analysis["complete"])
+        reasons = {run["run_id"]: run["reason"] for run in analysis["missing_runs"]}
+        self.assertEqual(reasons[self.ids[0]], "not run")
+        self.assertEqual(reasons[self.ids[1]], "not finished")
+        self.assertEqual(reasons[self.ids[2]], "recording failed, the answer is kept")
+        self.assertEqual(reasons[self.ids[3]], "not graded, no scores")
+        self.assertNotIn(self.ids[4], reasons)
+        self.assertEqual(analysis["per_case"]["1"]["required_score"]["mean"], 1.0)
+        self.assertLess(text.index("INCOMPLETE RESULT: 4 planned runs"), text.index("| Metric |"))
+
+    def test_environment_failure_makes_the_result_incomplete(self):
+        self.write_run(self.ids[0], status="error", error_text="API Error: 529 Overloaded")
+
+        analysis, _ = self.analyzed()
+
+        self.assertIn("environment failure (api_error)", analysis["missing_runs"][0]["reason"])
+
+    def test_without_a_plan_missing_runs_are_unknown(self):
+        (self.root / "batch.json").unlink()
+
+        analysis, text = self.analyzed()
+
+        self.assertIsNone(analysis["complete"])
+        self.assertIn("No batch.json", text)
+
+    def test_refusals_and_skipped_shapes_are_counted(self):
+        refusal = {"tool": "Glob", "reason": "Permission denied"}
+        self.write_run(self.ids[0], tool_refusals=[refusal, refusal], unknown_events={"unknown event x": {"count": 2}})
+        self.write_run(self.ids[1], tool_refusals=[refusal], unknown_events={"unknown event x": {"count": 1}})
+
+        analysis, text = self.analyzed()
+
+        expected = {"case": "1", "tool": "Glob", "reason": "Permission denied", "calls": 3, "runs": 2}
+        self.assertEqual(analysis["tool_refusals"], [expected])
+        self.assertEqual(analysis["runs_without_refusal_record"], 3)
+        self.assertIn("- 3x unknown event x", text)
+        self.assertTrue(analysis["complete"])
 
 
 if __name__ == "__main__":

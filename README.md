@@ -36,22 +36,23 @@ DocLens gives the agent the official reference docs for the exact version your p
 
 | Same question, same model | Web research | DocLens | Difference |
 |---|---:|---:|---:|
-| Time per answer | 29.3 s | **21.0 s** | −28% |
-| Input tokens per answer | 106,258 | **95,275** | −10% |
-| Estimated API cost per answer | **$0.082** | $0.108 | +31% |
-| Answer score (0 to 1) | 0.975 | 0.960 | −0.015 |
+| Time per answer | 29.5 s | **21.1 s** | −29% |
+| Input tokens per answer | 110,630 | **75,011** | −32% |
+| Estimated API cost per answer | **$0.083** | $0.112 | +35% |
+| Answer score (0 to 1) | 0.978 | 0.983 | +0.005 |
 
-<sub>Mean of 16 questions × 5 runs per side, DocLens v1.3.0, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-25.</sub>
+<sub>Mean of 16 questions × 5 runs per side, DocLens v1.4.0, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-27.</sub>
 
 <details>
 <summary><b>How this was measured, and what it does not show</b></summary>
 
 - **Setup.** Web research used `WebSearch` and `WebFetch`. DocLens used the Agent Skill, which may also make one web search and open two official web pages per question. Run order was random. Input tokens include the pages `WebFetch` hands to a second model.
 - **Scoring.** An LLM judge (Claude Opus 5.5, two passes) scored each answer against a fixed checklist without being told which side wrote it.
-- **95% confidence intervals** (bootstrap over questions): time −10.1 to −6.2 s, input tokens −20,403 to −1,664, cost +$0.022 to +$0.030, score −0.065 to 0.022.
-- **Faster, not cheaper.** The tokens saved are the pages that `WebFetch` hands to a cheaper second model. The answering model itself read more with DocLens: 93,576 input tokens per answer against 48,075.
-- **Not better answers.** The average scores were close, but 4 of the 80 DocLens answers were marked as having a serious error (3 of them by both judge passes) and 5 mixed up versions. Web research had none of either. DocLens answers had fewer sentences marked as unverified: 1.4 per answer against 3.6.
-- **Smaller savings than before.** On 2026-12-08 the same comparison, with BM25 search and an older Claude Code, showed 40% less time and 46% fewer input tokens at the same cost. Since then web research opens fewer pages per question (2.0 instead of 5.5) and takes less than half the time. We have not established why.
+- **95% confidence intervals** (bootstrap over questions): time −10.6 to −6.3 s, input tokens −49,520 to −21,003, cost +$0.023 to +$0.035, score −0.025 to 0.039.
+- **Faster, not cheaper.** The tokens saved are the pages that `WebFetch` hands to a cheaper second model. The answering model itself read more with DocLens: 69,395 input tokens per answer against 50,763.
+- **Not better answers.** The average scores were close, and no answer on either side was marked as having a serious error. DocLens scored higher on 2 of the 16 questions and lower on 1 (0.725 against 0.875). DocLens answers had fewer sentences marked as unverified: 1.5 per answer against 3.6.
+- **Not a fresh test.** Earlier runs of the same 16 questions showed us problems that this version fixes, so other questions may do worse. With v1.3.0, 4 of the 80 DocLens answers had a serious error, and the time and token savings were 28% and 10%.
+- **Smaller savings than before.** On 2026-12-08 the same comparison, with BM25 search and an older Claude Code, showed 40% less time and 46% fewer input tokens at the same cost. Since then web research opens fewer pages per question (2.1 instead of 5.5) and takes less than half the time. We have not established why.
 - **Narrow.** One agent, one model, one version. The harness is in [`eval/`](eval/README.md); the final questions and the raw runs are not published.
 
 </details>
@@ -255,10 +256,10 @@ Run `/doclens:research <question>`. The agent checks your version, searches with
 
 The skill text is [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL.md). It tells the agent to:
 
-- **Check the version.** Pick Spring Boot or Spring Framework by what you ask, read that project's version from your Gradle or Maven build, and confirm that exact version is installed. It never switches to another version.
-- **Search.** Find hits with `search_docs` and widen them with `get_document_section`. Per question it stops at 6 calls of the two tools combined or 24,000 estimated tokens in total.
+- **Check the version.** Pick Spring Boot or Spring Framework by what you ask, read that project's version from your Gradle or Maven build, and search only that exact version. If it is not installed, the agent says so. It never switches to another version.
+- **Search.** Split the question into points, search them together with `search_docs`, and widen them with `get_document_section`. Per question it stops at 6 calls of the two tools combined or 24,000 estimated tokens in total.
 - **Cite.** Give the URL, heading path and version for each claim.
-- **Handle what the docs do not confirm.** Drop it if the answer does not need it. If the conclusion depends on it, check official sources on the web (at most 1 `WebSearch` and 2 `WebFetch` per question). List whatever is still open under "Further lookups" at the end of the answer.
+- **Handle what the docs do not confirm.** Drop it if the answer does not need it. If the conclusion depends on it or you asked for it, check official sources on the web (at most 1 `WebSearch` and 2 `WebFetch` per question). List whatever is still open under "Further lookups" at the end of the answer.
 - **Report usage.** End with two lines that count the DocLens and web calls.
 
 These caps are instructions in the prompt. To enforce them, add a Claude Code hook.
@@ -273,7 +274,7 @@ For a server you registered by hand. Run it as `/research <question>`.
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.3.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.4.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -296,7 +297,8 @@ With the plugin there is nothing to set up. The server provides these tools:
 - `get_document_section` returns a section and all its subsections in document order; when the budget runs out it drops whole sections from the end and returns `nextFromOrdinal` to pass back as `fromOrdinal`. Each `search_docs` result carries `parentSectionId` (null for a top-level section), so a hit in a leaf section can be expanded to its parent.
 - Both tools take `includeSourcePointer` (boolean, default `false`): `citation.sourcePointer` (DOM path and character offsets per block) is an empty list unless it is `true`.
 - Both tools also take `includeProvenance` (boolean, default `false`). Unless it is `true`, each result leaves out the fields (absent, not null) `citation.sourceUrl`, `originalUrl`, `finalUrl`, `blockIds`, `packId`, `buildId` and `checksum`; `search_docs` results also leave out `attributes.chunkId` (same as the result `id`), `lexicalScore`, `vectorScore`, `rrfScore` and `retrievalMode`, and `get_document_section` chunks leave out `chunkId`. The top-level `resolved` block still names the Pack, Build and checksum.
-- `budget.estimatedTokens` and `truncated` cover the whole JSON-RPC response line, citations included. `truncated: true` on `search_docs` means some of the `topK` hits did not fit the budget.
+- When two or more subsections of one section are among the `topK` results of `search_docs` and the section itself is not, its first chunk is added after them, so a response can hold more than `topK` results. With `includeProvenance`, such a result has `retrievalMode` `PARENT_INTRO` and no scores. It only takes budget left over by the other results.
+- `budget.estimatedTokens` and `truncated` cover the whole JSON-RPC response line, citations included. `truncated: true` on `search_docs` means some of the results did not fit the budget.
 - Packs are read once at startup; restart the server to pick up a new publication.
 
 </details>
@@ -309,7 +311,7 @@ For your own deployment's S3 bucket, a Pack you install yourself, or the public 
 Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [latest release](https://github.com/KangWooJu/DocLens/releases/latest) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.3.0
+version=1.4.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS
@@ -359,7 +361,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 
    The server checks both hashes at startup. Without the model, with a wrong file, or for a Pack built without vectors, that Pack answers with BM25 and the server still becomes `READY`: `get_status` shows `search.modeRequested` and, per Build, `modeEffective` with a `reason` (`MODEL_NOT_INSTALLED`, `MODEL_MISMATCH`, `MODEL_UNAVAILABLE`, `PACK_HAS_NO_VECTORS`), and each `search_docs` response that differs from the request carries `retrieval` with the same reason. Set `DOCLENS_SEARCH_MODE=bm25` to use BM25 only. The server sets `ORT_DISABLE_TELEMETRY=1` itself before loading ONNX Runtime. On the `spring-boot` `4.1.2` Pack with vectors (macOS, measured 2026-12-09), `hybrid` added about 680 MiB of resident memory and moved `READY` from 1.9 s to 4.2 s.
 
-   These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING` and the other tools return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`. Installed Packs of different pack ids are checked in parallel at startup. After a Pack passes the full check, a release build writes `validated.json` (the file's sha256 and the server version) next to it; a later start of the same release still checks the sha256 against the file name but skips the content checks when the record matches. A new release, a changed file or a missing or broken record means a full check again.
+   These settings are read only from the server's environment variables; `application.*`, `config/` and `.env` files in the directory the agent starts it from are ignored. The server answers `initialize` at once. Until the update ends, `get_status` reports `CHECKING`, `DOWNLOADING` or `VERIFYING`, and the other tools hold their answer for up to 30 seconds, then return `NOT_READY`. It reads the immutable publication manifests upward from the installed number until the first missing one, downloads only the newest Pack into `<cache>/tmp`, checks its size, sha256 and contents, moves it into `packs/<packId>/<buildId>/` and writes `publication.json` last. Then `get_status` shows `READY` and `CURRENT`. Installed Packs of different pack ids are checked in parallel at startup. After a Pack passes the full check, a release build writes `validated.json` (the file's sha256 and the server version) next to it; a later start of the same release still checks the sha256 against the file name but skips the content checks when the record matches. A new release, a changed file or a missing or broken record means a full check again.
 
    If anything fails (network, permissions, an invalid manifest or Pack, the time limit), nothing installed is replaced and the server starts with the Packs it has: `READY_STALE` and `UPDATE_FAILED`, or `NOT_READY` and `UPDATE_FAILED` with an empty cache. The reason is in `<cache>/update-state.json` (`errorCode`) and `<cache>/logs/server.log`. When another server process holds `<cache>/install.lock` past the limit, this start skips the update (`STALE_SOURCE`). Older Builds stay on disk.
 
