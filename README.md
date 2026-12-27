@@ -36,22 +36,23 @@ DocLens gives the agent the official reference docs for the exact version your p
 
 | Same question, same model | Web research | DocLens | Difference |
 |---|---:|---:|---:|
-| Time per answer | 29.3 s | **21.0 s** | −28% |
-| Input tokens per answer | 106,258 | **95,275** | −10% |
-| Estimated API cost per answer | **$0.082** | $0.108 | +31% |
-| Answer score (0 to 1) | 0.975 | 0.960 | −0.015 |
+| Time per answer | 29.5 s | **21.1 s** | −29% |
+| Input tokens per answer | 110,630 | **75,011** | −32% |
+| Estimated API cost per answer | **$0.083** | $0.112 | +35% |
+| Answer score (0 to 1) | 0.978 | 0.983 | +0.005 |
 
-<sub>Mean of 16 questions × 5 runs per side, DocLens v1.3.0, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-25.</sub>
+<sub>Mean of 16 questions × 5 runs per side, DocLens v1.4.0, Claude Code with Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-27.</sub>
 
 <details>
 <summary><b>How this was measured, and what it does not show</b></summary>
 
 - **Setup.** Web research used `WebSearch` and `WebFetch`. DocLens used the Agent Skill, which may also make one web search and open two official web pages per question. Run order was random. Input tokens include the pages `WebFetch` hands to a second model.
 - **Scoring.** An LLM judge (Claude Opus 5.5, two passes) scored each answer against a fixed checklist without being told which side wrote it.
-- **95% confidence intervals** (bootstrap over questions): time −10.1 to −6.2 s, input tokens −20,403 to −1,664, cost +$0.022 to +$0.030, score −0.065 to 0.022.
-- **Faster, not cheaper.** The tokens saved are the pages that `WebFetch` hands to a cheaper second model. The answering model itself read more with DocLens: 93,576 input tokens per answer against 48,075.
-- **Not better answers.** The average scores were close, but 4 of the 80 DocLens answers were marked as having a serious error (3 of them by both judge passes) and 5 mixed up versions. Web research had none of either. DocLens answers had fewer sentences marked as unverified: 1.4 per answer against 3.6.
-- **Smaller savings than before.** On 2026-12-08 the same comparison, with BM25 search and an older Claude Code, showed 40% less time and 46% fewer input tokens at the same cost. Since then web research opens fewer pages per question (2.0 instead of 5.5) and takes less than half the time. We have not established why.
+- **95% confidence intervals** (bootstrap over questions): time −10.6 to −6.3 s, input tokens −49,520 to −21,003, cost +$0.023 to +$0.035, score −0.025 to 0.039.
+- **Faster, not cheaper.** The tokens saved are the pages that `WebFetch` hands to a cheaper second model. The answering model itself read more with DocLens: 69,395 input tokens per answer against 50,763.
+- **Not better answers.** The average scores were close, and no answer on either side was marked as having a serious error. DocLens scored higher on 2 of the 16 questions and lower on 1 (0.725 against 0.875). DocLens answers had fewer sentences marked as unverified: 1.5 per answer against 3.6.
+- **Not a fresh test.** Earlier runs of the same 16 questions showed us problems that this version fixes, so other questions may do worse. With v1.3.0, 4 of the 80 DocLens answers had a serious error, and the time and token savings were 28% and 10%.
+- **Smaller savings than before.** On 2026-12-08 the same comparison, with BM25 search and an older Claude Code, showed 40% less time and 46% fewer input tokens at the same cost. Since then web research opens fewer pages per question (2.1 instead of 5.5) and takes less than half the time. We have not established why.
 - **Narrow.** One agent, one model, one version. The harness is in [`eval/`](eval/README.md); the final questions and the raw runs are not published.
 
 </details>
@@ -273,7 +274,7 @@ For a server you registered by hand. Run it as `/research <question>`.
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.3.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.4.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -310,7 +311,7 @@ For your own deployment's S3 bucket, a Pack you install yourself, or the public 
 Public Packs are published as GitHub Releases of this repository (the public channel below, no credentials). The server can also install them from your own deployment's S3 bucket at startup, or you install one by hand. Download the server jar from the [latest release](https://github.com/KangWooJu/DocLens/releases/latest) and check it, or build it with `./gradlew :mcp-server:bootJar` (`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.3.0
+version=1.4.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS

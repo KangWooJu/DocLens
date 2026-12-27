@@ -36,22 +36,23 @@ DocLens는 프로젝트가 쓰는 바로 그 버전의 공식 Reference 문서�
 
 | 같은 질문, 같은 모델 | 웹 조사 | DocLens | 차이 |
 |---|---:|---:|---:|
-| 답변당 시간 | 29.3초 | **21.0초** | −28% |
-| 답변당 입력 토큰 | 106,258 | **95,275** | −10% |
-| 답변당 API 환산 비용 | **$0.082** | $0.108 | +31% |
-| 답변 점수(0~1) | 0.975 | 0.960 | −0.015 |
+| 답변당 시간 | 29.5초 | **21.1초** | −29% |
+| 답변당 입력 토큰 | 110,630 | **75,011** | −32% |
+| 답변당 API 환산 비용 | **$0.083** | $0.112 | +35% |
+| 답변 점수(0~1) | 0.978 | 0.983 | +0.005 |
 
-<sub>질문 16개를 양쪽에서 5번씩 실행한 평균. DocLens v1.3.0, Claude Code와 Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-25 측정.</sub>
+<sub>질문 16개를 양쪽에서 5번씩 실행한 평균. DocLens v1.4.0, Claude Code와 Claude Sonnet 5.5, Spring Boot 4.1.2, 2026-12-27 측정.</sub>
 
 <details>
 <summary><b>측정 방법과 이 결과로 알 수 없는 것</b></summary>
 
 - **구성.** 웹 조사는 `WebSearch`와 `WebFetch`를 썼습니다. DocLens는 Agent Skill을 썼고, 이 Skill은 질문당 웹 검색 1회와 공식 웹 페이지 2회까지 쓸 수 있습니다. 실행 순서는 무작위입니다. 입력 토큰에는 `WebFetch`가 다른 모델에 넘기는 페이지도 들어갑니다.
 - **채점.** LLM 채점자(Claude Opus 5.5, 2회)가 어느 쪽 답인지 모르는 상태에서 정해 둔 항목으로 채점했습니다.
-- **95% 신뢰구간**(질문 단위 bootstrap): 시간 −10.1~−6.2초, 입력 토큰 −20,403~−1,664, 비용 +$0.022~+$0.030, 점수 −0.065~0.022.
-- **더 빠르지만 더 싸지는 않습니다.** 줄어든 토큰은 `WebFetch`가 더 저렴한 다른 모델에 넘기는 페이지입니다. 답변하는 모델이 직접 읽은 입력은 DocLens가 답변당 93,576토큰으로 웹 조사의 48,075토큰보다 많습니다.
-- **답이 더 좋아진 것은 아닙니다.** 평균 점수는 비슷했지만, DocLens 답변 80개 중 4개에 심각한 오류가 표시됐고(3개는 채점 2회 모두) 5개는 버전을 섞었습니다. 웹 조사에는 둘 다 없었습니다. 확인되지 않은 것으로 표시된 문장은 DocLens가 답변당 1.4개로 웹 조사의 3.6개보다 적었습니다.
-- **이전보다 절감 폭이 줄었습니다.** 2026-12-08에 BM25 검색과 이전 Claude Code로 같은 비교를 했을 때는 시간이 40%, 입력 토큰이 46% 적었고 비용은 같았습니다. 그 뒤 웹 조사가 질문당 여는 페이지가 5.5개에서 2.0개로 줄었고 시간도 절반 이하가 됐습니다. 원인은 확인하지 못했습니다.
+- **95% 신뢰구간**(질문 단위 bootstrap): 시간 −10.6~−6.3초, 입력 토큰 −49,520~−21,003, 비용 +$0.023~+$0.035, 점수 −0.025~0.039.
+- **더 빠르지만 더 싸지는 않습니다.** 줄어든 토큰은 `WebFetch`가 더 저렴한 다른 모델에 넘기는 페이지입니다. 답변하는 모델이 직접 읽은 입력은 DocLens가 답변당 69,395토큰으로 웹 조사의 50,763토큰보다 많습니다.
+- **답이 더 좋아진 것은 아닙니다.** 평균 점수는 비슷했고, 심각한 오류가 표시된 답변은 양쪽 모두 없었습니다. DocLens는 질문 16개 중 2개에서 점수가 더 높았고 1개에서 더 낮았습니다(0.725, 웹 조사 0.875). 확인되지 않은 것으로 표시된 문장은 DocLens가 답변당 1.5개로 웹 조사의 3.6개보다 적었습니다.
+- **처음 보는 질문으로 잰 것이 아닙니다.** 같은 질문 16개를 먼저 돌려 찾은 문제를 이 버전에서 고쳤으므로, 다른 질문에서는 결과가 더 나쁠 수 있습니다. v1.3.0에서는 DocLens 답변 80개 중 4개에 심각한 오류가 있었고, 시간은 28%, 입력 토큰은 10% 적었습니다.
+- **이전보다 절감 폭이 줄었습니다.** 2026-12-08에 BM25 검색과 이전 Claude Code로 같은 비교를 했을 때는 시간이 40%, 입력 토큰이 46% 적었고 비용은 같았습니다. 그 뒤 웹 조사가 질문당 여는 페이지가 5.5개에서 2.1개로 줄었고 시간도 절반 이하가 됐습니다. 원인은 확인하지 못했습니다.
 - **범위가 좁습니다.** 에이전트 하나, 모델 하나, 버전 하나입니다. 측정 도구는 [`eval/`](eval/README.md)에 있고, 최종 질문과 실행 원자료는 공개하지 않았습니다.
 
 </details>
@@ -271,7 +272,7 @@ Skill 본문은 [`plugin/skills/research/SKILL.md`](plugin/skills/research/SKILL
 ```bash
 mkdir -p ~/.claude/skills/research
 curl -fL -o ~/.claude/skills/research/SKILL.md \
-  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.3.0/plugin/skills/research/SKILL.md
+  https://raw.githubusercontent.com/KangWooJu/DocLens/v1.4.0/plugin/skills/research/SKILL.md
 ```
 
 </details>
@@ -308,7 +309,7 @@ plugin으로 설치했다면 따로 설정할 것이 없습니다. 서버가 제
 공개 Pack은 이 저장소의 GitHub Release로 배포합니다(아래 공개 채널, 자격 증명 없음). 서버는 시작할 때 본인 배포의 S3 버킷에서 Pack을 설치할 수도 있고, 직접 설치해도 됩니다. 서버 jar는 [최신 릴리스](https://github.com/KangWooJu/DocLens/releases/latest)에서 받아 확인하거나, `./gradlew :mcp-server:bootJar`로 빌드합니다(`mcp-server/build/libs/mcp-server-<version>.jar`).
 
 ```bash
-version=1.3.0
+version=1.4.0
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/mcp-server-$version.jar"
 curl -fLO "https://github.com/KangWooJu/DocLens/releases/download/v$version/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS
