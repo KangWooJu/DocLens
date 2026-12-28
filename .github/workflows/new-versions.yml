@@ -1,0 +1,90 @@
+# Weekly check for new Spring releases: one issue and one pull request into dev with the files that register them.
+# Runs from main, reads and changes dev. Nothing here approves or merges. GitHub does not start CI for a pull request
+# opened with this token until a person approves the run. Needs the repository setting "Allow GitHub Actions to create
+# and approve pull requests". GitHub turns the schedule off after 60 days without activity in the repository.
+name: New versions
+
+on:
+  schedule:
+    # Saturday 09:17 in Korea, Spring releases come out until Friday
+    - cron: "17 0 * * 6"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Register this version, such as spring-boot-3.5.13, also when an earlier issue names it
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: new-versions
+
+jobs:
+  # Reads upstream files, so it gets no write permission
+  find:
+    name: Find and register
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      base: ${{ steps.find.outputs.base }}
+      found: ${{ steps.find.outputs.found }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - name: Find and register
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          out="$RUNNER_TEMP/proposal"
+          python3 tools/new_versions.py "$out" ${VERSION:+"$VERSION"}
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ -d "$out" ]; then
+            git add -- collector/registry pipeline/src/main/resources/legal NOTICE plugin/NOTICE
+            git diff --cached --binary > "$out/changes.patch"
+            cat "$out/issue.md" >> "$GITHUB_STEP_SUMMARY"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing to open, see the log of this step" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: steps.find.outputs.found == 'true'
+        with:
+          name: proposal
+          path: ${{ runner.temp }}/proposal
+          if-no-files-found: error
+
+  open:
+    name: Open issue and pull request
+    needs: find
+    if: needs.find.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.find.outputs.base }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: proposal
+          path: ${{ runner.temp }}/proposal
+
+      - name: Open issue and pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh tools/open_proposal.sh "$RUNNER_TEMP/proposal"
