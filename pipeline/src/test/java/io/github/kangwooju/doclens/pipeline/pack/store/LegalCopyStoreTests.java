@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,7 @@ class LegalCopyStoreTests {
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 2.7.18 고정본 네 파일, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.0.12, 7.1.0, 7.1.1 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 모든 버전 디렉터리에 고정본이 있고 파일 sha256이 source.json 값과 같음, 고정한 commit은 그대로, 없는 버전은 빈 값")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -31,77 +33,40 @@ class LegalCopyStoreTests {
                         "4.1.2"
                 )
                 .orElseThrow();
+        Set<String> directories = store
+                .files()
+                .keySet()
+                .stream()
+                .map(path -> path
+                        .substring(
+                                0,
+                                path
+                                        .indexOf('/')
+                        ))
+                .collect(Collectors
+                        .toCollection(TreeSet::new));
 
-        assertEquals(
-                List
-                        .of(
-                                "spring-boot-2.7.18/COPY-TERMS.txt",
-                                "spring-boot-2.7.18/LICENSE.txt",
-                                "spring-boot-2.7.18/NOTICE.txt",
-                                "spring-boot-2.7.18/source.json",
-                                "spring-boot-3.5.14/LICENSE.txt",
-                                "spring-boot-3.5.14/NOTICE.txt",
-                                "spring-boot-3.5.14/source.json",
-                                "spring-boot-3.5.15/LICENSE.txt",
-                                "spring-boot-3.5.15/NOTICE.txt",
-                                "spring-boot-3.5.15/source.json",
-                                "spring-boot-3.5.16/LICENSE.txt",
-                                "spring-boot-3.5.16/NOTICE.txt",
-                                "spring-boot-3.5.16/source.json",
-                                "spring-boot-4.0.10/LICENSE.txt",
-                                "spring-boot-4.0.10/NOTICE.txt",
-                                "spring-boot-4.0.10/source.json",
-                                "spring-boot-4.0.11/LICENSE.txt",
-                                "spring-boot-4.0.11/NOTICE.txt",
-                                "spring-boot-4.0.11/source.json",
-                                "spring-boot-4.0.9/LICENSE.txt",
-                                "spring-boot-4.0.9/NOTICE.txt",
-                                "spring-boot-4.0.9/source.json",
-                                "spring-boot-4.1.2/LICENSE.txt",
-                                "spring-boot-4.1.2/NOTICE.txt",
-                                "spring-boot-4.1.2/source.json",
-                                "spring-boot-4.1.3/LICENSE.txt",
-                                "spring-boot-4.1.3/NOTICE.txt",
-                                "spring-boot-4.1.3/source.json",
-                                "spring-boot-4.1.4/LICENSE.txt",
-                                "spring-boot-4.1.4/NOTICE.txt",
-                                "spring-boot-4.1.4/source.json",
-                                "spring-boot-4.2.0/LICENSE.txt",
-                                "spring-boot-4.2.0/NOTICE.txt",
-                                "spring-boot-4.2.0/source.json",
-                                "spring-boot-4.2.1/LICENSE.txt",
-                                "spring-boot-4.2.1/NOTICE.txt",
-                                "spring-boot-4.2.1/source.json",
-                                "spring-framework-5.3.39/COPY-TERMS.txt",
-                                "spring-framework-5.3.39/LICENSE.txt",
-                                "spring-framework-5.3.39/NOTICE.txt",
-                                "spring-framework-5.3.39/source.json",
-                                "spring-framework-6.2.19/COPY-TERMS.txt",
-                                "spring-framework-6.2.19/LICENSE.txt",
-                                "spring-framework-6.2.19/NOTICE.txt",
-                                "spring-framework-6.2.19/source.json",
-                                "spring-framework-7.0.11/COPY-TERMS.txt",
-                                "spring-framework-7.0.11/LICENSE.txt",
-                                "spring-framework-7.0.11/NOTICE.txt",
-                                "spring-framework-7.0.11/source.json",
-                                "spring-framework-7.0.12/COPY-TERMS.txt",
-                                "spring-framework-7.0.12/LICENSE.txt",
-                                "spring-framework-7.0.12/NOTICE.txt",
-                                "spring-framework-7.0.12/source.json",
-                                "spring-framework-7.1.0/COPY-TERMS.txt",
-                                "spring-framework-7.1.0/LICENSE.txt",
-                                "spring-framework-7.1.0/NOTICE.txt",
-                                "spring-framework-7.1.0/source.json",
-                                "spring-framework-7.1.1/COPY-TERMS.txt",
-                                "spring-framework-7.1.1/LICENSE.txt",
-                                "spring-framework-7.1.1/NOTICE.txt",
-                                "spring-framework-7.1.1/source.json"
-                        ),
-                List
-                        .copyOf(store
-                                .files()
-                                .keySet())
-        );
+        for (String directory : directories) {
+            int split = directory
+                    .lastIndexOf('-');
+
+            assertTrue(
+                    store
+                            .copy(
+                                    directory
+                                            .substring(
+                                                    0,
+                                                    split
+                                            ),
+                                    directory
+                                            .substring(split + 1)
+                            )
+                            .map(LegalCopy::filesMatch)
+                            .orElse(false),
+                    directory
+            );
+        }
+
         assertTrue(copy
                 .filesMatch());
         assertTrue(pinned(

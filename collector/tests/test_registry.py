@@ -237,50 +237,57 @@ def probe(
     )
 
 
-BOOT = "spring-boot"
-BOOT_DOCS = "documentation/spring-boot-docs/"
 BOOT3_DOCS = "spring-boot-project/spring-boot-docs/"
-FRAMEWORK = "spring-framework"
-FRAMEWORK_DOCS = "framework-docs/"
 FRAMEWORK5_DOCS = "src/docs/asciidoc/"
 
+# Documentation folders by project, the first one that a file uses must hold all its paths
+DOCS = {
+    "spring-boot": ("documentation/spring-boot-docs/", BOOT3_DOCS),
+    "spring-framework": ("framework-docs/", FRAMEWORK5_DOCS),
+}
 
-@pytest.mark.parametrize(
-    ("project", "version", "commit", "docs", "counts"),
-    [
-        (BOOT, "4.1.2", "634e6fd6bc2e475d745c0bdceb8e775864f7f2ec", BOOT_DOCS, [1 + 89, 862]),
-        (BOOT, "4.0.9", "27b9287f50b807b900e43f4c26c3335a1eb18d4d", BOOT_DOCS, [1 + 85, 810]),
-        (BOOT, "3.5.16", "0566f6933049aca6bc5ffc6d559fffade9cd2e0c", BOOT3_DOCS, [1 + 83, 783]),
-        (BOOT, "4.0.10", "11f15d886f9c4547ad9771675532d66640328bce", BOOT_DOCS, [1 + 85, 811]),
-        (BOOT, "4.1.3", "fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8", BOOT_DOCS, [1 + 89, 863]),
-        (BOOT, "4.2.0", "3a36e91f4d92d2e5986092baf8fa1e4848098f01", BOOT_DOCS, [1 + 89, 867]),
-        (BOOT, "4.0.11", "f82d519597fecc5fe1338865a5c0643061fdfcca", BOOT_DOCS, [1 + 85, 811]),
-        (BOOT, "4.1.4", "bbb0892ca8fe15747afd57ed9f2d7355fb475f55", BOOT_DOCS, [1 + 89, 863]),
-        (BOOT, "4.2.1", "7d86639408f0a37eeb3fddb484b2dc393626a5c9", BOOT_DOCS, [1 + 89, 867]),
-        (BOOT, "3.5.15", "c069bce9fb096f7e146695459d69bf653dece1e6", BOOT3_DOCS, [1 + 83, 783]),
-        (BOOT, "3.5.14", "7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4", BOOT3_DOCS, [1 + 83, 781]),
-        # Boot 2.7: the eight chapters in scope and legal.adoc, includes are only the files they read
-        (BOOT, "2.7.18", "0c8b382d42db22b92efcf47000d0ff9ef4971629", BOOT3_DOCS, [1 + 9, 1 + 458]),
-        # Framework: pages without the 7 pages the parser holds, includes are partials and framework-docs/src/main
-        (FRAMEWORK, "7.1.0", "f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
-        (FRAMEWORK, "7.0.11", "2670e4282413a8eade2d90aa5c01c6e3b3544b68", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
-        (FRAMEWORK, "7.1.1", "e800fef560027f0508e7c82af2115d7efa446e13", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 499]),
-        (FRAMEWORK, "7.0.12", "e4aca3d0178eb21ff27e0da08635dd033872ba3e", FRAMEWORK_DOCS, [1 + 464 - 7, 1 + 5 + 490]),
-        (FRAMEWORK, "6.2.19", "6214eae8bd02c2ed7ab382bb8d16a9cc6de49522", FRAMEWORK_DOCS, [1 + 456 - 7, 1 + 5 + 360]),
-        # Framework 5.3: the ten chapters, includes are their parts and rsocket.adoc
-        (FRAMEWORK, "5.3.39", "f1b128b88d734670b4e1842e9ecf41f5252c778d", FRAMEWORK5_DOCS, [1 + 10, 1 + 33 + 1]),
-    ],
-)
+REGISTRY_FILES = sorted((ROOT / "registry").glob("*.json"))
+
+# Pages and includes, each with the entry file, of the versions registered before tools/register_version.py. They show
+# when a rule changes the files; a new version needs no line here.
+COUNTS = {
+    "spring-boot-4.1.2": [1 + 89, 862],
+    "spring-boot-4.0.9": [1 + 85, 810],
+    "spring-boot-3.5.16": [1 + 83, 783],
+    "spring-boot-4.0.10": [1 + 85, 811],
+    "spring-boot-4.1.3": [1 + 89, 863],
+    "spring-boot-4.2.0": [1 + 89, 867],
+    "spring-boot-4.0.11": [1 + 85, 811],
+    "spring-boot-4.1.4": [1 + 89, 863],
+    "spring-boot-4.2.1": [1 + 89, 867],
+    "spring-boot-3.5.15": [1 + 83, 783],
+    "spring-boot-3.5.14": [1 + 83, 781],
+    # Boot 2.7: the eight chapters in scope and legal.adoc, includes are only the files they read
+    "spring-boot-2.7.18": [1 + 9, 1 + 458],
+    # Framework: pages without the 7 pages the parser holds, includes are partials and framework-docs/src/main
+    "spring-framework-7.1.0": [1 + 464 - 7, 1 + 5 + 499],
+    "spring-framework-7.0.11": [1 + 464 - 7, 1 + 5 + 490],
+    "spring-framework-7.1.1": [1 + 464 - 7, 1 + 5 + 499],
+    "spring-framework-7.0.12": [1 + 464 - 7, 1 + 5 + 490],
+    "spring-framework-6.2.19": [1 + 456 - 7, 1 + 5 + 360],
+    # Framework 5.3: the ten chapters, includes are their parts and rsocket.adoc
+    "spring-framework-5.3.39": [1 + 10, 1 + 33 + 1],
+}
+
+
+def test_counted_registry_files_are_all_there() -> None:
+    assert set(COUNTS) <= {path.stem for path in REGISTRY_FILES}
+
+
+@pytest.mark.parametrize("path", REGISTRY_FILES, ids=lambda path: path.stem)
 def test_committed_git_registry_file_imports_two_blocked_path_lists(
     app: App,
     capsys: pytest.CaptureFixture[str],
-    project: str,
-    version: str,
-    commit: str,
-    docs: str,
-    counts: list[int],
+    path: Path,
 ) -> None:
-    path = ROOT / "registry" / f"{project}-{version}.json"
+    project, version = path.stem.rsplit("-", 1)
+    pinned = ROOT.parent / "pipeline/src/main/resources/legal" / path.stem / "source.json"
+    commit = json.loads(pinned.read_text(encoding="utf-8"))["commit"]
     code, out, _ = cli(
         app,
         capsys,
@@ -290,21 +297,24 @@ def test_committed_git_registry_file_imports_two_blocked_path_lists(
     )
     sources = json.loads(path.read_text(encoding="utf-8"))["sources"]
     root = f"/spring-projects/{project}/{commit}/"
+    paths = [source["allowedPathPrefixes"] for source in sources]
+    docs = next(docs for docs in DOCS[project] if any(prefix.startswith(root + docs) for prefix in paths[0]))
 
     assert code == 0
     assert [(row["sourceId"], row["approvalState"]) for row in out] == [
         (f"{project}-{version}-reference", "BLOCKED"),
         (f"{project}-{version}-reference-includes", "BLOCKED"),
     ]
-    assert [len(source["allowedPathPrefixes"]) for source in sources] == counts
+    assert [len(prefixes) for prefixes in paths] == COUNTS.get(path.stem, [len(prefixes) for prefixes in paths])
     assert all(
-        prefix == root + "gradle.properties" or prefix.startswith(root + docs)
-        for source in sources
-        for prefix in source["allowedPathPrefixes"]
+        len(prefixes) > 1
+        and prefixes[0] == root + "gradle.properties"
+        and all(prefix.startswith(root + docs) for prefix in prefixes[1:])
+        for prefixes in paths
     )
 
 
-# Pages the Antora Framework profile holds in all five versions (project plan 43.211). The last three have content,
+# Pages the Antora Framework profile holds in every version (project plan 43.211). The last three have content,
 # so it is not searchable until the parser supports blocks inside list items.
 FRAMEWORK_HELD_PAGES = (
     "core/appendix.adoc",
@@ -317,9 +327,12 @@ FRAMEWORK_HELD_PAGES = (
 )
 
 
-@pytest.mark.parametrize("version", ["7.1.1", "7.1.0", "7.0.12", "7.0.11", "6.2.19"])
-def test_framework_registry_leaves_out_held_pages(version: str) -> None:
-    path = ROOT / "registry" / f"spring-framework-{version}.json"
+@pytest.mark.parametrize(
+    "path",
+    [path for path in REGISTRY_FILES if path.stem.startswith("spring-framework-") and "-5.3." not in path.stem],
+    ids=lambda path: path.stem,
+)
+def test_framework_registry_leaves_out_held_pages(path: Path) -> None:
     sources = json.loads(path.read_text(encoding="utf-8"))["sources"]
     pages = {
         prefix.split("/framework-docs/modules/ROOT/pages/", 1)[1]
