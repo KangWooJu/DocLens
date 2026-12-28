@@ -48,6 +48,7 @@ import io.github.kangwooju.doclens.pipeline.pack.helper.LegalNoticeHelper;
 import io.github.kangwooju.doclens.pipeline.pack.policy.BuildRequestPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.repository.BuildRepository;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.pack.type.ArtifactOutcome;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.pack.type.SourceReadOutcome;
@@ -70,6 +71,7 @@ public class BuildService {
     private final BuildRequestPolicy buildRequestPolicy;
     private final BuildDigestHelper buildDigestHelper;
     private final LegalNoticeHelper legalNoticeHelper;
+    private final LegalCopyStore legalCopyStore;
     private final ObjectStore objectStore;
     private final StructuredDocumentConverter structuredDocumentConverter;
     private final PackDocumentConverter packDocumentConverter;
@@ -93,7 +95,14 @@ public class BuildService {
                 .jobKey(
                         inputSnapshotHash,
                         config
-                                .hash()
+                                .hash(),
+                        legalCopyStore
+                                .digest(
+                                        request
+                                                .project(),
+                                        request
+                                                .exactVersion()
+                                )
                 );
         String sourceDigest = buildDigestHelper
                 .sourceDigest(

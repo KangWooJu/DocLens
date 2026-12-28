@@ -14,14 +14,9 @@ import java.util.TreeMap;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
-import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
-import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
-import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
-import io.github.kangwooju.doclens.pipeline.parse.store.ParserProfileStore;
 
-@DisplayName("법적 원본 고정본과 처리 설정 hash")
+@DisplayName("법적 원본 고정본")
 class LegalCopyStoreTests {
 
     private final LegalCopyStore store = new LegalCopyStore();
@@ -375,60 +370,7 @@ class LegalCopyStoreTests {
     }
 
     @Test
-    @DisplayName("legal 아래 파일 한 바이트를 바꾸거나 파일을 더하면 고정본 요약값과 처리 설정 hash가 바뀜, 같은 내용이면 같음")
-    void legalChangeChangesConfigHash() {
-
-        Map<String, byte[]> changed = store
-                .files();
-        byte[] notice = changed
-                .get("spring-boot-4.1.2/NOTICE.txt");
-        notice[notice.length - 1] = '!';
-        changed
-                .put(
-                        "spring-boot-4.1.2/NOTICE.txt",
-                        notice
-                );
-        Map<String, byte[]> added = store
-                .files();
-        added
-                .put(
-                        "spring-framework-7.0.0/source.json",
-                        "{}"
-                                .getBytes(StandardCharsets.UTF_8)
-                );
-        LegalCopyStore changedStore = new LegalCopyStore(changed);
-
-        assertEquals(
-                store
-                        .digest(),
-                new LegalCopyStore(store
-                        .files())
-                        .digest()
-        );
-        assertEquals(
-                hash(store),
-                hash(new LegalCopyStore(store
-                        .files()))
-        );
-        assertNotEquals(
-                hash(store),
-                hash(changedStore)
-        );
-        assertNotEquals(
-                hash(store),
-                hash(new LegalCopyStore(added))
-        );
-        assertFalse(changedStore
-                .copy(
-                        "spring-boot",
-                        "4.1.2"
-                )
-                .orElseThrow()
-                .filesMatch());
-    }
-
-    @Test
-    @DisplayName("버전별 고정본 요약값은 그 버전 디렉터리 파일만 반영, 다른 버전 디렉터리를 더하거나 바꿔도 같고 전체 요약값만 바뀜")
+    @DisplayName("버전별 고정본 요약값은 그 버전 디렉터리 파일만 반영, 다른 버전 디렉터리를 더하거나 바꿔도 같음, 바꾼 버전은 고정본 불일치")
     void versionDigestCoversOnlyItsDirectory() {
 
         Map<String, byte[]> only412 = new TreeMap<>();
@@ -459,15 +401,6 @@ class LegalCopyStoreTests {
 
         assertEquals(
                 before
-                        .digest(),
-                before
-                        .digest(
-                                "spring-boot",
-                                "4.1.2"
-                        )
-        );
-        assertEquals(
-                before
                         .digest(
                                 "spring-boot",
                                 "4.1.2"
@@ -502,12 +435,13 @@ class LegalCopyStoreTests {
                                 "3.5.16"
                         )
         );
-        assertNotEquals(
-                before
-                        .digest(),
-                store
-                        .digest()
-        );
+        assertFalse(changedStore
+                .copy(
+                        "spring-boot",
+                        "3.5.16"
+                )
+                .orElseThrow()
+                .filesMatch());
         assertNotEquals(
                 store
                         .digest(
@@ -539,23 +473,5 @@ class LegalCopyStoreTests {
                 .filesMatch() && commit
                         .equals(copy
                                 .commit());
-    }
-
-    // 고정본 저장소 하나로 만든 임베딩 꺼짐 처리 설정 hash
-    private static String hash(LegalCopyStore legalCopyStore) {
-
-        return new ProcessingConfigService(
-                new ParserProfileStore(),
-                legalCopyStore,
-                new ProcessingConfigPolicy(),
-                Optional
-                        .empty(),
-                16
-        )
-                .current(
-                        DocumentParseService.PARSER_POLICY_VERSION,
-                        ChunkService.CHUNKER_POLICY_VERSION
-                )
-                .hash();
     }
 }

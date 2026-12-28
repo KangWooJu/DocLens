@@ -25,7 +25,6 @@ public record ProcessingConfigInputs(
         String sourceAttribution,
         String createdBy,
         List<ParserProfile> profiles,
-        String legalDigest,
         String disclaimer,
         Map<String, String> licenseNames
 ) {

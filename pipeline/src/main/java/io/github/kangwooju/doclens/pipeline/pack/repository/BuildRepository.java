@@ -506,16 +506,14 @@ public class BuildRepository {
 
         return jdbcClient
                 .sql("""
-                        SELECT p ->> 'legalDigest' AS legal_digest, p ->> 'modifications' AS modifications,
+                        SELECT p ->> 'modifications' AS modifications,
                             p ->> 'disclaimer' AS disclaimer
                         FROM (SELECT CAST(processing_config_json AS jsonb) -> 'pack' AS p
                             FROM pipeline.builds WHERE build_id = ?) c
-                        WHERE p ->> 'legalDigest' IS NOT NULL
+                        WHERE p ->> 'disclaimer' IS NOT NULL
                         """)
                 .param(buildId)
                 .query((rs, row) -> new LegalTexts(
-                        rs
-                                .getString("legal_digest"),
                         rs
                                 .getString("modifications"),
                         rs

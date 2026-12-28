@@ -230,12 +230,6 @@ public class ProcessingConfigPolicy {
                 );
         pack
                 .put(
-                        "legalDigest",
-                        inputs
-                                .legalDigest()
-                );
-        pack
-                .put(
                         "disclaimer",
                         inputs
                                 .disclaimer()
