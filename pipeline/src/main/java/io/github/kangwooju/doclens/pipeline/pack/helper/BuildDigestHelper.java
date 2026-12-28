@@ -64,18 +64,23 @@ public class BuildDigestHelper {
                         .toArray(String[]::new));
     }
 
-    /** 작업 키, 작업 종류와 입력 스냅샷과 처리 설정과 모델 */
+    /**
+     * 작업 키, 작업 종류와 입력 스냅샷과 처리 설정과 출처 버전 법적 고정본 요약값과 모델
+     * 고정본이 없어 실패한 Build는 고정본을 더하면 같은 요청이 새 Build가 됨
+     */
     public String jobKey(
             String inputSnapshotHash,
-            String processingConfigHash
+            String processingConfigHash,
+            String legalDigest
     ) {
 
         return IdHash
                 .hash(
-                        "job-v1",
+                        "job-v2",
                         TASK_KIND,
                         inputSnapshotHash,
                         processingConfigHash,
+                        legalDigest,
                         IdHash.NONE
                 );
     }
