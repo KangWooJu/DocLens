@@ -30,9 +30,6 @@ class ProcessingConfigPolicyTests {
 
     private static final ParserProfile PROFILE = ParserProfileStore.SPRING_BOOT_REFERENCE;
 
-    private static final String LEGAL_DIGEST = "sha256:" + "a"
-            .repeat(64);
-
     private final ProcessingConfigPolicy policy = new ProcessingConfigPolicy();
 
     @Test
@@ -151,8 +148,6 @@ class ProcessingConfigPolicyTests {
                         original
                                 .profiles(),
                         original
-                                .legalDigest(),
-                        original
                                 .disclaimer(),
                         original
                                 .licenseNames()
@@ -198,8 +193,6 @@ class ProcessingConfigPolicyTests {
                         original
                                 .profiles(),
                         original
-                                .legalDigest(),
-                        original
                                 .disclaimer(),
                         original
                                 .licenseNames()
@@ -243,8 +236,6 @@ class ProcessingConfigPolicyTests {
                                 .createdBy(),
                         original
                                 .profiles(),
-                        original
-                                .legalDigest(),
                         original
                                 .disclaimer(),
                         original
@@ -454,7 +445,7 @@ class ProcessingConfigPolicyTests {
     }
 
     @Test
-    @DisplayName("법적 고정본 요약값, 비보증 문구, 라이선스 이름표가 바뀌면 다른 hash, 변경 표시는 임베딩 모델 구절만 다르고 buildId 없음")
+    @DisplayName("비보증 문구, 라이선스 이름표가 바뀌면 다른 hash, 법적 고정본 요약값은 없음, 변경 표시는 임베딩 모델 구절만 다르고 buildId 없음")
     void hashesLegalBlock() {
 
         ProcessingConfigInputs original = inputs(PROFILE);
@@ -464,20 +455,6 @@ class ProcessingConfigPolicyTests {
                 base,
                 hash(legal(
                         original,
-                        "sha256:" + "b"
-                                .repeat(64),
-                        original
-                                .disclaimer(),
-                        original
-                                .licenseNames()
-                ))
-        );
-        assertNotEquals(
-                base,
-                hash(legal(
-                        original,
-                        original
-                                .legalDigest(),
                         original
                                 .disclaimer() + " ",
                         original
@@ -488,8 +465,6 @@ class ProcessingConfigPolicyTests {
                 base,
                 hash(legal(
                         original,
-                        original
-                                .legalDigest(),
                         original
                                 .disclaimer(),
                         Map
@@ -511,9 +486,9 @@ class ProcessingConfigPolicyTests {
                         )
                 );
 
-        assertTrue(off
+        assertFalse(off
                 .preimageJson()
-                .contains("\"legalDigest\":\"" + LEGAL_DIGEST + "\""));
+                .contains("legalDigest"));
         assertTrue(off
                 .preimageJson()
                 .contains("\"modifications\":\"Converted from AsciiDoc, split into sections and chunks by DocLens."));
@@ -605,18 +580,15 @@ class ProcessingConfigPolicyTests {
                 original
                         .profiles(),
                 original
-                        .legalDigest(),
-                original
                         .disclaimer(),
                 original
                         .licenseNames()
         );
     }
 
-    // 법적 고정본 요약값과 고정 문구만 바꾼 입력
+    // 법적 고정 문구만 바꾼 입력
     private static ProcessingConfigInputs legal(
             ProcessingConfigInputs original,
-            String legalDigest,
             String disclaimer,
             Map<String, String> licenseNames
     ) {
@@ -658,7 +630,6 @@ class ProcessingConfigPolicyTests {
                         .createdBy(),
                 original
                         .profiles(),
-                legalDigest,
                 disclaimer,
                 licenseNames
         );
@@ -688,7 +659,6 @@ class ProcessingConfigPolicyTests {
                 ProcessingConfigPolicy.CREATED_BY,
                 List
                         .of(profile),
-                LEGAL_DIGEST,
                 ProcessingConfigPolicy.DISCLAIMER,
                 LegalGatePolicy.LICENSE_NAMES
         );

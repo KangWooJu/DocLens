@@ -6,28 +6,25 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import io.github.kangwooju.doclens.pipeline.chunk.service.ChunkService;
 import io.github.kangwooju.doclens.pipeline.pack.dto.LegalCopy;
-import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
-import io.github.kangwooju.doclens.pipeline.pack.service.ProcessingConfigService;
-import io.github.kangwooju.doclens.pipeline.parse.service.DocumentParseService;
-import io.github.kangwooju.doclens.pipeline.parse.store.ParserProfileStore;
 
-@DisplayName("법적 원본 고정본과 처리 설정 hash")
+@DisplayName("법적 원본 고정본")
 class LegalCopyStoreTests {
 
     private final LegalCopyStore store = new LegalCopyStore();
 
     @Test
-    @DisplayName("classpath legal 아래 Spring Boot 2.7.18 고정본 네 파일, 3.5.14, 3.5.15, 3.5.16, 4.0.9, 4.0.10, 4.0.11, 4.1.2, 4.1.3, 4.1.4, 4.2.0, 4.2.1 고정본 세 파일씩, Framework 5.3.39, 6.2.19, 7.0.11, 7.0.12, 7.1.0, 7.1.1 고정본 네 파일씩, source.json 값과 파일 sha256이 같음")
+    @DisplayName("classpath legal 아래 모든 버전 디렉터리에 고정본이 있고 파일 sha256이 source.json 값과 같음, 고정한 commit은 그대로, 없는 버전은 빈 값")
     void loadsPinnedCopies() {
 
         LegalCopy copy = store
@@ -36,77 +33,40 @@ class LegalCopyStoreTests {
                         "4.1.2"
                 )
                 .orElseThrow();
+        Set<String> directories = store
+                .files()
+                .keySet()
+                .stream()
+                .map(path -> path
+                        .substring(
+                                0,
+                                path
+                                        .indexOf('/')
+                        ))
+                .collect(Collectors
+                        .toCollection(TreeSet::new));
 
-        assertEquals(
-                List
-                        .of(
-                                "spring-boot-2.7.18/COPY-TERMS.txt",
-                                "spring-boot-2.7.18/LICENSE.txt",
-                                "spring-boot-2.7.18/NOTICE.txt",
-                                "spring-boot-2.7.18/source.json",
-                                "spring-boot-3.5.14/LICENSE.txt",
-                                "spring-boot-3.5.14/NOTICE.txt",
-                                "spring-boot-3.5.14/source.json",
-                                "spring-boot-3.5.15/LICENSE.txt",
-                                "spring-boot-3.5.15/NOTICE.txt",
-                                "spring-boot-3.5.15/source.json",
-                                "spring-boot-3.5.16/LICENSE.txt",
-                                "spring-boot-3.5.16/NOTICE.txt",
-                                "spring-boot-3.5.16/source.json",
-                                "spring-boot-4.0.10/LICENSE.txt",
-                                "spring-boot-4.0.10/NOTICE.txt",
-                                "spring-boot-4.0.10/source.json",
-                                "spring-boot-4.0.11/LICENSE.txt",
-                                "spring-boot-4.0.11/NOTICE.txt",
-                                "spring-boot-4.0.11/source.json",
-                                "spring-boot-4.0.9/LICENSE.txt",
-                                "spring-boot-4.0.9/NOTICE.txt",
-                                "spring-boot-4.0.9/source.json",
-                                "spring-boot-4.1.2/LICENSE.txt",
-                                "spring-boot-4.1.2/NOTICE.txt",
-                                "spring-boot-4.1.2/source.json",
-                                "spring-boot-4.1.3/LICENSE.txt",
-                                "spring-boot-4.1.3/NOTICE.txt",
-                                "spring-boot-4.1.3/source.json",
-                                "spring-boot-4.1.4/LICENSE.txt",
-                                "spring-boot-4.1.4/NOTICE.txt",
-                                "spring-boot-4.1.4/source.json",
-                                "spring-boot-4.2.0/LICENSE.txt",
-                                "spring-boot-4.2.0/NOTICE.txt",
-                                "spring-boot-4.2.0/source.json",
-                                "spring-boot-4.2.1/LICENSE.txt",
-                                "spring-boot-4.2.1/NOTICE.txt",
-                                "spring-boot-4.2.1/source.json",
-                                "spring-framework-5.3.39/COPY-TERMS.txt",
-                                "spring-framework-5.3.39/LICENSE.txt",
-                                "spring-framework-5.3.39/NOTICE.txt",
-                                "spring-framework-5.3.39/source.json",
-                                "spring-framework-6.2.19/COPY-TERMS.txt",
-                                "spring-framework-6.2.19/LICENSE.txt",
-                                "spring-framework-6.2.19/NOTICE.txt",
-                                "spring-framework-6.2.19/source.json",
-                                "spring-framework-7.0.11/COPY-TERMS.txt",
-                                "spring-framework-7.0.11/LICENSE.txt",
-                                "spring-framework-7.0.11/NOTICE.txt",
-                                "spring-framework-7.0.11/source.json",
-                                "spring-framework-7.0.12/COPY-TERMS.txt",
-                                "spring-framework-7.0.12/LICENSE.txt",
-                                "spring-framework-7.0.12/NOTICE.txt",
-                                "spring-framework-7.0.12/source.json",
-                                "spring-framework-7.1.0/COPY-TERMS.txt",
-                                "spring-framework-7.1.0/LICENSE.txt",
-                                "spring-framework-7.1.0/NOTICE.txt",
-                                "spring-framework-7.1.0/source.json",
-                                "spring-framework-7.1.1/COPY-TERMS.txt",
-                                "spring-framework-7.1.1/LICENSE.txt",
-                                "spring-framework-7.1.1/NOTICE.txt",
-                                "spring-framework-7.1.1/source.json"
-                        ),
-                List
-                        .copyOf(store
-                                .files()
-                                .keySet())
-        );
+        for (String directory : directories) {
+            int split = directory
+                    .lastIndexOf('-');
+
+            assertTrue(
+                    store
+                            .copy(
+                                    directory
+                                            .substring(
+                                                    0,
+                                                    split
+                                            ),
+                                    directory
+                                            .substring(split + 1)
+                            )
+                            .map(LegalCopy::filesMatch)
+                            .orElse(false),
+                    directory
+            );
+        }
+
         assertTrue(copy
                 .filesMatch());
         assertTrue(pinned(
@@ -375,60 +335,7 @@ class LegalCopyStoreTests {
     }
 
     @Test
-    @DisplayName("legal 아래 파일 한 바이트를 바꾸거나 파일을 더하면 고정본 요약값과 처리 설정 hash가 바뀜, 같은 내용이면 같음")
-    void legalChangeChangesConfigHash() {
-
-        Map<String, byte[]> changed = store
-                .files();
-        byte[] notice = changed
-                .get("spring-boot-4.1.2/NOTICE.txt");
-        notice[notice.length - 1] = '!';
-        changed
-                .put(
-                        "spring-boot-4.1.2/NOTICE.txt",
-                        notice
-                );
-        Map<String, byte[]> added = store
-                .files();
-        added
-                .put(
-                        "spring-framework-7.0.0/source.json",
-                        "{}"
-                                .getBytes(StandardCharsets.UTF_8)
-                );
-        LegalCopyStore changedStore = new LegalCopyStore(changed);
-
-        assertEquals(
-                store
-                        .digest(),
-                new LegalCopyStore(store
-                        .files())
-                        .digest()
-        );
-        assertEquals(
-                hash(store),
-                hash(new LegalCopyStore(store
-                        .files()))
-        );
-        assertNotEquals(
-                hash(store),
-                hash(changedStore)
-        );
-        assertNotEquals(
-                hash(store),
-                hash(new LegalCopyStore(added))
-        );
-        assertFalse(changedStore
-                .copy(
-                        "spring-boot",
-                        "4.1.2"
-                )
-                .orElseThrow()
-                .filesMatch());
-    }
-
-    @Test
-    @DisplayName("버전별 고정본 요약값은 그 버전 디렉터리 파일만 반영, 다른 버전 디렉터리를 더하거나 바꿔도 같고 전체 요약값만 바뀜")
+    @DisplayName("버전별 고정본 요약값은 그 버전 디렉터리 파일만 반영, 다른 버전 디렉터리를 더하거나 바꿔도 같음, 바꾼 버전은 고정본 불일치")
     void versionDigestCoversOnlyItsDirectory() {
 
         Map<String, byte[]> only412 = new TreeMap<>();
@@ -459,15 +366,6 @@ class LegalCopyStoreTests {
 
         assertEquals(
                 before
-                        .digest(),
-                before
-                        .digest(
-                                "spring-boot",
-                                "4.1.2"
-                        )
-        );
-        assertEquals(
-                before
                         .digest(
                                 "spring-boot",
                                 "4.1.2"
@@ -502,12 +400,13 @@ class LegalCopyStoreTests {
                                 "3.5.16"
                         )
         );
-        assertNotEquals(
-                before
-                        .digest(),
-                store
-                        .digest()
-        );
+        assertFalse(changedStore
+                .copy(
+                        "spring-boot",
+                        "3.5.16"
+                )
+                .orElseThrow()
+                .filesMatch());
         assertNotEquals(
                 store
                         .digest(
@@ -539,23 +438,5 @@ class LegalCopyStoreTests {
                 .filesMatch() && commit
                         .equals(copy
                                 .commit());
-    }
-
-    // 고정본 저장소 하나로 만든 임베딩 꺼짐 처리 설정 hash
-    private static String hash(LegalCopyStore legalCopyStore) {
-
-        return new ProcessingConfigService(
-                new ParserProfileStore(),
-                legalCopyStore,
-                new ProcessingConfigPolicy(),
-                Optional
-                        .empty(),
-                16
-        )
-                .current(
-                        DocumentParseService.PARSER_POLICY_VERSION,
-                        ChunkService.CHUNKER_POLICY_VERSION
-                )
-                .hash();
     }
 }

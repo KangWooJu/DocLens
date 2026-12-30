@@ -184,13 +184,6 @@ class LegalRecordTests {
                 meta
                         .get("legalDigest")
         );
-        assertNotEquals(
-                CanonicalJson
-                        .write(store
-                                .digest()),
-                meta
-                        .get("legalDigest")
-        );
         assertEquals(
                 CanonicalJson
                         .write(ProcessingConfigPolicy

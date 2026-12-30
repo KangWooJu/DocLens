@@ -3,21 +3,9 @@
 ## Where Pack content comes from
 
 - DocLens collects documentation only from the source repositories on GitHub, at a pinned
-  commit (for Spring Boot 4.1.2: spring-projects/spring-boot at
-  634e6fd6bc2e475d745c0bdceb8e775864f7f2ec, for 4.0.9: 27b9287f50b807b900e43f4c26c3335a1eb18d4d,
-  for 3.5.16: 0566f6933049aca6bc5ffc6d559fffade9cd2e0c, for 4.0.10:
-  11f15d886f9c4547ad9771675532d66640328bce, for 4.1.3: fb007e4f4f6f29ff9738eb4440b6ca3f14ced1e8,
-  for 4.2.0: 3a36e91f4d92d2e5986092baf8fa1e4848098f01, for 4.2.1:
-  7d86639408f0a37eeb3fddb484b2dc393626a5c9, for 4.1.4: bbb0892ca8fe15747afd57ed9f2d7355fb475f55,
-  for 4.0.11: f82d519597fecc5fe1338865a5c0643061fdfcca, for 3.5.15:
-  c069bce9fb096f7e146695459d69bf653dece1e6, for 3.5.14: 7d7b3ac12735161f9c096ce6cb415bdd9fc4a0f4,
-  for 2.7.18: 0c8b382d42db22b92efcf47000d0ff9ef4971629;
-  for Spring Framework 7.1.0:
-  spring-projects/spring-framework at f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4, for 7.0.11:
-  2670e4282413a8eade2d90aa5c01c6e3b3544b68, for 7.1.1: e800fef560027f0508e7c82af2115d7efa446e13,
-  for 7.0.12: e4aca3d0178eb21ff27e0da08635dd033872ba3e, for 6.2.19: 6214eae8bd02c2ed7ab382bb8d16a9cc6de49522,
-  for 5.3.39: f1b128b88d734670b4e1842e9ecf41f5252c778d;
-  through raw.githubusercontent.com). Every document URL in a Pack pins that commit.
+  commit (spring-projects/spring-boot and spring-projects/spring-framework, through
+  raw.githubusercontent.com). The commit of each version is in
+  `pipeline/src/main/resources/legal/<project>-<version>/source.json`. Every document URL in a Pack pins that commit.
 - Spring Framework Packs from 6.2.19 on leave out seven pages that the parser cannot convert yet. Four have no
   content of their own (`core/appendix.adoc`, `languages.adoc`, `testing/appendix.adoc` and the
   `page-layout.adoc` docinfo file). Three have content that is therefore not in the Pack:
@@ -55,9 +43,8 @@ and against the source files it collected before a Pack can be published.
 
 Status: the pinned copies (pipeline/src/main/resources/legal/), the CI comparison with upstream,
 the per-source records in every Pack (`sources`, `licenses`, `legalDigest`, `modifications` and
-`disclaimer` in `pack_meta`) and the per-Build check are in place. Pinned copies exist for
-Spring Boot 4.2.1, 4.2.0, 4.1.4, 4.1.3, 4.1.2, 4.0.11, 4.0.10, 4.0.9, 3.5.16, 3.5.15, 3.5.14 and 2.7.18
-and for Spring Framework 7.1.1, 7.1.0, 7.0.12, 7.0.11, 6.2.19 and 5.3.39. A Pack's `legalDigest` covers the
+`disclaimer` in `pack_meta`) and the per-Build check are in place. Every
+registered version (`collector/registry/`) has pinned copies. A Pack's `legalDigest` covers the
 pinned copies of its own source version only, so adding another version's copies does not
 change the check of Packs
 built for other versions; a Pack built before this rule stored the digest of all pinned copies

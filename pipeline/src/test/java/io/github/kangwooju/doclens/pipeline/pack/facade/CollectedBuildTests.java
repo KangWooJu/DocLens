@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -46,6 +48,7 @@ import io.github.kangwooju.doclens.pipeline.pack.exception.BuildFailedException;
 import io.github.kangwooju.doclens.pipeline.pack.policy.LegalGatePolicy;
 import io.github.kangwooju.doclens.pipeline.pack.policy.ProcessingConfigPolicy;
 import io.github.kangwooju.doclens.pipeline.pack.service.LegalGateService;
+import io.github.kangwooju.doclens.pipeline.pack.store.LegalCopyStore;
 import io.github.kangwooju.doclens.pipeline.pack.type.BuildStatus;
 import io.github.kangwooju.doclens.pipeline.parse.ParseFixtures;
 import io.github.kangwooju.doclens.testsupport.CollectedRunFixtures;
@@ -87,6 +90,9 @@ class CollectedBuildTests {
 
     @MockitoSpyBean
     private LegalGateService legalGateService;
+
+    @MockitoSpyBean
+    private LegalCopyStore legalCopyStore;
 
     // 시험 Pack 작업 디렉터리 지정
     @DynamicPropertySource
@@ -409,6 +415,73 @@ class CollectedBuildTests {
                 List
                         .of(),
                 keys("packs/spring-boot-4.1.2/publications/")
+        );
+    }
+
+    @Test
+    @DisplayName("고정본이 없어 FAILED인 Build는 고정본을 더하면 같은 요청이 새 Build로 SUCCEEDED, 처리 설정 hash는 같음")
+    void retriesAsNewBuildWhenPinnedCopyIsAdded() {
+
+        LegalCopyStore empty = new LegalCopyStore(Map
+                .of());
+        doReturn(empty
+                .copy(
+                        "spring-boot",
+                        "4.1.2"
+                ))
+                .when(legalCopyStore)
+                .copy(
+                        "spring-boot",
+                        "4.1.2"
+                );
+        doReturn(empty
+                .digest(
+                        "spring-boot",
+                        "4.1.2"
+                ))
+                .when(legalCopyStore)
+                .digest(
+                        "spring-boot",
+                        "4.1.2"
+                );
+        Bundle bundle = upload(CollectedRunFixtures
+                .gitBundle());
+
+        assertThrows(
+                BuildFailedException.class,
+                () -> facade
+                        .process(processRequest(bundle))
+        );
+
+        Map<String, Object> failed = buildRow();
+
+        assertTrue(((String) failed
+                .get("failure_reason"))
+                .contains("no pinned legal copy for spring-boot-4.1.2"));
+
+        // 고정본이 있는 원래 저장소
+        reset(legalCopyStore);
+
+        facade
+                .process(processRequest(bundle));
+
+        assertEquals(
+                List
+                        .of(
+                                "FAILED",
+                                "SUCCEEDED"
+                        ),
+                jdbcClient
+                        .sql("SELECT status FROM pipeline.builds ORDER BY status")
+                        .query(String.class)
+                        .list()
+        );
+        assertEquals(
+                1,
+                jdbcClient
+                        .sql("SELECT count(DISTINCT processing_config_hash) FROM pipeline.builds")
+                        .query(Integer.class)
+                        .single()
         );
     }
 
