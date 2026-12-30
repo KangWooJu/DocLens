@@ -259,6 +259,17 @@ class AddTests(unittest.TestCase):
                 self.add(upstream)
             self.assertEqual(before, self.content(), name)
 
+    def test_a_missing_file_stops_and_an_error_of_github_does_not_count_as_one(self):
+        answers = [{"sha": "a" * 40}, {"truncated": False, "tree": [{"path": "NOTICE", "type": "blob", "sha": "b"}]}]
+        with mock.patch.object(tool, "gh", side_effect=answers):
+            upstream = tool.Upstream("spring-boot", "4.2.2")
+
+        with self.assertRaises(tool.Stop):
+            upstream.read("gradle.properties")
+        failed = mock.Mock(returncode=1, stderr="HTTP 502")
+        with mock.patch.object(tool.subprocess, "run", return_value=failed), self.assertRaises(tool.GitHubError):
+            upstream.read("NOTICE")
+
     def test_committed_registry_files_have_the_format_the_tool_writes(self):
         for path in sorted((ROOT / tool.REGISTRY).glob("*.json")):
             with self.subTest(path.name):

@@ -81,6 +81,10 @@ class Stop(Exception):
     """The source is not as expected, a person has to look."""
 
 
+class GitHubError(Exception):
+    """GitHub did not answer, try again later."""
+
+
 def key(version):
     return tuple(int(part) for part in version.split("."))
 
@@ -90,6 +94,18 @@ def line(version):
 
 
 # ---- check
+
+
+def released():
+    """{project: [release of the GitHub API]} of all releases."""
+    return {
+        project: [
+            release
+            for page in gh(f"repos/spring-projects/{project}/releases?per_page=100", "--paginate", "--slurp")
+            for release in page
+        ]
+        for project in NAMES
+    }
 
 
 def registered(root):
@@ -140,7 +156,7 @@ def classify(releases, versions, today):
 def gh(*args):
     result = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
     if result.returncode:
-        raise Stop(f"gh api {args[0]} failed: {result.stderr.strip()[-300:]}")
+        raise GitHubError(f"gh api {args[0]} failed: {result.stderr.strip()[-300:]}")
     return json.loads(result.stdout)
 
 
@@ -162,6 +178,8 @@ class Upstream:
         return gh(f"{self.repository}/releases/tags/v{self.version}")["published_at"]
 
     def read(self, path):
+        if path not in self.blobs:
+            raise Stop(f"no {path} in the source")
         data = base64.b64decode(gh(f"{self.repository}/contents/{path}?ref={self.commit}")["content"])
         if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() != self.blobs[path]:
             raise Stop(f"{path} was not read completely")
@@ -482,17 +500,9 @@ def main():
         if args.command == "add":
             print(add(ROOT, args.project, args.version))
         else:
-            releases = {
-                project: [
-                    release
-                    for page in gh(f"repos/spring-projects/{project}/releases?per_page=100", "--paginate", "--slurp")
-                    for release in page
-                ]
-                for project in NAMES
-            }
-            found = classify(releases, registered(ROOT), datetime.date.today().isoformat())
+            found = classify(released(), registered(ROOT), datetime.date.today().isoformat())
             print(json.dumps({**found, "supportChecked": SUPPORT_CHECKED}, indent=2))
-    except Stop as stop:
+    except (Stop, GitHubError) as stop:
         sys.exit(f"stopped: {stop}")
 
 
