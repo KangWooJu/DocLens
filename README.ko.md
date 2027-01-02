@@ -101,11 +101,11 @@ Skill이 프로젝트의 Spring 버전을 읽고, 그 버전의 공식 문서에
 Pack 하나에는 프로젝트 한 버전의 문서가 들어 있습니다. 따로 고르지 않으면 `spring-boot-4.1.2`를 설치합니다. 바꾸려면 `/plugin configure doclens@doclens`를 실행해 **Knowledge Packs**에 원하는 packId를 쉼표로 나눠 적고 새 세션을 시작합니다.
 
 <details>
-<summary><b>공개 Pack 18개 전체 보기</b></summary>
+<summary><b>공개 Pack 19개 전체 보기</b></summary>
 
 | 프로젝트 | 공개 packId |
 |---|---|
-| Spring Boot | `spring-boot-2.7.18`, `spring-boot-3.5.14`, `spring-boot-3.5.15`, `spring-boot-3.5.16`, `spring-boot-4.0.9`, `spring-boot-4.0.10`, `spring-boot-4.0.11`, `spring-boot-4.1.2`(기본값), `spring-boot-4.1.3`, `spring-boot-4.1.4`, `spring-boot-4.2.0`, `spring-boot-4.2.1` |
+| Spring Boot | `spring-boot-2.7.18`, `spring-boot-3.5.13`, `spring-boot-3.5.14`, `spring-boot-3.5.15`, `spring-boot-3.5.16`, `spring-boot-4.0.9`, `spring-boot-4.0.10`, `spring-boot-4.0.11`, `spring-boot-4.1.2`(기본값), `spring-boot-4.1.3`, `spring-boot-4.1.4`, `spring-boot-4.2.0`, `spring-boot-4.2.1` |
 | Spring Framework | `spring-framework-5.3.39`, `spring-framework-6.2.19`, `spring-framework-7.0.11`, `spring-framework-7.0.12`, `spring-framework-7.1.0`, `spring-framework-7.1.1` |
 
 </details>
