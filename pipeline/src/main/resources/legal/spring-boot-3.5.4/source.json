@@ -1,0 +1,16 @@
+{
+  "project": "spring-boot",
+  "exactVersion": "3.5.4",
+  "repository": "https://github.com/spring-projects/spring-boot",
+  "tag": "v3.5.4",
+  "commit": "925f9bc6ba99f0eaffce1e357282d3672b88e2a5",
+  "license": "Apache-2.0",
+  "licenseFile": {
+    "path": "LICENSE.txt",
+    "sha256": "7200000367e0e8b47822d563a5ddd2dd3a97cc05b32bd7dbcc7b4eeb92b76628"
+  },
+  "noticeTemplate": {
+    "path": "buildSrc/src/main/resources/NOTICE.txt",
+    "sha256": "04a5304914fda8f2ce7a65d38861a461962980de5ca9be66b1c4c4803334b7dc"
+  }
+}
